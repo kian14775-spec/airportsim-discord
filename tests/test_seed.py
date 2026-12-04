@@ -67,6 +67,19 @@ def test_removed_key_stays_removed_and_new_seed_keys_arrive():
     assert vol(f"applied_{G}.json") == {"ch:a": {"name": "a", "topic": "seed topic"}}   # volume had none
 
 
+def test_new_server_ids_arrive_whole():
+    """Staff HQ set up from the PC: the volume has never seen that server, so its ids file is copied whole,
+    and a key later dropped on the volume is not brought back."""
+    setup(volume_ids={"ch:a": 10})
+    paths.seed_once()
+    write(paths.SEED / "state" / "ids_77.json", {"ch:hq": 5, "role:head": 6})
+    paths.seed_once()
+    assert vol("ids_77.json") == {"ch:hq": 5, "role:head": 6}
+    write(paths.DATA / "state" / "ids_77.json", {"ch:hq": 5})
+    paths.seed_once()
+    assert vol("ids_77.json") == {"ch:hq": 5}
+
+
 def test_force_file_applies_once():
     setup(volume_ids={"ch:a": 10})
     write(paths.SEED / "state" / f"force_{G}.json", {"ch:a": 99})

@@ -36,7 +36,7 @@ def merge_seed_state() -> None:
     """Fill gaps on the volume from seed/state; nothing already on the volume is overwritten
     (`/layout apply` runs on Railway, so the volume's state is newer than the seed):
     - applied_<guild>.json: copied only when the volume has none.
-    - ids_<guild>.json: a key is added when it is new in the seed (never offered before, see
+    - ids_<guild>.json: a server new to the volume is copied whole; otherwise a key is added when it is new in the seed (never offered before, see
       seeded_<guild>.json) and missing on the volume. A key the volume dropped (a removed
       section) is not brought back, and existing ids never change.
     - force_<guild>.json (optional, rare): ids that MUST change, e.g. after a PC apply re-made a
@@ -48,9 +48,11 @@ def merge_seed_state() -> None:
             shutil.copy2(src, state / src.name)
     for src in seed_state.glob("ids_*.json"):
         dst = state / src.name
-        if not dst.exists():
-            continue
         guild = src.stem.removeprefix("ids_")
+        if not dst.exists():   # a server the volume has never seen (Staff HQ set up from the PC): take it whole
+            shutil.copy2(src, dst)
+            _write(state / f"seeded_{guild}.json", sorted(_read(src, {})))
+            continue
         live, seed = _read(dst), _read(src)
         offered_file = state / f"seeded_{guild}.json"
         offered = set(_read(offered_file, []))

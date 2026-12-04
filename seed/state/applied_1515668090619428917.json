@@ -1,0 +1,106 @@
+{
+  "cat:hq_start": {
+    "name": "START"
+  },
+  "ch:start_here": {
+    "name": "start-here",
+    "topic": "The Handbook, the Crew Agreement and your crew ID. Start here."
+  },
+  "ch:crew_notices": {
+    "name": "crew-notices",
+    "topic": "Staff-wide news only: promotions, Staff of the Week, changes. The bot posts here."
+  },
+  "cat:hq_crew": {
+    "name": "CREW"
+  },
+  "ch:crew_room": {
+    "name": "crew-room",
+    "topic": "Talk to the crew. People only, the bot never posts here."
+  },
+  "ch:duty_board": {
+    "name": "duty-board",
+    "topic": "Sign on / off, My Desk, missions."
+  },
+  "cat:hq_qa": {
+    "name": "QA"
+  },
+  "ch:test_sessions": {
+    "name": "test-sessions",
+    "topic": "Test session cards. Build notes are on each card."
+  },
+  "ch:qa_bugs": {
+    "name": "qa-bugs",
+    "topic": "Every bug is one post. The card on it says what to press."
+  },
+  "ch:qa_leads": {
+    "name": "qa-leads",
+    "topic": "QA Supervisors + Head of QA: approvals, check-ins, reports."
+  },
+  "cat:hq_support": {
+    "name": "SUPPORT"
+  },
+  "ch:help_desk": {
+    "name": "help-desk",
+    "topic": "Help, purchase and other tickets. Press Take next ticket on the pinned card."
+  },
+  "ch:reports": {
+    "name": "reports",
+    "topic": "Reports about players and members."
+  },
+  "ch:appeals": {
+    "name": "appeals",
+    "topic": "Appeals. Senior Support and up. Never handled by whoever gave the punishment."
+  },
+  "ch:support_leads": {
+    "name": "support-leads",
+    "topic": "Support Supervisors + Head of Support: approvals, check-ins, reports."
+  },
+  "cat:hq_media": {
+    "name": "MEDIA"
+  },
+  "ch:media_desk": {
+    "name": "media-desk",
+    "topic": "The weekly brief is pinned. Submit clips and posts here."
+  },
+  "ch:media_leads": {
+    "name": "media-leads",
+    "topic": "Media Supervisors + Head of Media: approvals, check-ins, reports."
+  },
+  "cat:hq_dev": {
+    "name": "DEVELOPERS"
+  },
+  "ch:dev_desk": {
+    "name": "dev-desk",
+    "topic": "Kian + Dalz: the live board and your day."
+  },
+  "ch:dev_board": {
+    "name": "dev-board",
+    "topic": "One post per item. Searchable. The bot keeps it up to date."
+  },
+  "ch:livery_review": {
+    "name": "livery-review",
+    "topic": "Player liveries waiting for review. One card, the next one up."
+  },
+  "cat:hq_tower": {
+    "name": "CONTROL TOWER"
+  },
+  "ch:control_tower": {
+    "name": "control-tower",
+    "topic": "One live card per incident. Claim it, contain it, resolve it."
+  },
+  "ch:ops_log": {
+    "name": "ops-log",
+    "topic": "What staff and the bot did. Read-only."
+  },
+  "cat:hq_mgmt": {
+    "name": "MANAGEMENT"
+  },
+  "ch:management": {
+    "name": "management",
+    "topic": "Heads, the Ops Manager and the Director."
+  },
+  "ch:staff_files": {
+    "name": "staff-files",
+    "topic": "One private file per staff member. Heads open files through the bot."
+  }
+}
