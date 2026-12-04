@@ -1,6 +1,11 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
+s28c (12-04): pitch updated (version 1796390223-5f50). Ranks are now ONE ladder in every team: Trainee > Junior > Senior >
+Supervisor > Head (Kian rejected Test Pilot / Agent / Producer). "Community" team renamed Support. Tickets sorted into team desks in HQ
+(help-desk, reports, appeals, bug topic = QA bug card, creator = media-leads, staff reports = private to their Head) + "Take next ticket";
+"Ask a dev" form -> card in #dev-desk, dev answers on the card, relayed into the ticket (replaces the "Send to dev team" ping).
+Plan doc section "v2 part 3".
 s28b (12-04): PITCH V2 published (same artifact link, version 1796388360-1a5b), still PLAN ONLY. Plan doc has a "v2" + "v2 part 2" section:
 chain of command (Founders > Director=Kian > Ops Manager > Heads QA/Community/Media > Supervisors > Senior > Staff > Trainee),
 titles (Test Pilot / Community Agent / Media Producer), My Desk, crew ID card (PIL badge), Sign on/off + idle check, Miles + status,

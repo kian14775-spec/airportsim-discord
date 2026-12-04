@@ -419,3 +419,50 @@ training / mentees (my call); promotions (my call); resigning; member activity; 
 - The separate #leave and #applications channels are dropped (leave is a My Desk button).
 - HQ categories per department are visible only to that department (+ Management), so each staff member sees ~10 channels.
 - `#now-hiring` sits in main's AIRPORT SIMULATOR category only while a round is open.
+
+---
+
+# v2 part 3 (same day): Kian's feedback on rank names + ticket routing
+Kian: "Test Pilot / Senior Test Pilot sounds stupid" (testers test the whole game); Agent / Producer "sounds weird".
+Wants easy Junior / Senior style, not too many ranks. Also: work out what Support actually does, and sort tickets into
+desks per team instead of one #inbox; "Send to dev team" just pings a dev, which is not efficient.
+
+## Ranks (replaces the titles in v2.1)
+- One ladder in every team: **Trainee -> Junior -> Senior -> Supervisor -> Head**. Title = step + team:
+  QA Trainee, Junior QA, Senior QA, QA Supervisor, Head of QA; Support Trainee, Junior Support, Senior Support,
+  Support Supervisor, Head of Support; Media Trainee, Junior Media, Senior Media, Media Supervisor, Head of Media.
+- Trainee = first 14 days with a buddy (work checked). Junior = the normal staff rank. Senior = hard cases, buddy,
+  hosts sessions, appeals (Support). Supervisor = leads 3-6. Head = runs the team, reports to the Director.
+- HQ roles: 3 team roles + 5 step roles = 8 roles; the bot builds the title. Main: QA Team / Support Team / Media Team.
+- The "Community" department is renamed **Support** (it's what they do). Main's COMMUNITY category keeps its name.
+
+## What each team does
+- QA: test sessions, reproduce bugs, verify fixes, member bug reports.
+- Support: help tickets, purchase problems, player/member reports, what the bot flags in chat (SEV-3), FAQ upkeep;
+  Seniors: appeals; with Media: Update Party.
+- Media: clips, socials posts, Update Party, creator/partnership requests.
+
+## Ticket desks (tickets.py today: DM relay + one #inbox forum, topics help/bug/purchase/report/other)
+Member side stays the same (DM the bot, pick a topic, short form, instant answers first). Routing:
+| Topic | Desk (HQ) | Who |
+|---|---|---|
+| Game help, Something else | help-desk (forum) | Support |
+| Purchase problem | help-desk, tag Purchase | Support (Junior+) |
+| Bug or glitch | NOT a ticket: a QA bug card in qa-bugs; "Ask the reporter" relays questions by DM; member gets state updates | QA |
+| Report a player / member | reports (forum), proof link required | Support |
+| Appeal a ban/strike | appeals (forum) | Senior Support+, hidden from the staff member who acted |
+| Creator / partnership | media-leads | Media Supervisors |
+| Report a staff member | private card to that person's Head (about a Head -> Director, about the Director -> Founders) | Management |
+- Move button: re-posts the ticket in another desk with its history; the relay follows.
+- Desk queue card pinned in each desk: waiting, oldest wait, on duty, "Take next ticket" (oldest the person may handle),
+  "My tickets". Rescue bonus +1 Mile for a ticket waiting > 1 h.
+- Timers, member-replied rule, 1-5 rating and transcripts as in v2.8 (transcripts already built).
+
+## Ask a dev (replaces "Send to dev team" ping)
+- Button on a ticket -> short form (what's needed, what was checked, Roblox name, evidence auto-filled).
+- The bot searches the FAQ first and merges same requests.
+- Creates a Dev request card in **#dev-desk** (renamed from dev-queue; the bug top-list card is pinned there too).
+- Dev buttons: Answer (text relayed into the ticket + optional Save to FAQ), Done, Need more info. The dev never opens the ticket.
+- Member gets "the developers are on it". Normal requests: one daily digest to devs, no pings. Urgent (data loss, exploit): ping now.
+- Trainees need a buddy co-sign to send one. Reminder to the dev desk after 48 h.
+- Loopholes added: cherry-picking easy tickets (Take next + rescue bonus); dev spam (form, FAQ check, merge, digest).
