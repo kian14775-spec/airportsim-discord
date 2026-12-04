@@ -1053,3 +1053,30 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
 - Files: asbot/qasessions.py, asbot/cogs/qasessions.py, qa_bugs.session_id, LogModal(session_id),
   tests/test_qasessions.py (12 tests). No slash command: buttons only.
 - Step 5 done. Next = step 6 (hiring, training + buddies, promotions, Staff of the Week, resign/rejoin).
+
+## Step 6a + 6b built (2026-12-04): training + buddies, promotion Ready cards, Staff of the Week, Notes/Warnings - pushed with Kian's standing OK
+- **Training** (asbot/training.py): a new Trainee seat (/seat set or a later hire) starts training + gets a **buddy**:
+  a Senior in the team, closest time zone, max 2 trainees; no Senior free = their Supervisor, then the Head (no cap).
+  5 checks: 1 ID (time zone set + Roblox linked) 2 team guide ("Got it") 3 shadow 2 tasks (buddy presses)
+  4 3 solo tasks checked (buddy presses) 5 sign-off chat (Supervisor / Head presses, only after 1-4).
+  Trainee: DM + **My Desk → Training**. Buddy / Supervisor / Head: DM + **My Desk → My trainees** (+ "Waiting for you").
+  Day 14 = one automatic 7-day extension (DM). Day 21 = card to the Supervisor with **End training** (seat ends,
+  kind DM, can apply again). Buddy idle 3 days or seat gone = new buddy automatically. Graduated = buddy gets
+  `buddy_grad` Miles (5) + the MENTOR stamp. Moved out of Trainee by hand (experienced rehire) = training skipped.
+- **Promotions** (asbot/growth.py), checked once a day, a card in the team's -leads channel only when the rule is met:
+  Trainee → Junior (training done + 2 green weeks since the seat): Supervisor / Head / Kian press **Promote**.
+  Junior → Senior (6 green of the last 8 + top half of the team's Miles in 3 + no Warning in 60 days): Supervisor
+  **Recommend** → Head (DM'd) **Approve**. **Not yet** = asked again after 4 weeks. Never while on leave. The press runs
+  /seat set (roles, ID, #crew-notices line, rank kit DM). Senior → Supervisor and up stays Kian's call (/seat set).
+- **Staff of the Week**: Sunday 18:00 UTC rank = week's Miles ÷ the team's median; eligible = green week, no Warning in
+  30 days, not picked in 4 weeks, not on leave, not Head / Ops. Tie = fewer picks, then seated earlier. The Head gets a
+  private DM with **Skip this week** (reason required, saved in the staff file; next person gets a new heads-up).
+  Monday 18:00 UTC: one card in HQ #crew-notices + one DM. ID card: "STAFF OF THE WEEK" stamp 7 days + the ×N count.
+- **/seat warn** (Note = private, Warning = DM'd): Supervisor+ above them in the chain, or Kian / Founders. Saved in the
+  staff file (/seat info history). Warnings block Senior (60 days) and Staff of the Week (30 days).
+- Files: asbot/training.py, asbot/growth.py, asbot/cogs/growth.py, hooks in cogs/hq.py (set_seat / remove_seat /
+  /seat timezone) + cogs/desk.py (buttons, waiting list, tz flag, stamp), crew.warned_since / can_discipline,
+  config rule buddy_grad, tests/test_growth.py (19 tests).
+- Not in (on purpose, simple first): Trainee co-sign limits on tickets (desks aren't live yet; revisit at launch),
+  the Senior → Supervisor "seat open" list.
+- Next = 6c resign / rejoin (My Desk → Resign, Alumni, /rejoin within 90 days), then 6d hiring rounds.

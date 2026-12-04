@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, idcard, points, ui
+from .. import cards, crew, db, growth, idcard, points, training, ui
 from ..core import cfg, guarded, http, is_staff, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
 
@@ -71,6 +71,8 @@ def stamps_for(uid: int, streak: int) -> list[str]:
             out.append("100 TICKETS")
     except Exception:  # noqa: BLE001
         pass
+    if growth.sotw_badge(uid, db.now()):
+        out.insert(0, "STAFF OF THE WEEK")
     if db.kv_get(f"mentor:{uid}"):
         out.append("MENTOR")
     if streak >= 4:
@@ -146,7 +148,9 @@ class DeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hqd
               "back": ("I'm back", discord.ButtonStyle.success), "id": ("My ID card", discord.ButtonStyle.secondary),
               "raise": ("Raise it", discord.ButtonStyle.secondary), "tz": ("Time zone", discord.ButtonStyle.secondary),
               "still": ("Yes, still on", discord.ButtonStyle.success), "stop": ("Sign me off", discord.ButtonStyle.secondary),
-              "agree": ("I agree", discord.ButtonStyle.success)}
+              "agree": ("I agree", discord.ButtonStyle.success),
+              "training": ("Training", discord.ButtonStyle.primary),
+              "trainees": ("My trainees", discord.ButtonStyle.secondary)}
 
     def __init__(self, act: str):
         label, style = self.LABELS[act]
@@ -172,6 +176,7 @@ class TzModal(discord.ui.Modal, title="Your time zone"):
             return await interaction.response.send_message("Write it like UTC+2, -5 or +5:30.", ephemeral=True)
         s.tz_min = mins
         crew.save(s)
+        db.kv_set(f"tz_set:{interaction.user.id}", 1)   # training check 1
         await interaction.response.send_message(f"Saved: {crew.tz_text(mins)}. Your local time is "
                                                 f"{local_time(mins)}.", ephemeral=True)
 
@@ -241,6 +246,11 @@ class Desk(commands.Cog):
                                                   ephemeral=True)
         if act == "open":
             return await it.response.send_message(embed=self.desk_card(u), view=self.desk_view(u), ephemeral=True)
+        if act in ("training", "trainees"):
+            g = it.client.get_cog("Growth")
+            if g is None:
+                return await it.response.send_message("Training is off right now.", ephemeral=True)
+            return await (g.show_training(it) if act == "training" else g.show_trainees(it))
         if act == "on":
             return await it.response.send_message(await self.sign_on(u), ephemeral=True)
         if act in ("off", "stop"):
@@ -288,6 +298,12 @@ class Desk(commands.Cog):
         pend = self.leave_waiting_on(uid)
         if pend:
             waiting.append(f"{pend} leave request(s) to approve")
+        tn = training.trainees_of(uid, seats)
+        if tn:
+            waiting.append(f"{len(tn)} trainee(s) to help (My trainees)")
+        pr = growth.waiting_promos(uid, seats, hqmod.is_boss(uid))
+        if pr:
+            waiting.append(f"{len(pr)} promotion card(s) to answer in your -leads channel")
         if crew.open_shift(uid):
             waiting.append("You're signed on")
         fields.append(("Waiting for you", "\n".join(waiting) or "Nothing right now", False))
@@ -309,6 +325,11 @@ class Desk(commands.Cog):
         on_leave = crew.on_leave_now(uid, today())
         for act in ("off" if crew.open_shift(uid) else "on", "back" if on_leave else "leave", "id", "raise", "tz"):
             v.add_item(DeskButton(act))
+        t = training.get(uid)
+        if t and t["state"] == "on":
+            v.add_item(DeskButton("training"))
+        if training.trainees_of(uid, crew.all_seats()):
+            v.add_item(DeskButton("trainees"))
         v.add_item(HelpButton("desk"))
         return v
 

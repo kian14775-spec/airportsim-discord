@@ -359,6 +359,12 @@ class HQ(commands.Cog):
             await self.rehome_crew(before.user_id)
         await self.sync_roles(member.id, s)
         await self.sync_access()
+        grow = self.bot.get_cog("Growth")
+        if grow:   # step 6a: a new Trainee starts training; promoted / moved out of Trainee = training stops
+            if rank == "trainee" and not (before and before.status == "active" and before.rank == "trainee"):
+                await grow.start_training(member.id, team)
+            elif rank != "trainee" and before and before.rank == "trainee":
+                grow.stop_training(member.id, "skipped")
         boss = crew.manager(member.id, seats, director(), founders())
         up = before is None or before.status != "active" or crew.LEVEL[rank] > before.level
         if before and before.status == "active" and up:
@@ -397,6 +403,9 @@ class HQ(commands.Cog):
         s.status = "former"
         crew.save(s)
         crew.log_seat(uid, actor_id, f"{was} -> removed", reason)
+        grow = self.bot.get_cog("Growth")
+        if grow:
+            grow.stop_training(uid, "left")
         if s.rank == "supervisor":
             await self.rehome_crew(uid)
         await self.sync_roles(uid, s)
@@ -678,6 +687,28 @@ class HQ(commands.Cog):
         msg = await self.remove_seat(interaction.user.id, member.id, reason)
         await interaction.followup.send(msg, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
+    @seat.command(name="warn", description="Add a Note (private) or a Warning (they get a DM) to someone's staff file")
+    @app_commands.choices(kind=[app_commands.Choice(name="Note (private, for the leads)", value="note"),
+                                app_commands.Choice(name="Warning (they get a DM)", value="warning")])
+    async def seat_warn(self, interaction: discord.Interaction, member: discord.User,
+                        kind: app_commands.Choice[str], reason: str):
+        me, uid = interaction.user.id, member.id
+        seats = crew.all_seats()
+        if not crew.can_discipline(me, uid, seats, is_boss(me), director(), founders()):
+            return await interaction.response.send_message(
+                "Notes and Warnings come from a Supervisor or higher above them in the chain.", ephemeral=True)
+        word = crew.WARN_KINDS[kind.value]
+        crew.log_seat(uid, me, word, reason[:300])
+        dm = ""
+        if kind.value == "warning":
+            ok = await self.dm(uid, embed=ui.card("A Warning from your lead", f"{reason[:1000]}\n\nIt's in your "
+                                                  "staff file. Questions? Talk to them, or use Raise it on My Desk.",
+                                                  tone="wait"))
+            dm = " They got a DM." if ok else " Their DMs are closed: tell them yourself."
+        await self.hq_log(f"{word}: <@{uid}> by <@{me}> · {reason[:200]}")
+        await interaction.response.send_message(f"{word} saved in <@{uid}>'s staff file.{dm}", ephemeral=True,
+                                                allowed_mentions=discord.AllowedMentions.none())
+
     @seat.command(name="info", description="Someone's seat: title, number, who they report to")
     async def seat_info(self, interaction: discord.Interaction, member: discord.User):
         seats = crew.all_seats()
@@ -709,6 +740,7 @@ class HQ(commands.Cog):
             return await interaction.response.send_message("You don't hold a seat yet.", ephemeral=True)
         s.tz_min = mins
         crew.save(s)
+        db.kv_set(f"tz_set:{interaction.user.id}", 1)   # training check 1
         await interaction.response.send_message(f"Saved: {crew.tz_text(mins)}.", ephemeral=True)
 
     @app_commands.command(name="org", description="The chain of command: every seat, filled or vacant")

@@ -199,6 +199,7 @@ duty:                       # Staff Duty: points for real work, weekly board, ch
     bug_confirmed:  {pts: 2, day_cap: 10, label: Bug checked and confirmed}
     bug_fixed:      {pts: 3, label: A bug you confirmed got fixed}
     test_session:   {pts: 4, label: Joined a test session}
+    buddy_grad:     {pts: 5, label: Your trainee finished training}
     video:          {pts: 6, label: Video or short posted}
     social_post:    {pts: 2, week_cap: 6, label: Post shared in socials}
     event_hosted:   {pts: 6, label: Event hosted}

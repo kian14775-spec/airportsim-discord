@@ -296,6 +296,28 @@ def log_seat(user_id: int, by_id: int, what: str, reason: str | None = None) -> 
            user_id, by_id, what, reason, db.now())
 
 
+WARN_KINDS = {"note": "Note", "warning": "Warning"}   # the staff file: a Note is private, a Warning is DM'd
+
+
+def warned_since(user_id: int, since: float) -> bool:
+    """A Warning in the staff file since then (blocks Junior -> Senior for 60 days, Staff of the Week for 30)."""
+    tables()
+    return db.one("SELECT 1 FROM seat_log WHERE user_id=? AND what='Warning' AND at>=?", user_id, since) is not None
+
+
+def can_discipline(actor_id: int, target_id: int, seats: dict, is_boss: bool, director: list[int],
+                   founders: list[int]) -> bool:
+    """Notes / Warnings come from a Supervisor or higher who is above them in the chain (or Kian / Founders)."""
+    if actor_id == target_id:
+        return False
+    if is_boss:
+        return True
+    me = seats.get(actor_id)
+    if not me or me.status != "active" or me.level < LEVEL["supervisor"]:
+        return False
+    return any(actor_id in lv for lv in chain(target_id, seats, director, founders))
+
+
 def history(user_id: int, limit: int = 10) -> list:
     tables()
     return db.q("SELECT * FROM seat_log WHERE user_id=? ORDER BY id DESC LIMIT ?", user_id, limit)
