@@ -355,6 +355,10 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   mirror_enforce: false                  # true = main team roles follow HQ only (hand-given ones are removed)
   lock_door: false                       # true = anyone joining HQ who wasn't hired is removed
   desks_live: false                      # true = new tickets go to the HQ desks (help-desk, reports, appeals) instead of #inbox
+  tower_only: false                      # true = raids/anti-nuke/hacked cards go to HQ #control-tower only, not main #alerts
+  # Control Tower incidents (asbot/tower.py + cogs/tower.py, step 7)
+  tower: {idle_min: 30, bans_per_hour: 5, freeze_hours: 24, reports_needed: 3, reports_per_hour: 5,
+          report_timeout_hours: 24}
   # QA bug cards in #qa-bugs (asbot/qa.py). The old QA server is read-only for the bot: /qa import copies its open bugs.
   qa: {repro_needed: 2, solo_confirm_hours: 48, cant_limit: 3, needs_info_days: 7,
        import_guild: 1559237080322678804, import_forum: bug-reports}

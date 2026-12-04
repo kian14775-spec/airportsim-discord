@@ -1135,3 +1135,35 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
 - TODO step 8: add `ping_hiring` to the pings menu (config `ping_roles`) when the front door is redone; retire the old
   #applications forum + staffapps form.
 - Step 6 done. Next = step 7 Control Tower (incidents).
+
+## Step 7 built (2026-12-04): Control Tower (incidents) in Staff HQ #control-tower - pushed with Kian's standing OK
+- **One live card per incident** in HQ #control-tower that grows instead of new messages: SEV, who, the evidence, a
+  timeline (Detected -> Contained by the bot -> Claimed -> ... -> Resolved) and the buttons **Claim · Undo · Ban ·
+  Kick unverified joins (raids) · Resolve · Escalate · ?**. The same thing again while open (same kind + person, or
+  any open raid) adds a line to the same card.
+- **SEV-1** raid, anti-nuke, a staff account nuking (`staff_nuke`), a staff member banning too fast (`ban_spree`):
+  DMs Kian, the Ops Manager, every Head and the on-duty handlers. **SEV-2** hacked account / scammer: DMs on-duty
+  Senior Support+ (nobody on = Head of Support, then Ops). **SEV-3** member reports + honeypot catches: the on-duty
+  Support crew is mentioned once on the card. **SEV-4** auto-timeouts: no card, counted on the status card.
+- **Who**: Support Junior+ handles SEV-3, Senior+ SEV-1/2; Heads, Ops and Kian anything. Claim first; only the claimer
+  acts (Support Supervisor+, Heads, Ops, Kian may step in). Claimed and idle 30 min = back in the queue. Undo after a
+  SEV-1 (roles back, unfreeze) = Kian or Ops only. Resolve needs one line and counts as a day of real work.
+- **Bans through the Tower**: 5 an hour each; the 6th freezes that person's Tower buttons for 24 h and opens a SEV-1.
+- **Member reports**: right-click a message -> Apps -> **Report message** (main), optional "what's wrong". 5 an hour
+  per member. 3 different members on one message = the bot hides it + 24 h timeout until staff look + DMs the author.
+  Reports about a staff member never make a card: a private DM to their manager (no seat: Kian). Resolving a report
+  DMs the reporters a thank-you.
+- **Honeypot**: posting in the main channel with layout key `honeypot` = softban + "your account may be hacked" DM +
+  SEV-3 card. The channel is NOT in layout/server.yaml yet: show it to Kian in the step-8 layout mock first.
+- **Status card** pinned in #control-tower (edits only on change): open by SEV + oldest waiting, who is on duty,
+  Yesterday (incidents, resolved, SEV-1, claim time, auto-timeouts, tickets in/out, new QA bugs, red hours = UTC hours
+  nobody signed on over 4 weeks). Kian's Your day DM gets a Control Tower line when something is open.
+- **Guard hooks**: hacked -> SEV-2 (timeout + evidence), lockdown start -> raid (and lockdown end grows the card),
+  anti-nuke -> nuke / staff_nuke with the removed roles (Undo gives them back), auto-timeouts -> SEV-4 count.
+  Launch switch `hq.tower_only: false` = main #alerts still gets its cards too; true = the Tower only.
+- Config `hq.tower` {idle_min 30, bans_per_hour 5, freeze_hours 24, reports_needed 3, reports_per_hour 5,
+  report_timeout_hours 24}. Files: asbot/tower.py, asbot/cogs/tower.py, guard.py hooks, hq.py day line,
+  tests/test_tower.py. Main right-click menus: 3 of max 5.
+- NOT tried live: no incident has happened yet. TODO step 8: honeypot channel in the main layout, flip
+  `tower_only` at launch.
+- Next = step 8 (front door + main layout).

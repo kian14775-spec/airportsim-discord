@@ -647,6 +647,10 @@ class HQ(commands.Cog):
             hire = hiring.digest(_now())
             if hire:
                 fields.append(("Hiring", hire, False))
+            from .. import tower
+            tower_line = tower.digest(_now())
+            if tower_line:
+                fields.append(("Control Tower", tower_line, False))
         elif mine:
             fields.append(("Waiting on you", f"{len(mine)} raised to you", False))
         if uid in devs():

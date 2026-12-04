@@ -31,7 +31,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, db, timeline, ui
+from .. import cards, crew, db, timeline, tower as tw, ui
 from ..core import (ALERT_HOURS, cfg, channel, guarded, is_staff, known_guild, log, log_card, log_channel,
                     log_staff, role, role_named)
 
@@ -368,6 +368,7 @@ class Guard(commands.Cog):
         where = f" in {msgs[0].channel.mention}" if msgs else ""
         evidence = f"\n> {(msgs[0].content or '(files)')[:300]}" if msgs else ""
         timeline.add(member.id, "auto", f"Auto-timeout {minutes} min: {reason}")
+        tw.note_noise(time.time())   # SEV-4: counted on the Control Tower status card, no card
         await log_staff(member.guild, "", kind="Moderation", embed=log_card(
             "Auto-timeout", f"{member.mention}{where} · {reason}{evidence}\n"
                             f"Timed out **{minutes} min**{note} · hit {n} in 24 h" + (" · consider a ban" if n >= 3 else ""),
@@ -401,6 +402,11 @@ class Guard(commands.Cog):
         v.add_item(MemberAction("ban", member.id))
         sample = (msgs[0].content or "(files only)")[:500]
         timeline.add(member.id, "auto", f"Looked hacked, timed out 24 h: {reason}")
+        timed = not note.startswith("\nCouldn't time")
+        if await self.tower("hacked", member.guild, member.id, f"{member.mention} · {reason}",
+                            f"Contained by the bot: {len(msgs)} message(s) deleted" + (", 24 h timeout" if timed else ""),
+                            {"timeout": timed, "evidence": sample}):
+            return
         await log_staff(member.guild, text, kind="Security", allowed_mentions=mentions, view=v, embed=log_card(
             "Hacked account or scammer", f"{member.mention} · {reason}\n> {sample}\n"
                                          f"Deleted **{len(msgs)}** message(s), timed out **24 h**, sent them how to secure it.{note}",
@@ -490,6 +496,9 @@ class Guard(commands.Cog):
             await g.edit(invites_disabled_until=until, dms_disabled_until=until, reason=f"Lockdown: {reason[:400]}")
         except discord.HTTPException as e:
             note = f"\nCouldn't pause invites/DMs: {e.text or e}"
+        if await self.tower("raid", g, None, reason, "Contained by the bot: new joins + member DMs paused until "
+                            f"<t:{int(until.timestamp())}:t>" + (f" (started by <@{by.id}>)" if by else "")):
+            return True
         text, mentions = alert_ping(g)
         v = discord.ui.View(timeout=None)
         v.add_item(LockdownAction("end"))
@@ -509,6 +518,12 @@ class Guard(commands.Cog):
             except discord.HTTPException as e:
                 log.warning("end lockdown: %s", e)
         joined = len((state or {}).get("joined", []))
+        inc = tw.live("raid", None)
+        if inc:
+            tw.add_log(inc["id"], "Lockdown ended" + (": timer ran out" if timer else f" by <@{by.id}>" if by else ""))
+            cog = self.bot.get_cog("Tower")
+            if cog:
+                await cog.refresh(inc["id"])
         await log_staff(g, "", kind="Security", embed=log_card(
             "Lockdown ended", f"{'Timer ran out. ' if timer else ''}Invites and DMs are back on. "
                               f"{joined} account(s) joined during the wave.", tone="good", by=by))
@@ -595,7 +610,7 @@ class Guard(commands.Cog):
 
     async def contain(self, g: discord.Guild, uid: int, why: str):
         m = g.get_member(uid)
-        done = []
+        done, stripped, timed = [], [], False
         if m is None:
             done.append("They're not in the server any more.")
         elif m.bot:
@@ -610,26 +625,48 @@ class Guard(commands.Cog):
             if strip:
                 try:
                     await m.remove_roles(*strip, reason=f"Anti-nuke: {why}")
+                    stripped = [r.id for r in strip]
                     done.append("Removed " + " ".join(r.mention for r in strip))
                 except discord.HTTPException:
                     done.append("Couldn't remove their roles.")
             try:
                 await m.timeout(dt.timedelta(hours=24), reason=f"Anti-nuke: {why}")
+                timed = True
                 done.append("Timed out 24 h.")
             except discord.HTTPException:
                 pass
             if m.top_role >= g.me.top_role or m.guild_permissions.administrator:
                 done.append("**Their top role is above mine or they're an admin, so I can't fully stop them.**")
-        text, mentions = alert_ping(g)
         body = f"<@{uid}> · {why}\n" + "\n".join(done)
-        await log_staff(g, text, kind="Security", allowed_mentions=mentions, embed=log_card(
-            "Anti-nuke stopped someone", body, tone="bad", user=m))
+        seat = crew.get(uid)
+        staffish = bool(m is not None and not m.bot and (is_staff(m) or (seat and seat.status == "active")))
+        tower_only = await self.tower("staff_nuke" if staffish else "nuke", g, uid, body,
+                                      "Contained by the bot: " + (" ".join(done) or "nothing it could do"),
+                                      {"roles": stripped, "timeout": timed})
+        text, mentions = alert_ping(g)
+        if not tower_only:
+            await log_staff(g, text, kind="Security", allowed_mentions=mentions, embed=log_card(
+                "Anti-nuke stopped someone", body, tone="bad", user=m))
         owner = g.owner or self.bot.get_user(g.owner_id)
         if owner:
             try:
                 await owner.send(embed=log_card(f"Anti-nuke in {g.name}", body, tone="bad"))
             except discord.HTTPException:
                 pass
+
+    # ---------- Control Tower (Staff HQ, step 7) ----------
+    async def tower(self, kind: str, g: discord.Guild, subject_id: int | None, summary: str, first_log: str,
+                    extra: dict | None = None) -> bool:
+        """Open (or grow) a Control Tower incident. True = `hq.tower_only` is on: skip the main #alerts card."""
+        cog = self.bot.get_cog("Tower")
+        if cog is None:
+            return False
+        try:
+            await cog.raise_(kind, g, subject_id, summary, first_log, extra)
+        except Exception as e:  # noqa: BLE001  stopping the attack comes first, the card second
+            log.warning("tower %s: %s", kind, e)
+            return False
+        return bool((cfg().get("hq") or {}).get("tower_only"))
 
 
 async def setup(bot):

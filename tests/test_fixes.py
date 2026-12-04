@@ -52,6 +52,9 @@ class FakeBot:
     def get_guild(self, _):
         return None
 
+    def get_cog(self, name):
+        return self.cogs.get(name)
+
     def is_ready(self):
         return True
 
