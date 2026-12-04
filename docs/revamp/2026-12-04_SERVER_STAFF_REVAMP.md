@@ -1088,7 +1088,7 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
   through the normal removal (roles in both servers, training stops, raises move up); reason saved as "Resigned".
 - Alumni: the choice is saved (kv `alumni:<id>`); the main-server role is given only if a layout role `alumni`
   exists. TODO step 8: add the Alumni role to layout/server.yaml (Part 9 merged "Former staff" into it).
-- **/rejoin** (works anywhere): only after a resign or leaving HQ (24 h rule), within 90 days, not after a removal.
+- **/rejoin** (main server, where people who left still are): only after a resign or leaving HQ (24 h rule), within 90 days, not after a removal.
   Card in the team's -leads channel + DM to the Head (Supervisor+ seats: Kian). **Welcome back** = same team + rank
   via /seat set, no application, no training, a one-use 7-day HQ invite if they're not in HQ. **Not this time** = a
   kind DM ("apply in a future hiring round").

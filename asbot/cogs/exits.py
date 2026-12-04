@@ -1,5 +1,5 @@
-"""Resign + rejoin (Staff HQ, step 6c). Rules: asbot/exits.py. My Desk has Resign / Cancel resignation; /rejoin works
-in any server the bot is in (people who left may not be in Staff HQ any more)."""
+"""Resign + rejoin (Staff HQ, step 6c). Rules: asbot/exits.py. My Desk has Resign / Cancel resignation; /rejoin is a
+main-server command (people who left may not be in Staff HQ any more)."""
 from __future__ import annotations
 
 import discord
