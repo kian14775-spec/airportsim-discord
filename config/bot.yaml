@@ -188,6 +188,7 @@ duty:                       # Staff Duty: points for real work, weekly board, ch
   rules:                    # kind: points, caps and the words staff see
     ticket_closed:  {pts: 2, label: Ticket solved}
     fast_reply:     {pts: 1, label: Replied within 15 min}
+    ticket_rescue:  {pts: 1, label: Took a ticket waiting over 1 h}
     mod_action:     {pts: 1, day_cap: 5, label: Moderation action with a reason}
     warn:           {pts: 1, day_cap: 5, label: Warning given}
     chat_day:       {pts: 1, week_cap: 5, label: Active day in public chat}
@@ -348,6 +349,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   # Launch-day switches (fresh start). Off while only Kian + Dalz build in HQ.
   mirror_enforce: false                  # true = main team roles follow HQ only (hand-given ones are removed)
   lock_door: false                       # true = anyone joining HQ who wasn't hired is removed
+  desks_live: false                      # true = new tickets go to the HQ desks (help-desk, reports, appeals) instead of #inbox
   # Main server roles the bot mirrors (layout keys in layout/server.yaml); a missing one is skipped + logged
   main_roles: {qa: qa_team, support: support_team, media: media_team, management: management, director: director,
                on_duty: on_duty}   # on_duty = the On Duty role Sign on gives (added to the main layout in step 8)

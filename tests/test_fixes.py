@@ -307,7 +307,7 @@ class FakeForum:
 def test_ticket_open_rolls_back():
     forum = FakeForum()
     user = NS(id=31337, name="pilot", display_name="Pilot", created_at=discord.utils.utcnow(), send=Calls(pause=False))
-    me = NS(guild=NS(id=1, get_member=lambda uid: None), blocked_reason=lambda u: None)
+    me = NS(guild=NS(id=1, get_member=lambda uid: None), blocked_reason=lambda u: None, desk=lambda topic: forum)
     inter = NS(user=user, followup=NS(send=Calls(pause=False)))
     with mock.patch.object(discord, "ForumChannel", FakeForum), mock.patch.object(tickets, "channel", lambda g, k: forum), \
             mock.patch.object(tickets.log, "exception"):

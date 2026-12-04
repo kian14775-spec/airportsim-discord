@@ -37,13 +37,14 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | File | Feature |
 |---|---|
 | `verify.py` | Welcome message (rules, Verify, role menus), Roblox verify, welcome DM |
-| `tickets.py` | DM tickets in #inbox: triage, control card, priority, timers, ask-to-close, /ticket |
+| `tickets.py` | DM tickets: triage, control card, priority, timers, ask-to-close, /ticket. Desks: #inbox now; with `hq.desks_live` the HQ help-desk / reports / appeals (Take next, My tickets, how-it-was-solved on close, reopen within 7 days, spam -> 14-day pause, appeals Senior Support+ and never the punisher, report needs a real player + proof). Password / login-cookie filter on member DMs. Ask a dev -> Dev Desk |
+| `devdesk.py` | Staff HQ + main: the Dev Desk for Kian + Dalz. dev-board forum (one post per item, buttons), #dev-desk live board, /dev add·mine, P1 DM, answers back into tickets, update day: Ready -> Shipped + changelog draft. Rules in `asbot/devboard.py` |
 | `answers.py` | Instant answers: /answer add (or "Save fix" on a ticket) / list / edit / remove / test |
 | `radar.py` | Incident radar: 3+ members with the same problem within an hour -> card in #alerts; "It's real" puts it on the support card |
 | `staffapps.py` | Staff applications forum |
 | `staffcmds.py` | Quick `?` commands for staff in ticket posts and staff channels (`?help`) |
 | `strikes.py` | Warn (context menus, /staff): strikes escalate by themselves (DM, 1 h, 24 h, 7 d timeouts), 30-day expiry |
-| `news.py` | Announcements composer, game status on the support card, player count |
+| `news.py` | Announcements composer (can open prefilled), game status on the support card (Known issues = typed ones + public Dev Desk bugs), player count |
 | `forums.py` | Ideas-and-bugs (votes, duplicates, digest), airlines (/rp), liveries contest board |
 | `community.py` | Feedback votes + "your idea shipped", templates, contest start/end, lounge voice, perks |
 | `profile.py` | /profile (and right-click > Apps > Profile): Roblox account, liveries, wins, airline, badges |

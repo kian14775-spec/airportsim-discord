@@ -47,6 +47,40 @@ AGENT_ICON: str | None = None   # app-emoji URL of assets/support_agent.png, set
 HELPER_ON = "🎧 **The Support Agent is talking to them. Don't reply yet** (or press **Take over**)."
 
 
+# Staff HQ desks (step 4). Off until launch day: tickets keep going to #inbox in the main server.
+DESK_OF = {"help": "help_desk", "other": "help_desk", "purchase": "help_desk", "bug": "help_desk",
+           "report": "reports", "appeal": "appeals"}
+DESKS = {"help_desk": "Help desk", "reports": "Reports", "appeals": "Appeals"}
+RESOLUTIONS = {"solved_staff": "Solved by staff", "solved_answer": "Solved by an answer",
+               "dev_fix": "Needs a dev fix", "duplicate": "Duplicate", "no_reply": "No reply", "spam": "Spam"}
+NO_CREDIT = {"solved_answer", "duplicate", "spam", "no_reply"}
+REOPEN_DAYS = 7
+SPAM_LIMIT, SPAM_DAYS, BLACKLIST_DAYS = 3, 30, 14
+RESCUE_AFTER = 3600
+
+
+def hq_conf() -> dict:
+    return cfg().get("hq") or {}
+
+
+def desks_live() -> bool:
+    return bool(hq_conf().get("desks_live"))
+
+
+def staff_title(uid: int) -> str:
+    """What the member sees next to a staff name: "Senior Support", or "Support Agent" for unseated staff."""
+    from .. import crew
+    from . import hq as hqmod
+    s = crew.get(uid)
+    if (s and s.status == "active") or hqmod.is_boss(uid) or uid in hqmod.devs():
+        return hqmod.seat_title(s, uid)
+    return AGENT
+
+
+def resolution_of(tid: int) -> str | None:
+    return db.kv_get(f"tres:{tid}")
+
+
 def topics() -> dict[str, dict]:
     return {t["key"]: t for t in cfg()["support"]["topics"]}
 
@@ -174,9 +208,11 @@ def tag_names(t) -> list[str]:
         tags.append("Urgent")
     if t["topic"] == "appeal":
         tags.append("Appeal")
+    if t["topic"] == "purchase":
+        tags.append("Purchase")
     if db.kv_get(f"ticket_dev:{t['id']}"):
-        tags.append("Dev team")
-    return tags[:5]
+        tags += ["Dev team", "Ask a dev"]
+    return tags[:6]
 
 
 def control_card(t) -> discord.Embed:
@@ -334,9 +370,10 @@ class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
                 return await interaction.response.send_message("Not your ticket.", ephemeral=True)
             await interaction.response.send_message("Closing your ticket...")
             return await cog.close(t, by=interaction.user, reason="closed by the member")
+        no = cog.may_handle(interaction.user, t)
+        if no:
+            return await interaction.response.send_message(no, ephemeral=True)
         member = cog.guild.get_member(interaction.user.id)
-        if not member or not is_staff(member):
-            return await interaction.response.send_message("Staff only.", ephemeral=True)
         if self.action == "suggest":
             sug = suggestion(t, card_data(t["id"]))
             if not sug:
@@ -374,8 +411,8 @@ class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
                                                     "confirm, or by itself in 24 hours.")
             await cog.ask_close(t, member)
         elif self.action == "force":
-            await interaction.response.send_message("Closing now...")
-            await cog.close(t, by=member)
+            await interaction.response.send_message("How was it solved? (needed to close)",
+                                                    view=ResolutionView(cog, t["id"]), ephemeral=True)
         elif self.action == "unban":
             rid = db.kv_get(f"ticket_roblox:{t['id']}")
             if not rid:
@@ -408,7 +445,7 @@ class PrioritySelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot
     async def callback(self, interaction: discord.Interaction):
         cog: Tickets = interaction.client.get_cog("Tickets")
         t = ticket(self.tid)
-        if not t or t["status"] == "closed" or not is_staff(interaction.user):
+        if not t or t["status"] == "closed" or cog.may_handle(interaction.user, t):
             return await interaction.response.send_message("Not available.", ephemeral=True)
         pr = self.item.values[0]
         db.run("UPDATE tickets SET priority=? WHERE id=?", pr, t["id"])
@@ -472,6 +509,8 @@ class RateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:rat
         cog = interaction.client.get_cog("Tickets")
         await log_staff(cog.guild, f"Ticket {self.tid:04d} rated {'★' * self.score} by the member", kind="Tickets",
                         event="ticket_rated")
+        if self.score <= 2:
+            await cog.low_rating(t, self.score)
 
 
 class AssistButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:ta:(?P<id>\d+):(?P<ans>fixed|not|human|known)"):
@@ -535,6 +574,64 @@ class SaveFixButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:
                                                           db.kv_get(f"tlast:{self.tid}", ""), ticket_id=self.tid))
 
 
+class ResolutionView(discord.ui.View):
+    """Close now = pick how it was solved first (feeds the Monday report and who gets credit)."""
+
+    def __init__(self, cog: "Tickets", tid: int):
+        super().__init__(timeout=300)
+        self.cog, self.tid = cog, tid
+        sel = discord.ui.Select(placeholder="How was it solved?", options=[
+            discord.SelectOption(label=v, value=k) for k, v in RESOLUTIONS.items()])
+        sel.callback = self.pick
+        self.sel = sel
+        self.add_item(sel)
+
+    async def pick(self, interaction: discord.Interaction):
+        t = ticket(self.tid)
+        if not t or t["status"] == "closed":
+            return await interaction.response.edit_message(content="Already closed.", view=None)
+        res = self.sel.values[0]
+        await interaction.response.edit_message(content=f"Closing: {RESOLUTIONS[res]}.", view=None)
+        await self.cog.close(t, by=interaction.user, resolution=res, save=res != "spam")
+
+
+class ReopenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:tro:(?P<id>\d+)"):
+    def __init__(self, tid: int):
+        super().__init__(discord.ui.Button(label=f"Reopen ticket {tid:04d}", style=discord.ButtonStyle.primary,
+                                           custom_id=f"asbot:tro:{tid}"))
+        self.tid = tid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["id"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        old = ticket(self.tid)
+        if not old or old["user_id"] != interaction.user.id:
+            return await interaction.response.send_message("Not your ticket.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.client.get_cog("Tickets").reopen(interaction, old)
+
+
+class QueueButton(discord.ui.DynamicItem[discord.ui.Button],
+                  template=r"asbot:tq:(?P<act>next|mine):(?P<desk>help_desk|reports|appeals)"):
+    def __init__(self, act: str, desk: str):
+        super().__init__(discord.ui.Button(label="Take next ticket" if act == "next" else "My tickets",
+                                           style=discord.ButtonStyle.primary if act == "next"
+                                           else discord.ButtonStyle.secondary, custom_id=f"asbot:tq:{act}:{desk}"))
+        self.act, self.desk = act, desk
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["act"], match["desk"])
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: Tickets = interaction.client.get_cog("Tickets")
+        if self.act == "mine":
+            return await interaction.response.send_message(cog.my_tickets(interaction.user.id), ephemeral=True)
+        await interaction.response.send_message(await cog.take_next(interaction.user, self.desk), ephemeral=True)
+
+
 def staff_view(t) -> discord.ui.View:
     v = discord.ui.View(timeout=None)
     for a in ("claim", "dev", "close", "force"):
@@ -591,13 +688,20 @@ class IssueModal(discord.ui.Modal):
             self.add_item(self.username)
         self.extra = None
         if extra:
-            self.extra = discord.ui.TextInput(label=extra, required=False, max_length=200)
+            self.extra = discord.ui.TextInput(label=extra, required=topic["key"] == "report", max_length=200)
             self.add_item(self.extra)
+        self.proof = None
+        if topic["key"] == "report":   # a report without proof can't be acted on
+            self.proof = discord.ui.TextInput(label="Proof (link to a video or screenshot)", max_length=300)
+            self.add_item(self.proof)
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
+        details = self.details.value
+        if self.proof is not None:
+            details += f"\n**Proof:** {self.proof.value.strip()}"
         await interaction.client.get_cog("Tickets").open(
-            interaction, self.topic["key"], self.details.value, self.extra.value if self.extra else "",
+            interaction, self.topic["key"], details, self.extra.value if self.extra else "",
             self.username.value if self.username else "")
 
 
@@ -681,7 +785,7 @@ class Tickets(commands.Cog):
         bot.add_view(SupportCard())
         bot.add_dynamic_items(TicketButton, RateButton, PrioritySelect, ConfirmClose, AssistButton,
                               transcripts.ViewButton, transcripts.HistoryButton, SaveFixButton,
-                              ticketlist.BrowseButton)
+                              ticketlist.BrowseButton, ReopenButton, QueueButton)
         self._dm_nag: dict[int, float] = {}
         self.save_menu = app_commands.ContextMenu(name="Save as instant answer", callback=self.save_answer)
         self.save_menu.default_permissions = discord.Permissions(moderate_members=True)
@@ -722,8 +826,192 @@ class Tickets(commands.Cog):
         except discord.HTTPException:
             return None
 
+    # ---------- desks (main #inbox now, Staff HQ desks from launch day) ----------
+    def hq(self) -> discord.Guild | None:
+        gid = hq_conf().get("guild_id")
+        return self.bot.get_guild(int(gid)) if gid else None
+
+    def desk(self, topic: str):
+        """Where a new ticket goes. HQ desks only once desks_live is on; #inbox stays the fallback."""
+        g = self.hq()
+        if desks_live() and g:
+            f = channel(g, DESK_OF.get(topic, "help_desk"))
+            if isinstance(f, discord.ForumChannel):
+                return f
+        return channel(self.guild, "inbox") if self.guild else None
+
+    def desk_ids(self) -> set[int]:
+        """Every forum a ticket post can live in (old tickets keep working after the switch)."""
+        ids = set()
+        inbox = channel(self.guild, "inbox") if self.guild else None
+        if inbox:
+            ids.add(inbox.id)
+        g = self.hq()
+        for key in DESKS:
+            f = channel(g, key) if g else None
+            if f:
+                ids.add(f.id)
+        return ids
+
+    def may_handle(self, user: discord.abc.User, t) -> str | None:
+        """None = this person may work this ticket. Else the reason they can't."""
+        from .. import crew
+        from . import hq as hqmod
+        m = self.guild.get_member(user.id) if self.guild else None
+        boss = hqmod.is_boss(user.id)
+        if not boss and not (m and is_staff(m)):
+            return "Staff only."
+        if db.kv_get(f"ticket_actor:{t['id']}") == user.id:
+            return "You gave this punishment, so someone else handles the appeal."
+        if t["topic"] == "appeal" and desks_live() and not boss:
+            s = crew.get(user.id)
+            if not (s and s.status == "active" and s.team == "support"
+                    and crew.LEVEL.get(s.rank, 0) >= crew.LEVEL["senior"]):
+                return "Appeals are for Senior Support and up."
+        return None
+
+    def desk_tickets(self, desk: str):
+        topics_here = [k for k, v in DESK_OF.items() if v == desk]
+        marks = ",".join("?" * len(topics_here))
+        return db.q(f"SELECT * FROM tickets WHERE status NOT IN ('closed','bot') AND topic IN ({marks}) ORDER BY id",
+                    *topics_here)
+
+    async def take_next(self, user: discord.abc.User, desk: str) -> str:
+        """The oldest unclaimed ticket on this desk that this person may handle (no cherry-picking)."""
+        for t in self.desk_tickets(desk):
+            if t["claimed_by"] or t["status"] == "closing" or self.may_handle(user, t):
+                continue
+            db.run("UPDATE tickets SET claimed_by=? WHERE id=? AND claimed_by IS NULL", user.id, t["id"])
+            if ticket(t["id"])["claimed_by"] != user.id:
+                continue
+            waited = db.now() - (t["handed"] or t["created"])
+            m = self.guild.get_member(user.id) if self.guild else None
+            if waited >= RESCUE_AFTER and m and t["first_reply"] is None:
+                points.award(m, "ticket_rescue", f"rescue:{t['id']}")
+            await self.refresh(t["id"])
+            return f"Yours: ticket {t['id']:04d} <#{t['thread_id']}>" + (
+                f" (waited {round(waited / 60)} min)" if waited >= 600 else "")
+        return "Nothing waiting that you can take. Nice."
+
+    def my_tickets(self, uid: int) -> str:
+        rows = db.q("SELECT * FROM tickets WHERE claimed_by=? AND status!='closed' ORDER BY id", uid)
+        if not rows:
+            return "You have no open tickets."
+        return "\n".join(f"{state_of(t)[0]} {t['id']:04d} · {topic_label(t['topic'])} <#{t['thread_id']}>"
+                         for t in rows[:20])
+
+    def queue_view(self, desk: str) -> cards.CardView:
+        rows = self.desk_tickets(desk)
+        waiting = [t for t in rows if not t["claimed_by"] and t["first_reply"] is None]
+        oldest = min((t["handed"] or t["created"] for t in waiting), default=None)
+        line = f"**{len(waiting)}** waiting · **{len(rows)}** open · **{len(points.on_duty_ids())}** on duty"
+        if oldest:
+            line += f" · oldest <t:{int(oldest)}:R>"
+        how = {"help_desk": "Help, purchase and other tickets. The member is in their DMs; you type in the post.",
+               "reports": "Reports about players and members. Check the proof, act, then close with what you did.",
+               "appeals": "Senior Support and up. Never handled by whoever gave the punishment."}[desk]
+        return cards.CardView(cards.container(
+            cards.title(DESKS[desk], how),
+            cards.text(line),
+            cards.divider(),
+            cards.row(QueueButton("next", desk), QueueButton("mine", desk), ticketlist.BrowseButton()),
+            cards.small("Take next = the oldest ticket you're allowed to handle. Start a message with // for a "
+                        "staff-only note. Close now asks how it was solved."),
+            accent=ui.NEUTRAL))
+
+    async def post_queues(self) -> None:
+        """One pinned card per HQ desk. Only once the desks are live, so HQ never shows a desk that isn't used."""
+        g = self.hq()
+        if not desks_live():
+            return
+        for key in DESKS:
+            f = channel(g, key) if g else None
+            if isinstance(f, discord.ForumChannel):
+                try:
+                    await cards.forum_card(f"desk_{key}", f, f"How the {DESKS[key].lower()} works",
+                                           self.queue_view(key))
+                except discord.HTTPException as e:
+                    log.warning("desk card %s: %s", key, e)
+
+    async def low_rating(self, t, score: int) -> None:
+        """1-2 stars: a review card for the Supervisors (HQ) or the staff log (before launch)."""
+        v = discord.ui.View(timeout=None)
+        v.add_item(transcripts.ViewButton(t["id"]))
+        text = (f"⭐ Ticket {t['id']:04d} · {topic_label(t['topic'])} rated {'★' * score} · handled by "
+                f"{names.who(t['claimed_by']) if t['claimed_by'] else 'nobody'}. Worth a look.")
+        g = self.hq()
+        leads = channel(g, "support_leads") if (g and desks_live()) else None
+        if leads:
+            try:
+                return await leads.send(embed=embed("Low rating to review", text, tone="wait"), view=v,
+                                        allowed_mentions=discord.AllowedMentions.none())
+            except discord.HTTPException as e:
+                log.warning("low rating card: %s", e)
+        await log_staff(self.guild, text, kind="Tickets", view=v)
+
+    async def reopen(self, interaction: discord.Interaction, old) -> None:
+        if open_ticket_for(old["user_id"]):
+            return await interaction.followup.send("You already have a ticket open. Reply in your DMs.", ephemeral=True)
+        if db.now() - (old["closed"] or 0) > REOPEN_DAYS * 86400:
+            return await interaction.followup.send("That ticket is too old to reopen. Open a new one in #support.",
+                                                   ephemeral=True)
+        points.revoke(f"ticket:{old['id']}")   # a reopen cancels the close credit
+        d = card_data(old["id"])
+        await self.open(interaction, old["topic"], f"(Reopened from ticket {old['id']:04d}) {d.get('problem', '')}"[:1500],
+                        d.get("extra", ""), "")
+
+    def reopenable(self, user_id: int):
+        t = db.one("SELECT * FROM tickets WHERE user_id=? AND status='closed' ORDER BY id DESC", user_id)
+        if (not t or db.now() - (t["closed"] or 0) > REOPEN_DAYS * 86400 or resolution_of(t["id"]) == "spam"
+                or db.kv_get(f"tdeleted:{t['id']}")):
+            return None
+        return t
+
+    async def note_spam(self, user_id: int) -> None:
+        """3 spam closes in 30 days = Ticket Blacklisted for 14 days (by itself, the role already exists)."""
+        now = db.now()
+        hits = [x for x in db.kv_get(f"tspam:{user_id}", []) if now - x < SPAM_DAYS * 86400] + [now]
+        db.kv_set(f"tspam:{user_id}", hits)
+        if len(hits) < SPAM_LIMIT:
+            return
+        m = self.guild.get_member(user_id) if self.guild else None
+        bl = role_named(self.guild, "Ticket Blacklisted") if self.guild else None
+        if m and bl and bl not in m.roles:
+            try:
+                await m.add_roles(bl, reason=f"{SPAM_LIMIT} spam tickets in {SPAM_DAYS} days")
+            except discord.HTTPException as e:
+                return log.warning("blacklist: %s", e)
+            db.kv_set(f"tbl_until:{user_id}", now + BLACKLIST_DAYS * 86400)
+            try:
+                await m.send(embed=embed("Tickets paused for 14 days",
+                                         f"{SPAM_LIMIT} of your tickets were closed as spam this month, so you can't "
+                                         "open new ones for 14 days. It lifts by itself.", tone="wait"))
+            except discord.HTTPException:
+                pass
+            await log_staff(self.guild, f"<@{user_id}> can't open tickets for {BLACKLIST_DAYS} days "
+                                        f"({SPAM_LIMIT} spam closes)", kind="Tickets")
+
+    async def lift_blacklists(self) -> None:
+        bl = role_named(self.guild, "Ticket Blacklisted") if self.guild else None
+        for row in db.q("SELECT key, value FROM kv WHERE key LIKE 'tbl_until:%'"):
+            try:
+                until = float(row["value"])
+            except (TypeError, ValueError):
+                until = 0
+            if db.now() < until:
+                continue
+            uid = int(row["key"].split(":")[1])
+            m = self.guild.get_member(uid) if self.guild else None
+            if m and bl and bl in m.roles:
+                try:
+                    await m.remove_roles(bl, reason="ticket pause over")
+                except discord.HTTPException:
+                    continue
+            db.run("DELETE FROM kv WHERE key=?", row["key"])
+
     @commands.Cog.listener()
     async def on_ready(self):
+        await self.post_queues()
         await self.ensure_agent_icon()
         await self.ensure_inbox_guide()
         from ..paths import SEED   # tickets closed before the in-bot history existed
@@ -799,9 +1087,19 @@ class Tickets(commands.Cog):
         blocked = self.blocked_reason(user)
         if blocked:
             return await interaction.followup.send(blocked, ephemeral=True)
-        inbox = channel(self.guild, "inbox")
+        inbox = self.desk(topic_key)
         if not isinstance(inbox, discord.ForumChannel):
             return await interaction.followup.send("Support isn't set up yet. Try again later.", ephemeral=True)
+        reported = None
+        if topic_key == "report":   # the reported player must exist, so staff never chase a typo
+            reported = await roblox_user_by_name(extra.strip()) if extra.strip() else None
+            if not reported:
+                return await interaction.followup.send(
+                    f"I couldn't find a Roblox player called **{extra.strip() or '?'}**. Check the spelling (their "
+                    "username, not the display name) and try again.", ephemeral=True)
+            others = [x for x in db.kv_get(f"reports_of:{reported['id']}", []) if ticket(x)]
+            extra = f"{reported['name']} (`{reported['id']}`)" + (
+                f" · **{len(others)} other report{'s' if len(others) != 1 else ''} about this player**" if others else "")
         hcfg = cfg()["support"].get("helper", {})
         found = faq.match(f"{text} {extra}")
         issue = known_issue(f"{text} {extra}") if topic_key in ("help", "bug", "purchase", "other") else None
@@ -875,6 +1173,8 @@ class Tickets(commands.Cog):
             made = await inbox.create_thread(name=title_of(t, user.name), view=staff_card(t), applied_tags=tags,
                                              allowed_mentions=discord.AllowedMentions.none())
             db.run("UPDATE tickets SET thread_id=? WHERE id=?", made.thread.id, tid)
+            if reported:
+                db.kv_set(f"reports_of:{reported['id']}", db.kv_get(f"reports_of:{reported['id']}", []) + [tid])
         except Exception:
             log.exception("ticket %s open", tid)
             drop_ticket(tid)
@@ -1059,10 +1359,22 @@ class Tickets(commands.Cog):
             return await self.close(ticket(t["id"]), by=by, reason=f"closed by {by.display_name} (member unreachable)")
         await self.refresh(t["id"])
 
-    async def close(self, t, by: discord.abc.User | None, reason: str | None = None, save: bool = True):
-        """save=False (?delete): spam/troll tickets. The post goes without storing the chat or asking for a rating."""
+    async def close(self, t, by: discord.abc.User | None, reason: str | None = None, save: bool = True,
+                    resolution: str | None = None):
+        """save=False (?delete): spam/troll tickets. The post goes without storing the chat or asking for a rating.
+        resolution: how it was solved (RESOLUTIONS); guessed from the way it closed when not given."""
         if ticket(t["id"])["status"] == "closed":
             return
+        if resolution is None:
+            if not save:
+                resolution = "spam"
+            elif card_data(t["id"]).get("solved_by_agent"):
+                resolution = "solved_answer"
+            elif reason and ("didn't answer" in reason or "without a reply" in reason or "stopped answering" in reason):
+                resolution = "no_reply"
+            else:
+                resolution = "solved_staff"
+        db.kv_set(f"tres:{t['id']}", resolution)
         db.run("UPDATE tickets SET status='closed', closed=? WHERE id=?", db.now(), t["id"])
         t = ticket(t["id"])
         thread = await self.fetch_thread(t["thread_id"])
@@ -1079,6 +1391,8 @@ class Tickets(commands.Cog):
                 await thread.edit(archived=True, locked=True)
         transcripts.prune()
         db.run("DELETE FROM kv WHERE key IN (?, ?)", f"tbot:{t['id']}", f"ticket_dev:{t['id']}")
+        if resolution == "spam":
+            await self.note_spam(t["user_id"])
         if not save:
             db.kv_set(f"tdeleted:{t['id']}", True)
             await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed", colour=discord.Colour(GREY)))
@@ -1094,13 +1408,13 @@ class Tickets(commands.Cog):
         if t["first_reply"] and d and not d.get("matched") and db.kv_get(f"tlast:{t['id']}"):
             v.add_item(SaveFixButton(t["id"]))
         await log_staff(self.guild, f"✅ Ticket {t['id']:04d} · {topic_label(t['topic'])} · <@{t['user_id']}> "
-                                    f"{who} · {saved} messages", kind="Tickets", view=v)
+                                    f"{who} · {RESOLUTIONS[resolution]} · {saved} messages", kind="Tickets", view=v)
         self.score_close(t)
 
     def score_close(self, t) -> None:
         """Staff Duty: 2 points to whoever handled it, only if the member wrote back after the first staff reply
         (an empty or one-sided ticket scores 0). Deleted tickets never get here."""
-        if not (t["claimed_by"] and t["first_reply"]):
+        if not (t["claimed_by"] and t["first_reply"]) or resolution_of(t["id"]) in NO_CREDIT:
             return
         replied = any(discord.utils.snowflake_time(r["src"]).timestamp() > t["first_reply"]
                       for r in db.q("SELECT src FROM relay_map WHERE ticket_id=? AND side='member'", t["id"]))
@@ -1158,8 +1472,7 @@ class Tickets(commands.Cog):
             return
         if isinstance(msg.channel, discord.DMChannel):
             return await self._from_member(msg)
-        inbox = channel(self.guild, "inbox") if self.guild else None
-        if inbox and isinstance(msg.channel, discord.Thread) and msg.channel.parent_id == inbox.id:
+        if isinstance(msg.channel, discord.Thread) and msg.channel.parent_id in self.desk_ids():
             await self._from_staff(msg)
 
     async def _files(self, msg: discord.Message) -> list[discord.File]:
@@ -1172,7 +1485,14 @@ class Tickets(commands.Cog):
             if db.now() - last > 600:
                 self._dm_nag[msg.author.id] = db.now()
                 sup = channel(self.guild, "support")
-                await msg.channel.send(f"To get help, open a ticket in {sup.mention if sup else '#support'}.")
+                old = self.reopenable(msg.author.id)
+                if old:
+                    v = discord.ui.View(timeout=None)
+                    v.add_item(ReopenButton(old["id"]))
+                    await msg.channel.send(f"Ticket {old['id']:04d} is closed. Still about that? Reopen it. Something "
+                                           f"new? Open a ticket in {sup.mention if sup else '#support'}.", view=v)
+                else:
+                    await msg.channel.send(f"To get help, open a ticket in {sup.mention if sup else '#support'}.")
             return
         thread = await self.fetch_thread(t["thread_id"])
         if not thread:
@@ -1204,7 +1524,12 @@ class Tickets(commands.Cog):
 
     async def _from_staff(self, msg: discord.Message):
         t = ticket_for_thread(msg.channel.id)
-        if not t or not is_staff(msg.author) or msg.content.startswith(NOTE_PREFIX) or is_command(msg.content):
+        if not t or msg.content.startswith(NOTE_PREFIX) or is_command(msg.content):
+            return
+        no = self.may_handle(msg.author, t)
+        if no:
+            if no != "Staff only.":
+                await msg.reply(f"Not sent to the member: {no}", mention_author=False)
             return
         if t["status"] == "closed":
             return await msg.reply("This ticket is closed. The member won't see this.", mention_author=False)
@@ -1217,7 +1542,7 @@ class Tickets(commands.Cog):
 
     async def relay_staff(self, t, author: discord.Member, content: str, files, src=None) -> bool:
         e = embed(description=content[:4000] or "*(attachment)*", colour=discord.Colour(GREEN))
-        e.set_author(name=f"{author.display_name} · {AGENT}", icon_url=author.display_avatar.url)
+        e.set_author(name=f"{author.display_name} · {staff_title(author.id)}", icon_url=author.display_avatar.url)
         sent = await self.send_to_user(t, e, files)
         if not sent:
             return False
@@ -1313,6 +1638,8 @@ class Tickets(commands.Cog):
                 await self.close(t, by=None, reason=why)
             except Exception:
                 log.exception("ticket %s auto-close", t["id"])
+        await self.lift_blacklists()
+        await self.post_queues()
 
     @timers.before_loop
     async def _wait_timers(self):

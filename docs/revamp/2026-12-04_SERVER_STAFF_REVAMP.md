@@ -969,3 +969,25 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
 - Crew Agreement: a new seat sees only #start-here until they press Agree; then roles + channels open.
 - Duty board in #duty-board: who is on now + 4-week coverage by hour, so gaps show without anyone counting.
 - Not built: Sign in with Roblox (needs Kian to register the app). Headshots use the existing bio-code link.
+
+## Step 4a + 4b built (2026-12-04): Dev Desk, Ask a dev, Known issues, desks behind the launch switch
+- Dev Desk (live as soon as deployed, Kian + Dalz only): items DEV-n (Bug, Question, Idea, Note, Purchase fix, Exploit),
+  P1-P4, New -> Planned -> Doing -> Ready -> Shipped / Won't fix, owner. Same request twice = one item with a counter.
+  Exploits never go in the forum (private thread in #dev-desk). P1 = instant DM to both; everything else = the
+  Dev Desk line in Your day. /dev add + /dev mine in main and HQ (admins see it; only Kian + Dalz can use it).
+- Ask a dev (replaces "Send to dev team" ping, current #inbox too): form -> item with the ticket's problem + Roblox
+  account; the member is told; the dev's Answer goes back into the ticket (or a DM if it closed).
+  A "game change" Raise it is a Dev Desk item now, not a raise.
+- Update day: Ready -> Shipped, each reporter gets one "fixed" DM, a changelog draft card on #dev-desk opens the
+  #dev-logs composer prefilled.
+- Known issues on the #support card = what staff typed + public Dev Desk bugs (Investigating / Being fixed /
+  Fixed in the next update). The Support Agent's "known issue" reply uses both.
+- Password / Roblox cookie in a member's DM is never relayed; they get a warning, staff see a note.
+- Desks (switch `hq.desks_live`, OFF until launch): help/other/purchase/bug -> help-desk, report -> reports,
+  appeal -> appeals. Pinned card per desk: Take next ticket (oldest you may handle; +1 Mile if it waited 1 h+),
+  My tickets, Browse. Close now asks how it was solved (no credit for answer / duplicate / spam / no reply).
+  Spam x3 in 30 days = 14-day ticket pause, lifts itself. Reopen within 7 days (cancels the close credit).
+  Appeals: Senior Support+ only, never the person who punished. Report: the player must exist + proof link;
+  the card shows other reports about them. 1-2 star ratings -> review card in #support-leads.
+  Members see "Name · Senior Support" instead of "Support Agent" once the staff member has a seat.
+- Not built yet: the Help Center (step 4c). Bug reports become QA cards in step 5.
