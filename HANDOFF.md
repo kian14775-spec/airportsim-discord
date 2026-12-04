@@ -1,9 +1,10 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
-**NOW (s28p, 2026-12-04): STEP 4c Help Center BUILT + TESTED, committed locally, NOT PUSHED (push = deploy = live in #support). Waiting on Kian's OK to push.**
+**NOW (s28p, 2026-12-04): STEP 4c Help Center LIVE (Kian OK'd, pushed a57da33, Railway deploy SUCCESS 17:26 +02). Verified: bot online, no errors in logs, selftest 61/61, #support card (read via REST) shows the new 3 steps + menu Game help / Liveries & creating / Purchase / Bug / Report / Something else. NOT clicked through by a person yet (browser pane not signed in to Discord): ask Kian to try it once, or check `railway logs` for errors from real members.**
+- RAILWAY WARNING: "Config as Code (railway.toml) is deprecated ... keeps working until 2026-12-01" (already past, deploys still work). Run `railway config migrate` before it breaks a deploy.
 - What it is: plan doc "Step 4c built". Switch `support.help_center: true`; new topic `livery`; 46 answers in config/help_center.yaml; asbot/helpcenter.py (matcher) + asbot/cogs/helpcenter_ui.py (screens) + tickets.py hooks; tests/test_helpcenter.py 13 ok, all 12 suites ok, pyflakes clean.
-- AFTER PUSH: in #support check the card shows the new steps + "Liveries & creating"; pick Game help -> list -> an answer -> That fixed it; "My problem isn't listed" -> type "please add the 747" (idea card) and "my game is weird" (opens a ticket: close it again); run tools/selftest.py.
+- STILL TO DO BY HAND: in #support check the card shows the new steps + "Liveries & creating"; pick Game help -> list -> an answer -> That fixed it; "My problem isn't listed" -> type "please add the 747" (idea card) and "my game is weird" (opens a ticket: close it again); run tools/selftest.py.
 - NEXT after that = step 5 QA (sessions, bug cards, move QA-server open bugs; Kian must invite the bot to the QA server first). Later 4c bits (plan doc): staff Suggested replies, "Add this question" on close, HC stats in #stats, /help + plain DM into the same flow.
 s28h (12-04): LIVE CHANGES (Kian OK'd in chat): Developer role = kiandevelops + dalzzzz only (main + hub), Bloxlink kicked.
 - s28i (2026-12-04): FINAL PASS done, waiting on Kian's "go". Plan doc Part 9 WINS over all earlier sections: no staff prizes/status tiers (only what the bot gives), Staff of the Week auto-picked, posted in HQ #crew-notices only; new 10-step build order; Kian's hands-only list (go, Roblox key for 8888610095 incl. group write, register Roblox OAuth app, invite bot to QA server, approve launch msg). Pitch republished (version 1796392564-0676). Live game = universe 8888610095; AS2 = dev place only. Bot has NO Open Cloud key yet.
@@ -213,3 +214,4 @@ left alone; encode hand-made perms with `external: true` roles + per-channel `pe
 - 2026-12-04 s28b: pitch v2 (hierarchy, hiring, training, crew ID, QA, what-ifs) published; plan doc v2. Nothing applied.
 - 2026-12-04 s28: read-only audit of both servers + revamp plan (docs/revamp/2026-12-04_SERVER_STAFF_REVAMP.md) + pitch artifact. Nothing applied.
 - 2026-12-04 s28p: step 4c Help Center built + tested (46 answers, topic lists, Is it one of these?, ideas card, action buttons, auto-pause, livery topic). Committed, not pushed.
+- 2026-12-04 s28p: Help Center pushed with Kian's OK (a57da33), deploy ok, selftest 61/61, live #support card verified via REST.
