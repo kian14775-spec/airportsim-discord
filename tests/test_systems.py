@@ -343,6 +343,10 @@ def test_livery_kits_ready():
     assert sum(len(t) for t in texts) < 4000 and "Image ID" in "".join(texts)
     assert sum(1 for _ in card.walk_children()) <= 40
     assert (ROOT / "assets" / "banners" / "livery_guide.png").exists()
+    pics = [i for i in card.walk_children() if isinstance(i, discord.ui.MediaGallery)]
+    assert len(pics) == 1, "only the banner on the post (a 2nd picture shows twice in the forum preview)"
+    ids = {getattr(i, "custom_id", None) for i in card.walk_children()}
+    assert {"asbot:livery:pick", "asbot:livery:guide", "asbot:livery:all"} <= ids
 
 
 if __name__ == "__main__":

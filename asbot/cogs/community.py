@@ -110,6 +110,20 @@ class LiveryPick(discord.ui.Select):
         await interaction.client.get_cog("Community").send_template(interaction, self.values[0])
 
 
+class LiveryGuide(discord.ui.Button):
+    """The picture guide, privately (only the banner shows on the post itself: a second picture there made the
+    forum preview show two pictures side by side, Kian 12-04: "ugly")."""
+
+    def __init__(self):
+        super().__init__(label="Picture guide", style=discord.ButtonStyle.primary, custom_id="asbot:livery:guide")
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_message(
+            "**How it works:** pick a template, paint on a new layer on top, then hide the template and save it as "
+            "a PNG. The steps after that (upload + use it in the game) are in the post.",
+            files=cards.files_for("livery_guide"), ephemeral=True)
+
+
 class LiveryZip(discord.ui.Button):
     def __init__(self):
         super().__init__(label="Download all (zip)", style=discord.ButtonStyle.secondary,
@@ -131,13 +145,12 @@ class TemplatesCard(cards.CardView):
         super().__init__(cards.container(
             cards.title("Livery templates", "Make your own livery for any plane or ground vehicle and use it "
                                             "in the game. 5 easy steps."),
-            cards.banner("livery_guide"),
             cards.divider(),
             cards.section("1. Get a template", "Pick a plane or vehicle below (only you see it). You get 2 "
                                                "pictures: the **template** (grey shapes) and an **example** "
                                                "(a finished livery)."),
             cards.row(LiveryPick()),
-            cards.row(LiveryZip()) if names else None,
+            cards.row(LiveryGuide(), LiveryZip()) if names else cards.row(LiveryGuide()),
             cards.divider(),
             cards.section("2. Paint it", "Open the template in a free drawing app.\n"
                                          "**Phone:** ibisPaint X  ·  **PC:** photopea.com, Paint.NET or GIMP\n"
@@ -311,7 +324,7 @@ class Community(commands.Cog):
             return
         tags = [t for t in forum.available_tags if t.name == "Template"]
         await cards.forum_card("templates_thread", forum, "Livery templates", TemplatesCard(),
-                               banners=("liveries", "livery_guide"), tags=tags)
+                               banners=("liveries",), tags=tags)
 
     async def send_template(self, interaction: discord.Interaction, name: str):
         kit = next((k for k in kits() if k.name.lower() == name.lower()), None)
