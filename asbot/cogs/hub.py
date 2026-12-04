@@ -11,7 +11,7 @@ from discord.ext import commands
 
 from .. import cards, db, names, timeline, ui
 from ..core import staff_only
-from .community import template_files
+from .community import LiveryPick, kits
 from .forums import FeedbackModal, RpModal
 from .news import PINGS, STATES, TARGETS
 from .tickets import AppealModal, TopicSelect
@@ -60,10 +60,10 @@ async def _airline(interaction: discord.Interaction):
 
 
 async def _templates(interaction: discord.Interaction):
-    files = template_files()
-    if not files:
+    if not kits():
         return await interaction.response.send_message("Templates are being added. Check back soon.", ephemeral=True)
-    await interaction.response.send_message("Which aircraft?", view=_private([TemplatePick(files)]), ephemeral=True)
+    await interaction.response.send_message("Which plane or vehicle do you want to paint?",
+                                            view=_private([LiveryPick()]), ephemeral=True)
 
 
 def help_card() -> cards.CardView:
@@ -101,15 +101,6 @@ class AirlineKind(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         await interaction.response.send_modal(RpModal(self.values[0], hiring=False, logo=None))
-
-
-class TemplatePick(discord.ui.Select):
-    def __init__(self, files):
-        super().__init__(placeholder="Choose an aircraft",
-                         options=[discord.SelectOption(label=p.stem[:100]) for p in files[:25]])
-
-    async def callback(self, interaction: discord.Interaction):
-        await interaction.client.get_cog("Community").send_template(interaction, self.values[0])
 
 
 # ---------------- staff: /staff ----------------

@@ -324,6 +324,27 @@ def test_card_posts_once_when_rendered_twice_at_once():
     assert len(sent) == 1, f"posted {len(sent)} cards"
 
 
+def test_livery_kits_ready():
+    """2026-12-04: the official kits ship in assets/liveries; every kit = 2048 template + example, the post's card
+    fits Discord, the zip stays under the 10 MB a bot may send here, the picker holds them all."""
+    from PIL import Image
+    from asbot.cogs import community
+    ks = [k for k in community.kits() if k.kind != "Extra"]
+    assert len(ks) == len(community.KITS) == 10, [k.name for k in ks]
+    for k in ks:
+        assert len(k.files) == 2 and "_template" in k.files[0].name and "_example" in k.files[1].name, k
+        for p in k.files:
+            assert Image.open(p).size == (2048, 2048), p
+            assert p.stat().st_size < 9_000_000, p
+    assert len(community.kits_zip()) < 9_500_000
+    assert len(community.LiveryPick().options) == len(community.kits()) <= 25
+    card = community.TemplatesCard()
+    texts = [i.content for i in card.walk_children() if isinstance(i, discord.ui.TextDisplay)]
+    assert sum(len(t) for t in texts) < 4000 and "Image ID" in "".join(texts)
+    assert sum(1 for _ in card.walk_children()) <= 40
+    assert (ROOT / "assets" / "banners" / "livery_guide.png").exists()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

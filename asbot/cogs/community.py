@@ -4,20 +4,53 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import io
 import re
+import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, db, opencloud, ui
-from ..paths import DATA
+from .. import cards, db, opencloud
+from ..paths import DATA, ROOT
 from ..core import cfg, channel, embed, guarded, is_staff, log, log_staff, role, staff_only
 
 UPVOTE = "👍"
-TEMPLATES = DATA / "data" / "templates"
+TEMPLATES = DATA / "data" / "templates"          # extra templates staff add with /template_add (volume)
 TEMPLATE_EXT = {".png", ".jpg", ".jpeg", ".psd", ".zip", ".pdn", ".kra"}
+KITS_DIR = ROOT / "assets" / "liveries"         # the official kits ship with the bot (repo)
+KITS = [  # folder, name members see, kind. Each folder: <Short>_template.png + <Short>_example.png
+    ("b737-800", "Boeing 737-800", "Plane"), ("a320neo", "Airbus A320neo", "Plane"),
+    ("atr72-600", "ATR 72-600", "Plane"), ("air-stairs", "Air stairs truck", "Ground vehicle"),
+    ("baggage-cart", "Baggage cart", "Ground vehicle"), ("baggage-tug", "Baggage tug", "Ground vehicle"),
+    ("cargo-loader", "Cargo loader", "Ground vehicle"), ("fuel-truck", "Fuel truck", "Ground vehicle"),
+    ("pushback-tug", "Pushback tug", "Ground vehicle"), ("towbar", "Towbar", "Ground vehicle")]
+ZIP_NAME = "Airport_Simulator_livery_templates.zip"
+_zip_cache: bytes | None = None
+
+HOW_TO_TXT = """Airport Simulator livery templates
+
+Every folder has 2 pictures:
+  _template.png = the grey shapes. Each shape is one part of the plane or vehicle, laid flat.
+  _example.png  = a finished livery, so you can see what goes where.
+
+How to make one and use it in the game:
+  1. Open the template in a free drawing app.
+     Phone: ibisPaint X.   PC: photopea.com, Paint.NET or GIMP.
+  2. Add a NEW LAYER on top of the template and paint on that layer.
+     Stay inside the grey shapes. Paint a little past the edges so no white lines show.
+     Never move, resize or rotate the shapes.
+  3. Hide the template layer and save as PNG, 2048 x 2048.
+  4. Upload the PNG on create.roblox.com. Open Creator Dashboard > Images > your picture,
+     turn on Open Use and copy its IMAGE ID (not the decal id).
+  5. In the game open Liveries (or the plane spawner / the vehicle Garage), pick the plane or
+     vehicle, press New custom livery, paste the Image ID and press Send. Staff check it.
+
+Show it off in #liveries with the Showcase tag. The best livery every month wins Livery of the Month.
+"""
 
 
 def star() -> str:
@@ -27,6 +60,112 @@ def star() -> str:
 def template_files() -> list[Path]:
     TEMPLATES.mkdir(parents=True, exist_ok=True)
     return sorted(p for p in TEMPLATES.iterdir() if p.suffix.lower() in TEMPLATE_EXT)
+
+
+@dataclass
+class Kit:
+    name: str
+    kind: str
+    files: list[Path]       # template first, then the example
+
+
+def kits() -> list[Kit]:
+    """The official kits, then anything staff added with /template_add (an upload with the same name
+    as a kit is skipped, the kit wins). A menu holds 25."""
+    out = []
+    for folder, name, kind in KITS:
+        files = sorted((KITS_DIR / folder).glob("*.png"), key=lambda p: ("_template" not in p.name, p.name))
+        if files:
+            out.append(Kit(name, kind, files))
+    taken = {k.name.lower() for k in out}
+    out += [Kit(p.stem, "Extra", [p]) for p in template_files() if p.stem.lower() not in taken]
+    return out[:25]
+
+
+def kits_zip() -> bytes:
+    """Every official kit in one zip (a folder per kit) + the how-to, built once per boot."""
+    global _zip_cache
+    if _zip_cache is None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("HOW TO PAINT A LIVERY.txt", HOW_TO_TXT)
+            for k in kits():
+                if k.kind != "Extra":
+                    for p in k.files:
+                        z.write(p, f"{k.name}/{p.name}")
+        _zip_cache = buf.getvalue()
+    return _zip_cache
+
+
+class LiveryPick(discord.ui.Select):
+    """Pick a plane or vehicle -> its template + example, privately. Lives on the Livery templates post
+    (persistent) and in /help."""
+
+    def __init__(self):
+        opts = [discord.SelectOption(label=k.name[:100], value=k.name[:100], description=k.kind)
+                for k in kits()] or [discord.SelectOption(label="Templates are being added", value="-")]
+        super().__init__(placeholder="Choose a plane or vehicle", options=opts, custom_id="asbot:livery:pick")
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.client.get_cog("Community").send_template(interaction, self.values[0])
+
+
+class LiveryZip(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="Download all (zip)", style=discord.ButtonStyle.secondary,
+                         custom_id="asbot:livery:all")
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_message(
+            "Every template in one zip. On a phone, pick one from the menu instead: zips are hard to open there.",
+            file=discord.File(io.BytesIO(kits_zip()), filename=ZIP_NAME), ephemeral=True)
+
+
+class TemplatesCard(cards.CardView):
+    """The Livery templates post in #liveries: get a template + the whole how-to, top to bottom. The steps follow
+    the game's own custom livery flow (Air/UI/LiveryEditor + PilotSpawn/CustomEditor, checked in Studio 2026-12-04):
+    paint -> upload to Roblox, Open Use on -> paste the IMAGE id in NEW CUSTOM LIVERY -> staff review."""
+
+    def __init__(self):
+        names = [k.name for k in kits()]
+        super().__init__(cards.container(
+            cards.title("Livery templates", "Make your own livery for any plane or ground vehicle and use it "
+                                            "in the game. 5 easy steps."),
+            cards.banner("livery_guide"),
+            cards.divider(),
+            cards.section("1. Get a template", "Pick a plane or vehicle below (only you see it). You get 2 "
+                                               "pictures: the **template** (grey shapes) and an **example** "
+                                               "(a finished livery)."),
+            cards.row(LiveryPick()),
+            cards.row(LiveryZip()) if names else None,
+            cards.divider(),
+            cards.section("2. Paint it", "Open the template in a free drawing app.\n"
+                                         "**Phone:** ibisPaint X  ·  **PC:** photopea.com, Paint.NET or GIMP\n"
+                                         "Add a **new layer on top** and paint on that layer. Every grey shape is "
+                                         "one part of the plane, laid flat."),
+            cards.section("3. Save it", "Hide the template layer. Save as **PNG**, size **2048 x 2048**."),
+            cards.section("4. Upload it to Roblox", "On **create.roblox.com** upload your PNG. Then open "
+                                                    "**Creator Dashboard > Images > your picture**, turn on "
+                                                    "**Open Use** and copy its **Image ID** (not the Decal ID)."),
+            cards.section("5. Use it in the game", "Open **Liveries** in the main menu (or the plane spawner / the "
+                                                   "vehicle Garage), pick your plane or vehicle, press **New custom "
+                                                   "livery**, paste the Image ID and press **Send**. Staff check "
+                                                   "every livery and you get a message when it's done."),
+            cards.divider(),
+            cards.section("Tips", "• The two long shapes at the top are the **right side** (nose right) and the "
+                                  "**left side** (nose left). The example shows what every shape is.\n"
+                                  "• Paint a little **past the edges**, so no white lines show.\n"
+                                  "• Never **move, resize or rotate** the shapes, or your paint lands in the wrong "
+                                  "place.\n"
+                                  "• A part that isn't on the template (like the big wings) keeps its normal paint.\n"
+                                  "• \"Roblox does not show this picture yet\"? A new upload can take a few minutes "
+                                  "to be checked. Make sure Open Use is on."),
+            cards.divider(),
+            cards.section("Show it off", "Make a new post here with the **Showcase** tag, your livery and the "
+                                         "airline name. Not finished? Use the **WIP** tag and ask for tips."),
+            cards.small(f"Every month the best livery wins Livery of the Month and can be added to the game. "
+                        f"Vote with {star()}."),
+            banner_name="liveries"))
 
 
 class PartyPanel(discord.ui.View):
@@ -86,6 +225,7 @@ class Community(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         bot.add_view(PartyPanel())
+        bot.add_view(TemplatesCard())
         self.contest_auto.start()
 
     def cog_unload(self):
@@ -106,6 +246,8 @@ class Community(commands.Cog):
         fb, lv = channel(thread.guild, "feedback"), channel(thread.guild, "liveries")
         if thread.parent_id not in {getattr(fb, "id", 0), getattr(lv, "id", 0)}:
             return
+        if lv and thread.parent_id == lv.id and thread.owner_id == thread.guild.me.id:
+            return   # the bot's own posts there (templates, contest board) are not entries
         emoji = UPVOTE if fb and thread.parent_id == fb.id else star()
         for _ in range(5):   # the starter message can lag a moment behind the thread
             try:
@@ -167,37 +309,37 @@ class Community(commands.Cog):
         forum = channel(self.guild, "liveries")
         if not isinstance(forum, discord.ForumChannel):
             return
-        files = template_files()
-        names = "\n".join(f"• `{p.stem}`" for p in files) or "Templates are being added. Check back soon."
-        view = cards.CardView(cards.container(
-            cards.title("Livery templates", "Paint your own livery and show it off here."),
-            cards.divider(),
-            cards.section("How to", "**1.** Get a template with `/help` → Livery templates\n"
-                                    "**2.** Paint it\n**3.** Post it here with the **Showcase** tag and a picture"),
-            cards.divider(),
-            cards.section("Available", names),
-            cards.divider(),
-            cards.small("Best livery each month can win Livery of the Month and get added to the game."),
-            accent=ui.BRAND, banner_name="liveries"))
         tags = [t for t in forum.available_tags if t.name == "Template"]
-        await cards.forum_card("templates_thread", forum, "Livery templates", view, banners=("liveries",), tags=tags)
+        await cards.forum_card("templates_thread", forum, "Livery templates", TemplatesCard(),
+                               banners=("liveries", "livery_guide"), tags=tags)
 
-    async def send_template(self, interaction: discord.Interaction, aircraft: str):
-        match = next((p for p in template_files() if p.stem.lower() == aircraft.lower()), None)
-        if not match:
+    async def send_template(self, interaction: discord.Interaction, name: str):
+        kit = next((k for k in kits() if k.name.lower() == name.lower()), None)
+        if not kit:
             return await interaction.response.send_message("No template with that name yet.", ephemeral=True)
-        await interaction.response.send_message(f"Here's the **{match.stem}** template.",
-                                                file=discord.File(match), ephemeral=True)
+        lv = channel(interaction.guild, "liveries") if interaction.guild else None
+        where = f"the Livery templates post in {lv.mention}" if lv else "the Livery templates post in #liveries"
+        if len(kit.files) > 1:
+            text = (f"## {kit.name}\n**Template** (first picture): paint on a new layer on top of it.\n"
+                    f"**Example** (second picture): a finished livery, so you can see what goes where.\n"
+                    f"-# Save as PNG, 2048 x 2048. All the steps: {where}.")
+        else:
+            text = f"## {kit.name}\n-# All the steps: {where}."
+        await interaction.response.send_message(
+            text, files=[discord.File(p, filename=p.name) for p in kit.files], ephemeral=True)
 
-    @app_commands.command(description="Add or replace a livery template")
+    @app_commands.command(description="Add or replace an extra livery template (the official kits ship with the bot)")
     @app_commands.default_permissions(moderate_members=True)
     @staff_only()
     async def template_add(self, interaction: discord.Interaction, name: str, file: discord.Attachment):
         ext = Path(file.filename).suffix.lower()
-        if ext not in TEMPLATE_EXT or file.size > 24_000_000:
+        if ext not in TEMPLATE_EXT or file.size > 10_000_000:   # bots can only send 10 MB back on this server
             return await interaction.response.send_message(
-                f"Use {', '.join(sorted(TEMPLATE_EXT))} under 24 MB.", ephemeral=True)
+                f"Use {', '.join(sorted(TEMPLATE_EXT))} under 10 MB.", ephemeral=True)
         safe = re.sub(r"[^A-Za-z0-9 _.-]", "", name).strip()[:40] or "template"
+        if any(k.name.lower() == safe.lower() and k.kind != "Extra" for k in kits()):
+            return await interaction.response.send_message(
+                f"**{safe}** is an official kit (it ships with the bot). Pick another name.", ephemeral=True)
         for old in template_files():
             if old.stem.lower() == safe.lower():
                 old.unlink()
@@ -230,7 +372,7 @@ class Community(commands.Cog):
             threads.append(th)
         best = (0, None, None)
         for th in threads:
-            if not th.created_at or th.created_at < since or "Showcase" not in {t.name for t in th.applied_tags}:
+            if not th.created_at or th.created_at < since or th.owner_id == guild.me.id                     or "Showcase" not in {t.name for t in th.applied_tags}:
                 continue
             try:
                 starter = await th.fetch_message(th.id)

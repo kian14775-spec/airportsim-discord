@@ -186,7 +186,7 @@ class Forums(commands.Cog):
                 await thread.edit(applied_tags=(thread.applied_tags + tags(fb, "New"))[:5])
             except discord.HTTPException:
                 pass
-        if lv and thread.parent_id == lv.id and "Showcase" in {t.name for t in thread.applied_tags}:
+        if lv and thread.parent_id == lv.id and thread.owner_id != thread.guild.me.id                 and "Showcase" in {t.name for t in thread.applied_tags}:   # not the bot's own contest post
             msg = await starter_of(thread)
             if msg and not any((a.content_type or "").startswith("image/") for a in msg.attachments) \
                     and not any(e.image or e.thumbnail for e in msg.embeds):
