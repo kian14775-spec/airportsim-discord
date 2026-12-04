@@ -20,7 +20,7 @@ COGS = ["asbot.cogs.admin", "asbot.cogs.health", "asbot.cogs.verify", "asbot.cog
         "asbot.cogs.duty", "asbot.cogs.bugs", "asbot.cogs.pulse", "asbot.cogs.events", "asbot.cogs.creators",
         "asbot.cogs.hq", "asbot.cogs.desk", "asbot.cogs.devdesk", "asbot.cogs.qa",
         "asbot.cogs.qasessions", "asbot.cogs.growth",
-        "asbot.cogs.exits"]
+        "asbot.cogs.exits", "asbot.cogs.hiring"]
 
 
 def setup_logging() -> None:

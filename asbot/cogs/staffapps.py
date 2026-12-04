@@ -158,6 +158,10 @@ class Applications(commands.Cog):
         bot.add_dynamic_items(AppButton)
 
     async def start(self, interaction: discord.Interaction):
+        hiring = interaction.client.get_cog("Hiring")
+        from .. import hiring as hr
+        if hiring and hr.open_rounds():   # step 6d: a hiring round is open -> its card (the old form retires at launch)
+            return await hiring.show_open(interaction)
         v = discord.ui.View(timeout=300)
         v.add_item(PositionSelect())
         await interaction.response.send_message("Pick the position you want to apply for:", view=v, ephemeral=True)

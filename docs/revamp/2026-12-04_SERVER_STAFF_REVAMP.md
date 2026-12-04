@@ -1098,3 +1098,40 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
 - Files: asbot/exits.py, asbot/cogs/exits.py, cogs/desk.py buttons + waiting line, tests/test_exits.py (10 tests).
 - Next = 6d hiring rounds (/hiring open, #now-hiring in main, eligibility, 2-page form, blind review in -leads,
   shortlist, interview thread, decisions in 7 days, invite + HQ guard, 90-day delete).
+
+## Step 6d built (2026-12-04): hiring rounds - pushed with Kian's standing OK
+- **Open**: `/hiring open` in Staff HQ (team, seats 1-10, days 1-14, default 7) by the team's Head, the Ops Manager,
+  Kian or a Founder. One round per team at a time; two teams can hire at once.
+  The bot makes **#now-hiring** at the top of AIRPORT SIMULATOR in main (same read-only perms as the category), posts
+  the team's card (the job, what you get = seat + buddy + way up, "volunteer: no Robux, no items", seats, closes,
+  what you need) with **Apply · Is this for me? · My application**, pings the opt-in **Hiring alerts** role once (if it
+  exists), adds one line to #announcements (`hq.hiring.announce`). Last round closed = the channel deletes itself.
+  `/layout` leaves #now-hiring alone (layout/sync.py ignore list).
+- **Apply**: instant check with the exact reason + date: 14 days in the server, Discord account 90+ days, Roblox linked
+  (the bot's Verify), no strike in 60 days, one application at a time, same Roblox on another Discord = blocked,
+  30 days after a "not this time", 180 days after a removal (resigned people may apply), already staff = no.
+  Form = 2 pop-up pages in the server (page 1 the same for all teams, page 2 the team's questions; config
+  `hq.hiring`), no age question. Receipt DM with the "hear back by" date; **/application** (main) shows the status.
+- **Review** (blind): ONE card per round in the team's -leads channel (#ops-log if none). **Review next** shows one
+  application at a time as "Applicant #12" + answers + facts (account age, days in the server, strikes, chatted N of
+  the last 7 days, Roblox linked). **Yes / Maybe / No (one line why) / I know them** (step aside), then the next one
+  appears. Reviewers = that team's Supervisors + Head, Ops, Kian, Founders. A review counts as a day of real work.
+- **After the close** (time, **Close now**, or 150 applications = closes early): **Ranking** (Head / Ops / Kian):
+  by score (Yes 2 · Maybe 1 · No 0, averaged), open one → **Shortlist** (max 2 × seats; the name shows now) →
+  **Interview** (private thread under main #support, applicant + interviewer, the team's 3 questions, 48 h) →
+  **Hire** (= Trainee seat via /seat set: roles, buddy, training; + a one-use 7-day Staff HQ invite by DM) or
+  **Not this time** (kind DM + optional one-line feedback + the date they can apply again). **Answer the rest** sends
+  the kind no to everyone not shortlisted. Max hires = seats (Kian can go past it).
+- **Nobody is ghosted**: from the day after the close, one DM a day to the Head (no Head: Ops, then Kian) while anyone
+  waits; from day 10 Kian too. Kian's Your day DM has a Hiring line (open rounds, hires since yesterday, late rounds).
+- **HQ door**: a hire has a seat before joining, so `lock_door` lets them in; joining HQ with a seat now syncs roles +
+  #start-here at once (also fixes the same gap for /rejoin).
+- **Privacy**: applications + votes are deleted 90 days after the round closed.
+- The old position form (Help Center / ticket "Apply") hands over to the open round's card while one is open; it
+  retires at launch (step 8).
+- Files: asbot/hiring.py, asbot/cogs/hiring.py (Hiring = main + cards, HiringHQ = /hiring), hq.py (join sync, Your
+  day line), staffapps.py hand-over, layout/sync.py, layout/server.yaml role `ping_hiring` "Hiring alerts",
+  config `hq.hiring`, tests/test_hiring.py (21 tests).
+- TODO step 8: add `ping_hiring` to the pings menu (config `ping_roles`) when the front door is redone; retire the old
+  #applications forum + staffapps form.
+- Step 6 done. Next = step 7 Control Tower (incidents).

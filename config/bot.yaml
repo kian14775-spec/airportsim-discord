@@ -367,8 +367,63 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
     support_leads: {team: support, min_rank: supervisor}
     media_leads:   {team: media,   min_rank: supervisor}
     appeals:       {team: support, min_rank: senior}
+  # Hiring rounds (asbot/hiring.py + cogs/hiring.py, step 6d). /hiring open in Staff HQ -> #now-hiring in main.
+  hiring:
+    max_days: 14              # a round is open 1-14 days
+    min_server_days: 14       # in the main server at least this long
+    min_account_days: 90      # Discord account age
+    strike_free_days: 60      # no strike in this many days
+    cooldown_days: 30         # after a "not this time"
+    removed_days: 180         # after being removed (fired) from staff
+    cap: 150                  # applications per round, then it closes early
+    decide_days: 7            # every applicant hears back by close + 7 days
+    escalate_day: 10          # from this day after the close Kian gets the daily reminder too
+    keep_days: 90             # applications are deleted this long after the round closed
+    announce: true            # one line in #announcements when a round opens
+    you_get: "A seat in Staff HQ, training with a buddy, and a clear way up: Trainee → Junior → Senior → Supervisor → Head. Staff is volunteer work: no Robux, no items."
+    needs: "14 days in this server · Discord account 90+ days · Roblox linked (Verify) · no strikes in 60 days · active 3 days a week"
+    fit: "**Good fit:** you like the game, you're calm with people, and you can help on 3 days a week.\n**Not a fit:** you want Robux, items or power. Staff is volunteer work.\nNot sure? Apply anyway: the form is 2 short pages."
+    page1:                    # page 1 of the form, the same for every team (max 5, label max 45 characters)
+    - {q: "Your time zone", hint: "like UTC+2 or EST", long: false}
+    - {q: "Which days and times can you help?", hint: "like weekdays after 17:00, weekends all day"}
+    - {q: "Why do you want this job?", hint: "a few lines are enough"}
+    - {q: "Done something like this before? Where?", hint: "other servers, games, school... or 'no, first time'", required: false}
+    - {q: "How long have you played Airport Simulator?", hint: "like 6 months", long: false}
+    teams:
+      qa:
+        job: "Test updates before they go live, find bugs and write clear reports so Kian and Dalz can fix them fast."
+        questions:            # page 2 (max 5)
+        - {q: "Write a bug report for a bug you found", hint: "what happened, where, the steps, what should happen instead"}
+        - {q: "A bug is 'fixed' but you still see it", hint: "what do you do?"}
+        - {q: "Which part of the game do you know best?", hint: "like flying, ATC, ground vehicles, liveries"}
+        - {q: "What device do you play on?", hint: "PC, phone, tablet, console, VR", long: false}
+        interview:
+        - "A player's report says only: 'game broken pls fix'. Which 3 questions do you ask them?"
+        - "Two testers disagree about whether a bug is fixed. What do you do?"
+        - "Spot the bug: your interviewer posts a clip or picture here. What is wrong, and how would you report it?"
+      support:
+        job: "Help players in tickets: game help, purchases, reports and appeals. Keep the community safe and friendly."
+        questions:
+        - {q: "A purchase didn't arrive and they're angry", hint: "write your first reply to them"}
+        - {q: "Someone asks for a player's password", hint: "what do you do and say?"}
+        - {q: "Your friend breaks a rule in chat", hint: "what do you do?"}
+        - {q: "Which languages can you help in?", hint: "like English, Spanish", long: false}
+        interview:
+        - "A player says staff banned them unfairly. Walk us through how you handle it."
+        - "Three tickets arrive at once: a missing purchase, a bug, someone being rude. Which first, and why?"
+        - "A player keeps swearing at you in a ticket. What do you do?"
+      media:
+        job: "Make clips, pictures and posts for our socials, help creators, and host Update Parties with Support."
+        questions:
+        - {q: "Links to 1-3 things you made", hint: "clips, edits, posts, pictures (links only)"}
+        - {q: "Which platforms do you post on?", hint: "YouTube, TikTok, X, Instagram... and how often"}
+        - {q: "Pitch one short video idea for the game", hint: "2-3 lines"}
+        interview:
+        - "The update goes live in 1 hour. What do you post, where, and when?"
+        - "A creator asks to partner with the game. What do you check first?"
+        - "Someone comments that the update is bad. How do you answer in public?"
 
-hq_text:                    # every text staff read in Staff HQ (cogs/desk.py): written once here, staff write nothing
+hq_text:                   # every text staff read in Staff HQ (cogs/desk.py): written once here, staff write nothing
   agreement:
     title: Crew Agreement
     intro: Before your team's channels open, read this and press I agree. It takes a minute.

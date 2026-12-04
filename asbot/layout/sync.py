@@ -86,6 +86,8 @@ def make_plan(guild: discord.Guild, archive_extras: bool = False) -> tuple[model
     if hub:   # also any other voice channel next to the hub (made by the bot running elsewhere)
         parties |= {c.id for c in snap.channels.values()
                     if c.type == "voice" and c.parent == hub.parent and c.id != hub.id}
+    if db.kv_get("hiring_channel"):   # #now-hiring: made by the hiring cog while a round is open
+        parties.add(int(db.kv_get("hiring_channel")))
     return layout, build_plan(layout, snap, state, load_applied(guild.id), archive_extras, parties)
 
 

@@ -606,10 +606,14 @@ class HQ(commands.Cog):
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         g = self.hq()
-        if g is None or member.guild.id != g.id or member.bot or not conf().get("lock_door"):
+        if g is None or member.guild.id != g.id or member.bot:
             return
         s = crew.get(member.id)
-        if (s and s.status == "active") or is_boss(member.id) or member.id in devs():
+        if s and s.status == "active":   # a hire or a rejoin arriving with their invite: #start-here / roles now
+            await self.sync_roles(member.id, s)
+            await self.sync_access()
+            return
+        if not conf().get("lock_door") or is_boss(member.id) or member.id in devs():
             return
         await self.dm(member.id, embed=ui.card("Staff HQ is for hired staff", "You joined Staff HQ without a seat, "
                                                "so you were removed. Hiring rounds are posted in the main server.",
@@ -639,6 +643,10 @@ class HQ(commands.Cog):
             ops = "Ops Manager ✓" if crew.ops_of(seats) else "Ops Manager vacant"
             if seats:
                 fields.append(("Company", " · ".join(counts) + f"\n{ops}", False))
+            from .. import hiring
+            hire = hiring.digest(_now())
+            if hire:
+                fields.append(("Hiring", hire, False))
         elif mine:
             fields.append(("Waiting on you", f"{len(mine)} raised to you", False))
         if uid in devs():

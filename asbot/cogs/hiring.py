@@ -1,0 +1,862 @@
+"""Hiring rounds (Staff HQ, step 6d). Rules: asbot/hiring.py.
+
+Main server: #now-hiring exists only while a round is open (top of AIRPORT SIMULATOR, read-only), one card per round
+with Apply / Is this for me? / My application; /application shows your status anywhere.
+Staff HQ: /hiring open, then ONE card per round in the team's -leads channel: Review next (blind, one at a time),
+Ranking (after the close: Shortlist, Interview, Hire, Not this time), Close now, Answer the rest, ?."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+
+from .. import crew, db, hiring as hr, ui
+from ..core import cfg, channel, guarded, log, main_guild_id, role
+from . import hq as hqmod
+
+NONE = discord.AllowedMentions.none()
+HIRING_CH = "hiring_channel"          # kv: id of #now-hiring (also skipped by /layout, see layout/sync.py)
+TOPIC = "Open staff jobs. Apply with the buttons. This channel goes away when hiring closes."
+
+
+def team_name(team: str) -> str:
+    return hqmod.teams().get(team, team)
+
+
+def hset() -> dict:
+    return (cfg().get("hq") or {}).get("hiring") or {}
+
+
+def today() -> str:
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+
+
+async def send_private(interaction: discord.Interaction, **kw) -> None:
+    """send_message, minus the None values (a None view crashes discord.py's send_message)."""
+    await interaction.response.send_message(ephemeral=True, **{k: v for k, v in kw.items() if v is not None})
+
+
+# ---------------- cards ----------------
+def member_card(r) -> discord.Embed:
+    t = hr.text(r["team"])
+    return ui.card(f"Now hiring: {team_name(r['team'])}", f"**The job:** {t.get('job', '')}\n\n{hset().get('you_get', '')}",
+                   fields=[("Seats", str(r["seats"]), True), ("Closes", f"<t:{int(r['closes'])}:R>", True),
+                           ("You need", hset().get("needs", "-"), False)], tone="brand")
+
+
+def member_view(r) -> discord.ui.View:
+    v = discord.ui.View(timeout=None)
+    v.add_item(ApplyButton(r["id"]))
+    v.add_item(InfoButton(r["team"]))
+    v.add_item(MineButton())
+    return v
+
+
+def round_card(r) -> discord.Embed:
+    n = hr.count(r["id"])
+    short = hr.count(r["id"], ("short", "interview", "hired"))
+    hired = hr.count(r["id"], ("hired",))
+    waiting = hr.count(r["id"], hr.LIVE)
+    if r["state"] == "open":
+        st = f"Open · closes <t:{int(r['closes'])}:R>"
+    elif r["state"] == "closed":
+        st = ("Closed early (full)" if r["early"] == "full" else "Closed") + \
+             f" · everyone hears back by <t:{int(hr.answer_by(r))}:D>"
+    else:
+        st = "Done"
+    body = ui.kv(("Status", st), ("Applications", f"{n}" + (f" / {hr.settings()['cap']}" if r["state"] == "open" else "")),
+                 ("Shortlist", f"{short} / {r['seats'] * hr.settings()['short_factor']}"),
+                 ("Hired", f"{hired} / {r['seats']}"), ("Waiting for an answer", str(waiting)))
+    how = ("**Review next** shows one application at a time, without the name. Vote Yes / Maybe / No."
+           if r["state"] == "open" else
+           "**Ranking**: shortlist the best (that shows the name), interview, then Hire or Not this time. "
+           "**Answer the rest** tells everyone who wasn't shortlisted.")
+    return ui.card(f"Hiring: {team_name(r['team'])} · {r['seats']} seat{'s' if r['seats'] != 1 else ''}",
+                   body + ("\n\n" + how if r["state"] in ("open", "closed") else ""),
+                   tone="good" if r["state"] == "done" else "brand")
+
+
+def round_view(r) -> discord.ui.View:
+    v = discord.ui.View(timeout=None)
+    if r["state"] in ("open", "closed"):
+        v.add_item(RoundButton("review", r["id"]))
+        if r["state"] == "open":
+            v.add_item(RoundButton("close", r["id"]))
+        else:
+            v.add_item(RoundButton("rank", r["id"]))
+            v.add_item(RoundButton("rest", r["id"]))
+        v.add_item(RoundButton("help", r["id"]))
+    return v
+
+
+def app_card(a, r, reveal: bool, votes: bool) -> discord.Embed:
+    who = f"Applicant #{a['no']}"
+    if reveal:
+        who += f" · {hr.STATE_NAMES[a['state']]}"
+    e = ui.card(f"{who} · {team_name(r['team'])}", hr.facts_text(json.loads(a["facts"])), tone="brand")
+    if reveal:
+        e.add_field(name="Who", value=f"<@{a['user_id']}>" + (
+            f" · [Roblox](https://www.roblox.com/users/{a['roblox_id']}/profile)" if a["roblox_id"] else ""), inline=False)
+    for q, ans in hr.answers(a)[:20]:
+        e.add_field(name=q[:256], value=(ans or "-")[:1024], inline=False)
+    if votes:
+        s, n = hr.score(a["id"])
+        reasons = [f"No: {v['reason']}" for v in hr.votes(a["id"]) if v["vote"] == "no" and v["reason"]]
+        e.add_field(name="Votes", value=hr.tally(a["id"]) + (f" · score {s:.1f} / 2" if s is not None else "")
+                    + ("\n" + "\n".join(reasons[:5]) if reasons else ""), inline=False)
+        if a["note"]:
+            e.add_field(name="Feedback sent", value=a["note"], inline=False)
+    return e
+
+
+def vote_view(aid: int) -> discord.ui.View:
+    v = discord.ui.View(timeout=None)
+    for k in ("yes", "maybe", "no", "know"):
+        v.add_item(VoteButton(k, aid))
+    return v
+
+
+def decide_view(a) -> discord.ui.View:
+    v = discord.ui.View(timeout=None)
+    acts = {"review": ("short", "no"), "short": ("talk", "hire", "no", "unshort"),
+            "interview": ("hire", "no")}.get(a["state"], ())
+    for act in acts:
+        v.add_item(DecideButton(act, a["id"]))
+    v.add_item(RoundButton("rank", a["round_id"], label="Back to ranking"))
+    return v
+
+
+# ---------------- the form (2 pages) ----------------
+def _inputs(items: list[dict]) -> list[tuple[str, discord.ui.TextInput]]:
+    out = []
+    for it in items[:5]:
+        long = it.get("long", True)
+        out.append((it["q"], discord.ui.TextInput(
+            label=it["q"][:45], placeholder=(it.get("hint") or "")[:100] or None, required=it.get("required", True),
+            style=discord.TextStyle.paragraph if long else discord.TextStyle.short, max_length=600 if long else 100)))
+    return out
+
+
+class PageModal(discord.ui.Modal):
+    def __init__(self, rid: int, team: str, page: int, items: list[dict], last: bool):
+        total = 1 if page == 1 and last else 2
+        super().__init__(title=f"Apply: {team_name(team)} ({page}/{total})"[:45])
+        self.rid, self.page, self.last = rid, page, last
+        self.inputs = _inputs(items)
+        for _, ti in self.inputs:
+            self.add_item(ti)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        cog: Hiring = interaction.client.get_cog("Hiring")
+        got = [(q, ti.value.strip()) for q, ti in self.inputs]
+        if not self.last:
+            cog.drafts[(interaction.user.id, self.rid)] = got
+            v = discord.ui.View(timeout=900)
+            v.add_item(ContinueButton(self.rid))
+            return await interaction.response.send_message("Page 1 saved. One more short page:", view=v,
+                                                           ephemeral=True)
+        await cog.submit(interaction, self.rid, got, self.page)
+
+
+class ContinueButton(discord.ui.Button):
+    def __init__(self, rid: int):
+        super().__init__(label="Page 2", style=discord.ButtonStyle.success)
+        self.rid = rid
+
+    async def callback(self, interaction: discord.Interaction):
+        r = hr.get_round(self.rid)
+        if not r:
+            return await interaction.response.send_message("This round is gone.", ephemeral=True)
+        await interaction.response.send_modal(PageModal(self.rid, r["team"], 2, hr.text(r["team"]).get("questions") or [],
+                                                        True))
+
+
+# ---------------- buttons (persistent) ----------------
+class ApplyButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hire:apply:(?P<rid>\d+)"):
+    def __init__(self, rid: int):
+        super().__init__(discord.ui.Button(label="Apply", style=discord.ButtonStyle.success,
+                                           custom_id=f"asbot:hire:apply:{rid}"))
+        self.rid = rid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["rid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.client.get_cog("Hiring").apply_start(interaction, self.rid)
+
+
+class InfoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hire:info:(?P<team>[a-z]+)"):
+    def __init__(self, team: str):
+        super().__init__(discord.ui.Button(label="Is this for me?", style=discord.ButtonStyle.secondary,
+                                           custom_id=f"asbot:hire:info:{team}"))
+        self.team = team
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["team"])
+
+    async def callback(self, interaction: discord.Interaction):
+        t = hr.text(self.team)
+        await interaction.response.send_message(embed=ui.card(
+            f"Is {team_name(self.team)} for me?", f"**The job:** {t.get('job', '')}\n\n{hset().get('fit', '')}",
+            fields=[("You need", hset().get("needs", "-"), False)]), ephemeral=True)
+
+
+class MineButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hire:mine"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="My application", style=discord.ButtonStyle.secondary,
+                                           custom_id="asbot:hire:mine"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def callback(self, interaction: discord.Interaction):
+        a = hr.latest_app(interaction.user.id)
+        await interaction.response.send_message(hr.status_text(a, hr.get_round(a["round_id"]) if a else None),
+                                                ephemeral=True, allowed_mentions=NONE)
+
+
+class RoundButton(discord.ui.DynamicItem[discord.ui.Button],
+                  template=r"asbot:hire:r:(?P<act>review|rank|close|rest|help):(?P<rid>\d+)"):
+    LOOK = {"review": ("Review next", discord.ButtonStyle.success), "rank": ("Ranking", discord.ButtonStyle.primary),
+            "close": ("Close now", discord.ButtonStyle.danger), "rest": ("Answer the rest", discord.ButtonStyle.secondary),
+            "help": ("?", discord.ButtonStyle.secondary)}
+
+    def __init__(self, act: str, rid: int, label: str | None = None):
+        name, style = self.LOOK[act]
+        super().__init__(discord.ui.Button(label=label or name, style=style, custom_id=f"asbot:hire:r:{act}:{rid}"))
+        self.act, self.rid = act, rid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["act"], int(match["rid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: Hiring = interaction.client.get_cog("Hiring")
+        await getattr(cog, f"round_{self.act}")(interaction, self.rid)
+
+
+class NoReason(discord.ui.Modal, title="Why no?"):
+    why = discord.ui.TextInput(label="One line (only reviewers see it)", max_length=200)
+
+    def __init__(self, aid: int):
+        super().__init__()
+        self.aid = aid
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.client.get_cog("Hiring").cast(interaction, self.aid, "no", self.why.value)
+
+
+class VoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hire:v:(?P<v>yes|maybe|no|know):(?P<aid>\d+)"):
+    LOOK = {"yes": discord.ButtonStyle.success, "maybe": discord.ButtonStyle.primary, "no": discord.ButtonStyle.danger,
+            "know": discord.ButtonStyle.secondary}
+
+    def __init__(self, v: str, aid: int):
+        super().__init__(discord.ui.Button(label=hr.VOTE_NAMES[v], style=self.LOOK[v], custom_id=f"asbot:hire:v:{v}:{aid}"))
+        self.v, self.aid = v, aid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["v"], int(match["aid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.v == "no":
+            return await interaction.response.send_modal(NoReason(self.aid))
+        await interaction.client.get_cog("Hiring").cast(interaction, self.aid, self.v, None)
+
+
+class FeedbackModal(discord.ui.Modal, title="Not this time"):
+    note = discord.ui.TextInput(label="One line of feedback (optional, they see it)", max_length=200, required=False,
+                                placeholder="like: write a bit more about how you'd help players")
+
+    def __init__(self, aid: int):
+        super().__init__()
+        self.aid = aid
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.client.get_cog("Hiring").decide_act(interaction, self.aid, "no", self.note.value)
+
+
+class DecideButton(discord.ui.DynamicItem[discord.ui.Button],
+                   template=r"asbot:hire:d:(?P<act>short|unshort|talk|hire|no):(?P<aid>\d+)"):
+    LOOK = {"short": ("Shortlist", discord.ButtonStyle.success), "unshort": ("Take off the shortlist",
+                                                                              discord.ButtonStyle.secondary),
+            "talk": ("Interview", discord.ButtonStyle.primary), "hire": ("Hire", discord.ButtonStyle.success),
+            "no": ("Not this time", discord.ButtonStyle.secondary)}
+
+    def __init__(self, act: str, aid: int):
+        label, style = self.LOOK[act]
+        super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:hire:d:{act}:{aid}"))
+        self.act, self.aid = act, aid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["act"], int(match["aid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.act == "no":
+            return await interaction.response.send_modal(FeedbackModal(self.aid))
+        await interaction.client.get_cog("Hiring").decide_act(interaction, self.aid, self.act, None)
+
+
+class PickApp(discord.ui.Select):
+    def __init__(self, apps: list):
+        opts = []
+        for a in apps[:25]:
+            s, n = hr.score(a["id"])
+            opts.append(discord.SelectOption(
+                label=f"Applicant #{a['no']}", value=str(a["id"]),
+                description=f"{hr.STATE_NAMES[a['state']]} · " + (f"score {s:.1f} ({n} votes)" if s is not None
+                                                                     else "no votes")))
+        super().__init__(placeholder="Open an application", options=opts)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.client.get_cog("Hiring").show_decide(interaction, int(self.values[0]))
+
+
+class Confirm(discord.ui.View):
+    def __init__(self, label: str, fn):
+        super().__init__(timeout=120)
+        self.fn = fn
+        b = discord.ui.Button(label=label, style=discord.ButtonStyle.danger)
+        b.callback = self._go
+        self.add_item(b)
+
+    async def _go(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        msg = await self.fn(interaction.user)
+        await interaction.followup.send(msg, ephemeral=True, allowed_mentions=NONE)
+        self.stop()
+
+
+# ---------------- the cog ----------------
+class Hiring(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        hr.tables()
+        self.drafts: dict[tuple[int, int], list] = {}
+        bot.add_dynamic_items(ApplyButton, InfoButton, MineButton, RoundButton, VoteButton, DecideButton)
+        self.loop.start()
+
+    def cog_unload(self):
+        self.loop.cancel()
+
+    # ---- helpers ----
+    def main(self) -> discord.Guild | None:
+        return self.bot.get_guild(main_guild_id())
+
+    def hq(self) -> discord.Guild | None:
+        gid = hqmod.conf().get("guild_id")
+        return self.bot.get_guild(int(gid)) if gid else None
+
+    async def dm(self, uid: int, **kw) -> bool:
+        try:
+            u = self.bot.get_user(uid) or await self.bot.fetch_user(uid)
+            await u.send(**kw)
+            return True
+        except discord.HTTPException:
+            return False
+
+    async def hq_log(self, text: str) -> None:
+        c = self.bot.get_cog("HQ")
+        if c:
+            await c.hq_log(text)
+
+    def runs(self, uid: int, team: str) -> bool:
+        return hr.can_run(uid, team, crew.all_seats(), hqmod.is_boss(uid))
+
+    def runners(self, team: str) -> list[int]:
+        """Who answers a round: the team's Head, else the Ops Manager, else Kian."""
+        seats = crew.all_seats()
+        return crew.heads_of(team, seats) or crew.ops_of(seats) or hqmod.director()
+
+    # ---- #now-hiring ----
+    def hiring_channel(self):
+        g = self.main()
+        cid = db.kv_get(HIRING_CH)
+        return g.get_channel(cid) if g and cid else None
+
+    async def ensure_channel(self):
+        ch = self.hiring_channel()
+        if ch:
+            return ch
+        g = self.main()
+        if g is None:
+            return None
+        ann = channel(g, "announcements")
+        cat = ann.category if ann else None
+        ow = dict(cat.overwrites) if cat else {g.default_role: discord.PermissionOverwrite(send_messages=False)}
+        try:
+            ch = await g.create_text_channel("now-hiring", category=cat, overwrites=ow, topic=TOPIC,
+                                             reason="hiring round open")
+        except discord.HTTPException as e:
+            log.warning("hiring channel: %s", e)
+            return None
+        db.kv_set(HIRING_CH, ch.id)
+        try:
+            await ch.move(beginning=True, category=cat, sync_permissions=bool(cat), reason="hiring: top of the category")
+        except discord.HTTPException as e:
+            log.warning("hiring channel move: %s", e)
+        return ch
+
+    async def tidy_channel(self) -> None:
+        """No open round = no #now-hiring."""
+        if hr.open_rounds():
+            return
+        ch = self.hiring_channel()
+        if ch:
+            try:
+                await ch.delete(reason="hiring: every round is closed")
+            except discord.HTTPException as e:
+                log.warning("hiring channel delete: %s", e)
+                return
+        db.kv_set(HIRING_CH, None)
+
+    # ---- opening ----
+    async def open(self, actor: discord.abc.User, team: str, seats_n: int, days: int) -> str:
+        if not self.runs(actor.id, team):
+            return "Hiring rounds are opened by the team's Head, the Ops Manager or Kian."
+        err, rid = hr.open_round(team, seats_n, days, actor.id, db.now())
+        if err:
+            return err
+        r = hr.get_round(rid)
+        ch = await self.ensure_channel()
+        if ch is None:
+            hr.set_round(rid, state="done", closed_at=db.now())
+            return "I couldn't make #now-hiring in the main server (my permissions?). Nothing was opened."
+        ping = role(self.main(), "ping_hiring")
+        try:
+            msg = await ch.send(content=ping.mention if ping else None, embed=member_card(r), view=member_view(r),
+                                allowed_mentions=discord.AllowedMentions(roles=[ping] if ping else []))
+            hr.set_round(rid, post_msg=msg.id)
+        except discord.HTTPException as e:
+            log.warning("hiring card %s: %s", rid, e)
+        if hset().get("announce", True):
+            ann = channel(self.main(), "announcements")
+            if ann:
+                try:
+                    await ann.send(f"📣 We're hiring: **{team_name(team)}** ({seats_n} seat{'s' if seats_n != 1 else ''}). "
+                                   f"Apply in {ch.mention} before <t:{int(r['closes'])}:D>.", allowed_mentions=NONE)
+                except discord.HTTPException as e:
+                    log.warning("hiring announcement: %s", e)
+        g = self.hq()
+        lead = (channel(g, f"{team}_leads") or channel(g, "ops_log")) if g else None
+        if lead:
+            try:
+                card = await lead.send(embed=round_card(r), view=round_view(r), allowed_mentions=NONE)
+                hr.set_round(rid, card_ch=lead.id, card_msg=card.id)
+            except discord.HTTPException as e:
+                log.warning("hiring round card %s: %s", rid, e)
+        crew.work(actor.id, "hiring_open", f"hireopen:{rid}")
+        await self.hq_log(f"Hiring round opened: {team_name(team)}, {seats_n} seats, {days} days, by <@{actor.id}>")
+        return (f"Open: **{team_name(team)}**, {seats_n} seats, closes <t:{int(r['closes'])}:R>. "
+                f"The card is in {ch.mention}; reviews happen on the card in " +
+                (lead.mention if lead else "the -leads channel") + ".")
+
+    async def refresh_round(self, rid: int) -> None:
+        r = hr.get_round(rid)
+        if not r or not r["card_msg"]:
+            return
+        try:
+            ch = self.bot.get_channel(r["card_ch"]) or await self.bot.fetch_channel(r["card_ch"])
+            await ch.get_partial_message(r["card_msg"]).edit(embed=round_card(r), view=round_view(r))
+        except discord.HTTPException as e:
+            log.warning("hiring round refresh %s: %s", rid, e)
+
+    async def close(self, rid: int, early: str | None, by: int | None = None) -> bool:
+        if not hr.close_round(rid, db.now(), early):
+            return False
+        r = hr.get_round(rid)
+        ch = self.hiring_channel()
+        if ch and r["post_msg"]:
+            try:
+                await ch.get_partial_message(r["post_msg"]).delete()
+            except discord.HTTPException:
+                pass
+        await self.tidy_channel()
+        await self.refresh_round(rid)
+        why = {"full": f" (full: {hr.settings()['cap']} applications)"}.get(early or "", "")
+        await self.hq_log(f"Hiring round closed: {team_name(r['team'])}{why}"
+                          + (f" by <@{by}>" if by else "") + f", {hr.count(rid)} applications")
+        return True
+
+    # ---- applying (main server) ----
+    def joined(self, user: discord.abc.User) -> float | None:
+        """When they joined the MAIN server (the button may be pressed in a DM)."""
+        g = self.main()
+        m = user if isinstance(user, discord.Member) and g and user.guild.id == g.id else \
+            (g.get_member(user.id) if g else None)
+        return m.joined_at.timestamp() if m and m.joined_at else None
+
+    async def apply_start(self, interaction: discord.Interaction, rid: int):
+        m = interaction.user
+        joined = self.joined(m)
+        err = hr.check(m.id, rid, joined, m.created_at.timestamp(), db.now())
+        if err:
+            return await interaction.response.send_message(err, ephemeral=True)
+        r = hr.get_round(rid)
+        t = hr.text(r["team"])
+        page2 = bool(t.get("questions"))
+        await interaction.response.send_modal(PageModal(rid, r["team"], 1, t.get("page1") or [], last=not page2))
+
+    async def submit(self, interaction: discord.Interaction, rid: int, last: list, page: int) -> None:
+        m = interaction.user
+        got = last
+        if page == 2:
+            first = self.drafts.pop((m.id, rid), None)
+            if first is None:   # the bot restarted between the pages
+                return await interaction.response.send_message("That took a while and page 1 got lost. Press Apply "
+                                                               "again, sorry!", ephemeral=True)
+            got = first + last
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        now = db.now()
+        joined = self.joined(m)
+        err = hr.check(m.id, rid, joined, m.created_at.timestamp(), now)
+        if err:
+            return await interaction.followup.send(err, ephemeral=True)
+        aid = hr.add_app(rid, m.id, got, hr.facts(m.id, joined, m.created_at.timestamp(), now), now)
+        r = hr.get_round(rid)
+        by = f"<t:{int(hr.answer_by(r))}:D>"
+        await self.dm(m.id, embed=ui.card(
+            f"Application received: {team_name(r['team'])} ✈",
+            f"Thanks! The round closes <t:{int(r['closes'])}:R>. You'll hear back by {by}, whatever the answer.\n"
+            "Check where it is any time: **/application** in the server.", tone="good"))
+        await interaction.followup.send(f"Sent! ✈ You'll hear back by {by}. **/application** shows where it is.",
+                                        ephemeral=True)
+        await self.refresh_round(rid)
+        log.info("hiring: application %s in round %s", aid, rid)
+        if hr.count(rid) >= hr.settings()["cap"]:
+            await self.close(rid, "full")
+
+    async def show_open(self, interaction: discord.Interaction) -> None:
+        """The old Apply buttons (Help Center, /help) land here while a round is open."""
+        rounds = hr.open_rounds()
+        if not rounds:
+            return await interaction.response.send_message(
+                "No team is hiring right now. Turn on **Hiring alerts** in #rules-and-verify to hear about the next round.",
+                ephemeral=True)
+        await send_private(interaction, embeds=[member_card(r) for r in rounds[:5]],
+                           view=member_view(rounds[0]) if len(rounds) == 1 else None,
+                           content=None if len(rounds) == 1 else f"Apply in <#{db.kv_get(HIRING_CH)}>.")
+
+    @app_commands.command(name="application", description="Where is my staff application?")
+    async def application(self, interaction: discord.Interaction):
+        a = hr.latest_app(interaction.user.id)
+        await interaction.response.send_message(hr.status_text(a, hr.get_round(a["round_id"]) if a else None),
+                                                ephemeral=True, allowed_mentions=NONE)
+
+    # ---- the round card (Staff HQ) ----
+    async def round_review(self, interaction: discord.Interaction, rid: int, edit: bool = False):
+        r = hr.get_round(rid)
+        reply = interaction.response.edit_message if edit else (lambda **kw: send_private(interaction, **kw))
+        if not r or r["state"] not in ("open", "closed"):
+            return await reply(content="This round is finished.", embed=None, view=None)
+        if not hr.can_review(interaction.user.id, r["team"], crew.all_seats(), hqmod.is_boss(interaction.user.id)):
+            return await reply(content="Reviews are for that team's Supervisors and Head (and Kian).", embed=None,
+                               view=None)
+        a = hr.next_to_review(rid, interaction.user.id)
+        if a is None:
+            more = " New ones come in until it closes." if r["state"] == "open" else ""
+            return await reply(content=f"✅ You've reviewed every application so far.{more}", embed=None, view=None)
+        left = hr.left_to_review(rid, interaction.user.id)
+        await reply(content=f"{left} left for you · blind: no names until the shortlist", embed=app_card(a, r, False, False),
+                    view=vote_view(a["id"]))
+
+    async def cast(self, interaction: discord.Interaction, aid: int, v: str, reason: str | None):
+        a = hr.get_app(aid)
+        r = hr.get_round(a["round_id"]) if a else None
+        if not r or not hr.can_review(interaction.user.id, r["team"], crew.all_seats(),
+                                      hqmod.is_boss(interaction.user.id)):
+            return await interaction.response.send_message("Reviews are for that team's Supervisors and Head.",
+                                                           ephemeral=True)
+        err = hr.vote(aid, interaction.user.id, v, reason, db.now())
+        if err:
+            return await interaction.response.send_message(err, ephemeral=True)
+        await self.round_review(interaction, r["id"], edit=True)
+
+    async def round_rank(self, interaction: discord.Interaction, rid: int):
+        r = hr.get_round(rid)
+        if not r:
+            return await interaction.response.send_message("Not found.", ephemeral=True)
+        if not self.runs(interaction.user.id, r["team"]):
+            return await interaction.response.send_message("The ranking is for the team's Head (and Kian).",
+                                                           ephemeral=True)
+        if r["state"] == "open":
+            return await interaction.response.send_message(
+                "The ranking opens when the round closes: the review is blind until then. Close early with **Close now**.",
+                ephemeral=True)
+        apps = hr.ranking(rid)
+        lines = []
+        for i, a in enumerate(apps[:25], 1):
+            s, n = hr.score(a["id"])
+            name = f" · <@{a['user_id']}>" if a["state"] != "review" else ""
+            lines.append(f"{i}. **#{a['no']}** · " + (f"{s:.1f} ({n})" if s is not None else "no votes")
+                         + f" · {hr.STATE_NAMES[a['state']]}{name}")
+        body = "\n".join(lines) or "Nobody applied."
+        if len(apps) > 25:
+            body += f"\n…and {len(apps) - 25} more (lowest scores)."
+        e = ui.card(f"Ranking · {team_name(r['team'])}", body, fields=[(
+            "How", "Score = Yes 2 · Maybe 1 · No 0, averaged. Open one to Shortlist (shows the name), interview, "
+            "then Hire or Not this time.", False)])
+        v = discord.ui.View(timeout=600)
+        if apps:
+            v.add_item(PickApp(apps))
+        if interaction.message and interaction.message.flags.ephemeral:
+            await interaction.response.edit_message(content=None, embed=e, view=v, allowed_mentions=NONE)
+        else:
+            await interaction.response.send_message(embed=e, view=v, ephemeral=True, allowed_mentions=NONE)
+
+    async def show_decide(self, interaction: discord.Interaction, aid: int, note: str | None = None):
+        a = hr.get_app(aid)
+        r = hr.get_round(a["round_id"]) if a else None
+        if not r:
+            return await interaction.response.edit_message(content="Not found.", embed=None, view=None)
+        await interaction.response.edit_message(content=note, embed=app_card(a, r, a["state"] != "review", True),
+                                                view=decide_view(a), allowed_mentions=NONE)
+
+    async def decide_act(self, interaction: discord.Interaction, aid: int, act: str, note: str | None):
+        a = hr.get_app(aid)
+        r = hr.get_round(a["round_id"]) if a else None
+        if not r or not self.runs(interaction.user.id, r["team"]):
+            return await interaction.response.send_message("Decisions are for the team's Head (and Kian).",
+                                                           ephemeral=True)
+        if act in ("short", "unshort"):
+            err = hr.shortlist(aid, act == "short")
+            if err:
+                return await interaction.response.send_message(err, ephemeral=True)
+            await self.refresh_round(r["id"])
+            return await self.show_decide(interaction, aid, "Shortlisted: their name shows now." if act == "short"
+                                          else "Taken off the shortlist.")
+        await interaction.response.defer()
+        if act == "talk":
+            msg = await self.interview(interaction.user, aid)
+        elif act == "hire":
+            msg = await self.hire(interaction.user, aid)
+        else:
+            msg = await self.decline(interaction.user, aid, note)
+        a = hr.get_app(aid)
+        try:
+            await interaction.edit_original_response(content=msg, embed=app_card(a, r, a["state"] != "review", True),
+                                                     view=decide_view(a), allowed_mentions=NONE)
+        except discord.HTTPException:
+            await interaction.followup.send(msg, ephemeral=True, allowed_mentions=NONE)
+
+    async def round_close(self, interaction: discord.Interaction, rid: int):
+        r = hr.get_round(rid)
+        if not r or not self.runs(interaction.user.id, r["team"]):
+            return await interaction.response.send_message("The team's Head (or Kian) closes a round.", ephemeral=True)
+
+        async def go(user):
+            return "Closed. The ranking is open now." if await self.close(rid, "early", user.id) else "Already closed."
+        await interaction.response.send_message(
+            f"Close the {team_name(r['team'])} round now? Nobody else can apply after this.",
+            view=Confirm("Yes, close it", go), ephemeral=True)
+
+    async def round_rest(self, interaction: discord.Interaction, rid: int):
+        r = hr.get_round(rid)
+        if not r or not self.runs(interaction.user.id, r["team"]):
+            return await interaction.response.send_message("The team's Head (or Kian) does this.", ephemeral=True)
+        rest = hr.the_rest(rid)
+        if not rest:
+            return await interaction.response.send_message("Everyone not shortlisted already has an answer.",
+                                                           ephemeral=True)
+
+        async def go(user):
+            n = 0
+            for a in hr.the_rest(rid):
+                if await self.decline(user, a["id"], None, quiet=True):
+                    n += 1
+            await self.refresh_round(rid)
+            return f"Done: {n} people got a kind \"not this time\" DM."
+        await interaction.response.send_message(
+            f"Send \"not this time\" to the **{len(rest)}** people who aren't on the shortlist?",
+            view=Confirm("Yes, answer them", go), ephemeral=True)
+
+    async def round_help(self, interaction: discord.Interaction, rid: int):
+        await interaction.response.send_message(embed=ui.card("How a hiring round works", (
+            "**1 · Review next** (Supervisors + Head): one application at a time, no names. Vote Yes / Maybe / No "
+            "(one line why) or I know them (you step aside).\n"
+            "**2 · After the close** (Head): Ranking → Shortlist the best (max 2 × seats, the name shows) → "
+            "Interview (a private thread in #support with 3 questions) → Hire or Not this time.\n"
+            "**3 · Answer the rest**: everyone not shortlisted gets a kind DM. Everyone hears back within 7 days.")),
+            ephemeral=True)
+
+    # ---- deciding ----
+    async def interview(self, actor: discord.abc.User, aid: int) -> str:
+        a = hr.get_app(aid)
+        r = hr.get_round(a["round_id"])
+        if a["state"] != "short":
+            return "Interviews are for shortlisted applicants without one yet."
+        g = self.main()
+        sup = channel(g, "support") if g else None
+        them, me = (g.get_member(a["user_id"]), g.get_member(actor.id)) if g else (None, None)
+        if sup is None:
+            return "I can't find #support in the main server."
+        if them is None:
+            return "They're not in the main server any more."
+        if me is None:
+            return "You need to be in the main server to interview."
+        qs = hr.text(r["team"]).get("interview") or []
+        try:
+            th = await sup.create_thread(name=f"Interview · {team_name(r['team'])} · {them.display_name}"[:100],
+                                         type=discord.ChannelType.private_thread, invitable=False,
+                                         auto_archive_duration=4320, reason=f"hiring interview {aid}")
+            await th.add_user(them)
+            await th.add_user(me)
+            await th.send(content=f"{them.mention} {me.mention}", embed=ui.card(
+                f"Interview: {team_name(r['team'])} ✈",
+                f"Hi {them.display_name}! You're on the shortlist. Answer these 3 here, in your own words, within "
+                f"48 hours. {me.display_name} may ask a follow-up.\n\n" +
+                "\n".join(f"**{i}.** {q}" for i, q in enumerate(qs, 1)), tone="brand"),
+                allowed_mentions=discord.AllowedMentions(users=[them, me]))
+        except discord.HTTPException as e:
+            log.warning("hiring interview %s: %s", aid, e)
+            return f"I couldn't open the thread ({e.status}). Check my permissions in #support."
+        if not hr.to_interview(aid, th.id):
+            return "Someone already started one."
+        await self.dm(a["user_id"], embed=ui.card("You're on the shortlist! ✈", f"A short interview is waiting for you: "
+                                                  f"{th.mention} (3 questions, answer within 48 hours).", tone="good"))
+        crew.work(actor.id, "hiring_interview", f"hiretalk:{aid}")
+        await self.refresh_round(r["id"])
+        return f"Interview open: {th.mention}. Read their answers there, then press Hire or Not this time."
+
+    async def end_thread(self, a, text: str) -> None:
+        if not a["thread_id"]:
+            return
+        try:
+            th = self.bot.get_channel(a["thread_id"]) or await self.bot.fetch_channel(a["thread_id"])
+            await th.send(text)
+            await th.edit(archived=True, locked=True)
+        except discord.HTTPException as e:
+            log.warning("hiring thread close %s: %s", a["id"], e)
+
+    async def hire(self, actor: discord.abc.User, aid: int) -> str:
+        err = hr.can_hire(aid, hqmod.is_boss(actor.id))
+        if err:
+            return err
+        a = hr.get_app(aid)
+        r = hr.get_round(a["round_id"])
+        if not self.runs(actor.id, r["team"]):
+            return "Decisions are for the team's Head (and Kian)."
+        c = self.bot.get_cog("HQ")
+        if c is None:
+            return "Staff HQ is off."
+        uid = a["user_id"]
+        g = self.hq()
+        try:
+            user = (self.main().get_member(uid) if self.main() else None) or await self.bot.fetch_user(uid)
+        except discord.HTTPException:
+            return "I can't find that Discord account any more."
+        text = await c.set_seat(actor, user, r["team"], "trainee", f"Hired: {team_name(r['team'])} round #{r['id']}")
+        s = crew.get(uid)
+        if not (s and s.status == "active" and s.team == r["team"]):
+            return text
+        if not hr.decide(aid, "hired", actor.id, None, db.now()):
+            return "Someone already answered this one."
+        invite = ""
+        if g and not g.get_member(uid):
+            start = channel(g, "start_here")
+            try:
+                inv = await start.create_invite(max_uses=1, max_age=7 * 86400, unique=True,
+                                                reason=f"hired {uid}") if start else None
+                invite = f"\n\n**Join Staff HQ:** {inv.url} (one use, 7 days). Then read #start-here and press **I agree**." \
+                    if inv else ""
+            except discord.HTTPException as e:
+                log.warning("hiring invite %s: %s", uid, e)
+        sent = await self.dm(uid, embed=ui.card(
+            "You're hired! ✈", f"Welcome to the **{team_name(r['team'])}** team as a **Trainee**. A buddy shows you the "
+            "ropes; your checklist is on My Desk." + invite, tone="good"))
+        await self.end_thread(a, "✅ Decision made: you're hired! Check your DMs. This thread closes now.")
+        crew.work(actor.id, "hiring_decide", f"hiredecide:{aid}")
+        await self.hq_log(f"Hired: <@{uid}> as {team_name(r['team'])} Trainee by <@{actor.id}> (round #{r['id']})")
+        hr.maybe_done(r["id"])
+        await self.refresh_round(r["id"])
+        return f"Hired: <@{uid}> is a {team_name(r['team'])} Trainee." + ("" if sent else
+                                                                         " Their DMs are closed: send them the HQ invite yourself.")
+
+    async def decline(self, actor: discord.abc.User, aid: int, note: str | None, quiet: bool = False) -> str | bool:
+        a = hr.get_app(aid)
+        r = hr.get_round(a["round_id"]) if a else None
+        if not r or not hr.decide(aid, "declined", actor.id, note, db.now()):
+            return False if quiet else "This application is already answered."
+        a = hr.get_app(aid)
+        again = a["decided"] + hr.settings()["cooldown_days"] * hr.DAY
+        await self.dm(a["user_id"], embed=ui.card(
+            f"About your {team_name(r['team'])} application",
+            "Thanks for applying, and for the time you put into it. This time it's a no."
+            + (f"\n\n**Feedback:** {a['note']}" if a["note"] else "")
+            + f"\n\nYou can apply again from <t:{int(again)}:D>. Turn on **Hiring alerts** to hear about the next round.",
+            tone="wait"))
+        await self.end_thread(a, "Thanks for your answers. The team decided: not this time. This thread closes now.")
+        crew.work(actor.id, "hiring_decide", f"hiredecide:{aid}")
+        if quiet:
+            hr.maybe_done(r["id"])
+            return True
+        hr.maybe_done(r["id"])
+        await self.refresh_round(r["id"])
+        return "Saved. They got a kind DM" + (" with your feedback." if a["note"] else ".")
+
+    # ---- the clock ----
+    @tasks.loop(minutes=5)
+    @guarded
+    async def loop(self):
+        now = db.now()
+        for r in hr.due_to_close(now):
+            await self.close(r["id"], None)
+        if not hr.open_rounds() and db.kv_get(HIRING_CH):
+            await self.tidy_channel()
+        day = today()
+        for r, waiting, kian in hr.reminders(now):
+            key = f"hire_nudge:{r['id']}"
+            if db.kv_get(key) == day:
+                continue
+            db.kv_set(key, day)
+            late = now > hr.answer_by(r)
+            card = ui.card(f"Hiring: {waiting} waiting for an answer", (
+                f"The **{team_name(r['team'])}** round closed <t:{int(r['closed_at'])}:R>. {waiting} applicant"
+                f"{'s are' if waiting != 1 else ' is'} still waiting. Everyone hears back by "
+                f"<t:{int(hr.answer_by(r))}:D>" + (" (that's already past)" if late else "") +
+                ". Open the round card → **Ranking**, or **Answer the rest**."), tone="wait")
+            to = set(self.runners(r["team"]))
+            if kian:
+                to |= set(hqmod.director())
+            for uid in to:
+                await self.dm(uid, embed=card)
+        if db.kv_get("hire_purge") != day:
+            db.kv_set("hire_purge", day)
+            n = hr.purge(now)
+            if n:
+                log.info("hiring: deleted %d old applications (90 days)", n)
+
+    @loop.before_loop
+    async def _ready(self):
+        await self.bot.wait_until_ready()
+
+
+class HiringHQ(commands.Cog):
+    """/hiring lives in Staff HQ only."""
+    hiring = app_commands.Group(name="hiring", description="Hiring rounds: open one for your team")
+
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    @hiring.command(name="open", description="Open a hiring round: #now-hiring appears in the main server")
+    @app_commands.describe(seats="How many people you want to hire (1-10)", days="How long it stays open (1-14 days)")
+    @app_commands.choices(team=[app_commands.Choice(name=n, value=k) for k, n in hqmod.teams().items()])
+    async def open_cmd(self, interaction: discord.Interaction, team: app_commands.Choice[str],
+                       seats: app_commands.Range[int, 1, 10], days: app_commands.Range[int, 1, 14] = 7):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        msg = await self.bot.get_cog("Hiring").open(interaction.user, team.value, seats, days)
+        await interaction.followup.send(msg, ephemeral=True, allowed_mentions=NONE)
+
+
+async def setup(bot):
+    await bot.add_cog(Hiring(bot))
+    gid = hqmod.conf().get("guild_id")
+    if gid:
+        await bot.add_cog(HiringHQ(bot), guilds=[discord.Object(int(gid))])

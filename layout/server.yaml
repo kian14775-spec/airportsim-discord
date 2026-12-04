@@ -38,6 +38,7 @@ roles:  # top to bottom. Existing roles are only referenced (name only = the bot
   - {key: ping_devlogs,       name: Development,   was: ["| Development |"]}
   - {key: ping_socials,       name: Social Media,  was: ["| Social Media |"]}
   - {key: ping_polls,         name: Polls,         was: ["| Polls |"]}
+  - {key: ping_hiring,        name: Hiring alerts}   # step 6d: pinged once when a hiring round opens (pings menu: step 8)
 
 # Role groups usable in presets like a single role.
 groups:
