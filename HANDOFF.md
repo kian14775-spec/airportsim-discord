@@ -1,6 +1,13 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
+s28h (12-04): LIVE CHANGES (Kian OK'd in chat): Developer role = kiandevelops + dalzzzz only (main + hub), Bloxlink kicked.
+verse_3d = honorary Partner (Dalz's business partner), Admin/"*" removal at the safety step. Pitch v2.6 (version 1796392047-5c82) +
+plan doc "v2 part 8": Studio read (read-only, place 84868482154810 = AS2, universe 10769016711; bot config still points at
+universe 8888610095 -> needs the AS2 universe + an Open Cloud key with DataStore/ordered/messaging/memorystore scopes).
+Livery review station in a DEVELOPERS category (#livery-review), deciding exactly like CustomLiveries.decideAct (version lock,
+queue remove, publish {k="d"}; game must JSON-decode string messages = 3-line Dev Desk item). #rp-servers -> #private-servers
+live directory (owners only, one post per server, live status from MemoryStore AirServers_v1). Crew Agreement gate on day 1.
 s28g (12-04): pitch v2.5 (version 1796391059-ee09) + plan doc "v2 part 7": reporting lines table (Trainee > Supervisor > Head >
 Ops Manager > Director Kian; dev line = Kian + Dalz on the Dev Desk), bot-assigned managers, "Raise it" escalation (one level up,
 48 h auto-escalate, 3 shortcuts: SEV-1, about your manager, game change -> Dev Desk), Monday reports roll up, one "Your day" DM for Kian.

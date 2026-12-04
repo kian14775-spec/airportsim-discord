@@ -757,3 +757,94 @@ Anyone below (e.g. the Ops Manager) must have a clear way to report up.
 - Kian away -> Ops Manager acts as Director (if seated), else the Founders; the "Your day" DM keeps waiting, nothing is lost.
 - Kian and Dalz disagree on dev priority -> they decide together; P1 rules first (the board shows who owns what, no double work).
 - Spamming Raise it -> max 3 open Raised cards per person; a "not needed" answer is fine and tracked kindly, not punished.
+
+---
+
+# v2 part 8 (same day): Kian's answers, livery review in Discord, private-server directory, game links
+## Done live (Kian approved in chat 2026-12-04)
+- Developer role = kiandevelops + dalzzzz only. Main: removed from verse_3d, minwww, xdev_35476, blaze028515; added to dalzzzz.
+  Hub: removed from xdev_35476; added to kiandevelops (dalzzzz is not in the hub). Audit-log reason set.
+- Bloxlink kicked from main (Kian: not needed). It had Administrator.
+- verse_3d = Dalz's business partner, "just there": becomes an honorary **Partner** (no powers, not in the chain).
+  Their Admin / "*" / Co Owner go at the safety-fix step (with the other Administrator clean-up).
+
+## Studio findings (read-only, place "airportsim 2", placeId 84868482154810, universe 10769016711)
+- WARNING: the bot's config talks to universe 8888610095 (place 96895507707354, the current live game). The livery queue,
+  private servers etc. live in the AS2 universe 10769016711. The game links need the AS2 universe + an Open Cloud key with
+  its scopes (DataStore read/write, ordered DataStore read/write, MessagingService publish, MemoryStore sorted-map read).
+  Creating / extending the key = Kian (or me with his OK). opencloud.py already does user-restrictions (game bans) + DataStore.
+- Custom liveries (AirModules/CustomLiveries + Air/Pure/LiveryCodes): players pay cash (737/A320/ATR $5,000, ground vehicles
+  $2,500), paste an IMAGE id; record DataStore "AirCustomLiveries_v1" key "L_<CODE>" =
+  {v, code, type, img, name, by, byName, at, paid, st, dAt, dBy, why, note, refund, rev, tv}; OrderedDataStore
+  "AirCustomLiveryQueue_v1" "<CODE>" = submit time (pending only); MessagingService topic "AirLiveries_v1".
+  DECIDE (in game, admins / Config Reviewers): UpdateAsync pending -> approved | denied (refund "due", or "none" for reason
+  "rules") | approved -> removed; dAt, dBy (Roblox userId), why, note, refund, rev+1; then remove the queue entry; publish
+  {k="d", u=owner, c=code, v=verdict, r=rev}. Refund is paid by the submitter's own server when it reconciles (every 120 s
+  while pending, and at join) -> deciding from outside the game is safe if we write the record the same way.
+  Reasons: template, blurry, copy, load, rules (no refund), other. Types also include VEH_* (vehicle liveries) and SRV_*
+  (private-server loading pictures + menu logos, "approved by the game team first").
+- Private servers (AirModules/Servers + Pure/ServerRules): sizes 5/20/50, access Public / Group / Friends / Code, a name,
+  share codes, expiry; DataStore "AirPrivateServers_v1" "Owner_<userId>" = {servers = {[sid] = {sid, name, size, access, code,
+  expires, ...}}} (ac / ps are secrets, never shown); live list = MemoryStore sorted map "AirServers_v1" (players, max,
+  airports, uptime, name for private ones). No join-by-link yet (no LaunchData handling).
+- Private-server owners have their own admin panel (ServerAdmin: ranks, bans, locks); game admins = user 491858101 + group
+  35719109 rank 255.
+
+## Livery review desk (Kian + Dalz only), in the dev category
+- Bot polls the ordered queue every 2 min (Open Cloud), reads each record, and shows ONE review station card in
+  `#livery-review`: the NEXT waiting livery, big: the picture + that type's template picture side by side (fit check),
+  type (737 / A320neo / ATR / vehicle / server picture), name, player (Roblox name + link), paid, code, Roblox moderation
+  state of the image (thumbnails API: Completed / Pending / Blocked -> "load" suggested), "12 waiting".
+  Buttons: **Approve** · **Deny** (reason menu = the game's exact reasons; "Breaks the rules" = no refund, says so) ·
+  **Skip** · **Remove an approved livery** (by code, from the card's menu).
+- Decide = the same write as the game: read record + version -> only if st == pending (and rev unchanged) -> write
+  st/dAt/dBy (the decider's linked Roblox id)/why/refund/rev+1 with matchVersion (optimistic lock; a conflict = "Already
+  decided by X") -> delete the queue entry -> publish {k="d",...} to "AirLiveries_v1". The player's server pays the refund
+  and shows the toast. Free-text notes are NOT written to the game (Roblox needs in-game text filtering); a note can go in
+  the Discord DM only.
+- Small game change for Kian/Dalz (Dev Desk item, 3 lines): onMessage should JSON-decode a string Data (Open Cloud sends
+  strings). Until then, approve / deny still land within ~2 min (polls); "remove" applies on the next spawn.
+- After: a decided log line in the card's thread (who, what, when) + undo window 2 min for approve (approve -> remove).
+  Daily "Your day" DM: "12 liveries waiting". No ping per livery. Linked creators get a Discord DM with the verdict and,
+  if approved, a "Share to #liveries" button (opt-in showcase, no clutter).
+- Loopholes: double decisions (version lock); decider without a linked Roblox -> refused ("link your Roblox first");
+  someone else in the channel -> Developer role check on every press; a deny of a paid livery always refunds except "rules".
+
+## Private-server directory (replaces #rp-servers ads)
+- Forum renamed **#private-servers** ("RP airlines and private servers, live from the game"). Members can't create posts by hand.
+- **List my server** button on the pinned guide: needs a linked Roblox; the bot reads Owner_<uid> and shows their ACTIVE
+  servers; pick one, add a short description + tags (region / time zone, language, style: realistic / casual / events).
+  The bot creates the post. One post per server (no duplicates); owners get Edit / Bump (once a day) / Remove.
+- The post card is filled from the game: name, owner, size, access (Public / Code shows the share code; Group / Friends
+  explain who can join), and LIVE status from the server list: "🟢 Live · 12/20 at Tenerife" or "Offline", refreshed every
+  10 min; a "Live now" tag on/off so people can filter. Expired or deleted server -> post closed and removed after 7 days;
+  renewal brings it back.
+- Join today: "Copy code" -> Servers tab -> Join by code. Dev Desk idea: read LaunchData so a "Join" button opens Roblox
+  straight into that server.
+- Moderation: Report button -> Support reports desk. No outside Discord invites in descriptions (AutoMod + bot check).
+- Old ad posts in #rp-servers: archived with one note "list your real server with the button".
+
+## More game <-> Discord links (from the Studio review; ranked by value)
+1. In-game "Report a bug" with diagnostics attached (place version, server JobId, device, airport, job, last client errors,
+   Blackbox health line) -> a bug card in QA, then the Dev Desk. Plus every dev item has **Copy for Claude**: one clean
+   block (title, what happens, steps, expected, device, version, area, how many players, evidence, diagnostics).
+2. Game bans from Discord for devs (Open Cloud user restrictions, already in opencloud.py): from a confirmed report card,
+   logged, with the appeal flow.
+3. Live stats in "Your day": players online, visits, favourites (public games API) - the #stats thing staff missed.
+4. Server pictures (SRV_*) and vehicle liveries reviewed on the same livery desk.
+5. Livery of the Month linked to in-game codes: entries by code, the winner's livery featured in game (Dev Desk idea).
+6. Join-by-link for private servers (above).
+
+## Final layout check after this
+- Dev category = **DEVELOPERS** (Kian + Dalz; Heads can read dev-board only): #dev-desk (board card + daily brief),
+  dev-board (items), livery-review (the review station). 3 channels, each one job (same lesson as announcements /
+  dev-logs / socials: one channel = one purpose).
+- Main: rp-servers -> **private-servers** (not "airlines").
+
+## Info + tutorials placement, re-checked (staff are told nothing by hand)
+- Day 1 in HQ: only #start-here is visible. The **Crew Agreement** card (confidentiality: nothing from HQ, tickets, reports,
+  builds or player data leaves HQ; no screenshots; conduct; you represent the game) -> **I agree** unlocks your team's
+  channels (the bot gives the access role). Then the 5 training checks start on My Desk.
+- The Handbook (in #start-here) has a **Chain of command** page with the live /org tree, "Reports to" on every ID card.
+- Per rank: rank-up kit DM + My Desk "New for you" + the rank-aware Handbook page. Per channel: one pinned 3-step card.
+  Per card: the ? button. Nothing else, nowhere else.
