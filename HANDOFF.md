@@ -1,6 +1,13 @@
 # Airport Simulator Discord bot - HANDOFF
 
-## RESUME HERE (2026-12-04, s27)
+## RESUME HERE (2026-12-04, s28)
+s28 (12-04): SERVER + STAFF REVAMP = PLAN ONLY, nothing changed on Discord. Full audit + 8 pitches:
+docs/revamp/2026-12-04_SERVER_STAFF_REVAMP.md. Kian's mini page: artifact "AS Discord Revamp Pitch"
+(https://claude.ai/artifact/AoGVqB4nmEDsvSn94qiFVx, source Claude Coding/Discord Server Revamp/pitch_2026-12-04.html).
+Key numbers: 671 unverified (30%, 558 joined 90d+), 83 posters/30 d, 14/26 staff silent 30 d, 6 people with
+Administrator (role "*" + Admin), bot not in the QA server. NEXT: Kian answers the 6 calls (HQ server, Community Team,
+who keeps Admin, Roblox link optional, prune, invite bot to QA server), then build in the plan's order (quick
+safety fixes first).
 s27 (12-04): LIVERY TEMPLATES + TUTORIAL (09e5f6c, pushed = deployed). Source: Kian's download
 `~/Downloads/Airport Simulator Livery Templates (all kits).zip` (10 kits: 737, A320neo, ATR72-600, 7 ground vehicles).
 - Kits ship IN THE REPO: assets/liveries/<slug>/<Short>_template.png + _example.png (2048). Names + order: community.KITS.
@@ -152,3 +159,4 @@ left alone; encode hand-made perms with `external: true` roles + per-channel `pe
 - 2026-11-16 s26d: staff area tidy LIVE: #stats = 2 updating cards (report menu, no daily posts), #leads = Leads desk card, #mod-room deleted (empty, backup), staff order + topics applied from PC, 26 old report posts removed (backup). selftest 61/61.
 - 2026-11-16 s26e: FIX 'How this works' not responding: discord.py 2.7 Select refuses custom_id=None (GuidePick private copy) -> crashed every guide page; fixed + test builds every page_view; checked live. Guide wording: board says done (no bar).
 - 2026-12-04 s27: livery templates LIVE path: 10 official kits in assets/liveries (checked vs the game's custom-livery layouts in Studio, read-only), Livery templates post = 5-step tutorial + picker + zip, /help picker, FAQ fix, bot posts excluded from stars/contest. 09e5f6c.
+- 2026-12-04 s28: read-only audit of both servers + revamp plan (docs/revamp/2026-12-04_SERVER_STAFF_REVAMP.md) + pitch artifact. Nothing applied.
