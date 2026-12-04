@@ -1,0 +1,324 @@
+"""Staff HQ #test-sessions (step 5b): plan a test session, join it, get reminded, roll call in a thread, debrief.
+Rules + table: asbot/qasessions.py. Bugs logged in a session are normal QA bug cards (cogs/qa.py) tagged with it.
+
+- #test-sessions holds one pinned guide card with **Plan a session** (Senior QA+, Kian, Dalz: hosting is a
+  Senior duty) and one card per
+  session: time in everyone's own clock, the checklist, Join 3/8 / Leave / Cancel.
+- 24 h + 15 min before: a DM to everyone who joined. At the start: a thread on the card with **I'm here**,
+  **Log a bug**, **I tested the list**. At the end: a debrief in the thread + #qa-leads, Miles to the ones who earned it.
+"""
+from __future__ import annotations
+
+import discord
+from discord.ext import commands, tasks
+
+from .. import cards, crew, db, points, qa, qasessions as qs, ui
+from ..core import channel, guarded, log
+from .qa import LogModal, hq_id, level, people
+
+NONE = discord.AllowedMentions.none()
+
+
+def can_plan(uid: int) -> bool:
+    return level(uid) >= crew.LEVEL["senior"]
+
+
+def tz_of(uid: int) -> int:
+    s = crew.get(uid)
+    return s.tz_min if s and s.tz_min else int(qs.settings()["default_tz_min"])
+
+
+def checklist_text(r) -> str:
+    items = qs.jl(r["checklist"])
+    return "\n".join(f"- {x}" for x in items) if items else "- Free testing: play it and log what breaks."
+
+
+def card_view(r) -> cards.CardView:
+    joined, present = qs.jl(r["joined"]), qs.jl(r["present"])
+    st = r["state"]
+    when = f"<t:{int(r['start'])}:F> · <t:{int(r['start'])}:R> · {r['minutes']} min"
+    head = {"planned": "", "live": "🟢 **Live now.** Roll call in " + (f"<#{r['thread_id']}>" if r["thread_id"]
+                                                                      else "the thread on this card") + ".",
+            "ended": "Ended. The debrief is in the thread.", "cancelled": "❌ **Cancelled.**"}[st]
+    parts = [cards.title(f"🧪 {r['title']}", when),
+             cards.text(f"**Testing:**\n{checklist_text(r)}"),
+             cards.text(f"**Joined {len(joined)}/{r['slots']}:** {people(joined) or 'nobody yet'}"
+                        + (f"\n**Here:** {len(present)}" if st in ("live", "ended") else "")),
+             cards.small(f"Host <@{r['host_id']}>" + (f" · {head}" if head else ""))]
+    if st == "planned":
+        parts.append(cards.row(SessionButton("join", r["id"]), SessionButton("leave", r["id"]),
+                               SessionButton("cancel", r["id"])))
+    return cards.CardView(cards.container(*parts, accent=ui.SLATE))
+
+
+def roll_view(r) -> cards.CardView:
+    return cards.CardView(cards.container(
+        cards.title("Roll call", "Press **I'm here** now. Log every bug you find with **Log a bug** (it counts for "
+                                 "this session). Done with the list? Press **I tested the list**."),
+        cards.text(f"**Testing:**\n{checklist_text(r)}"),
+        cards.row(SessionButton("here", r["id"]), SessionButton("log", r["id"]), SessionButton("done", r["id"])),
+        cards.small("Miles for this session: be on the roll call AND log a bug or finish the list."),
+        accent=ui.SLATE))
+
+
+def guide_view() -> cards.CardView:
+    return cards.CardView(cards.container(
+        cards.title("Test sessions", "Planned testing together on the test build."),
+        cards.text("**Join** a session below. You get a DM 24 h and 15 min before.\nWhen it starts, a thread opens on "
+                   "the card: press **I'm here**, test the list, log bugs from the thread.\nMiles go to everyone on "
+                   "the roll call who logged a bug or finished the list."),
+        cards.small("Senior QA and up plan sessions."),
+        cards.row(PlanButton()), accent=ui.SLATE))
+
+
+def debrief_text(r, d: dict) -> str:
+    bugs = "\n".join(f"- {qa.code(b)} · {t}" for b, t in d["bugs"]) or "- none"
+    return (f"**Here:** {len(d['present'])} of {len(d['joined'])} who joined"
+            f"{' · ' + people(d['present']) if d['present'] else ''}\n"
+            f"**No-shows:** {people(d['no_show']) or 'none'}\n"
+            f"**Finished the list:** {people(d['done']) or 'nobody'}\n"
+            f"**Bugs logged ({len(d['bugs'])}):**\n{bugs}\n"
+            f"**Miles:** {people(d['earned']) or 'nobody (roll call + a bug or the list)'}")
+
+
+# ---------- buttons + form ----------
+class PlanModal(discord.ui.Modal, title="Plan a test session"):
+    what = discord.ui.TextInput(label="What are we testing? (+ build)", max_length=90,
+                                placeholder="A320 cargo doors · build 0.9.3")
+    when = discord.ui.TextInput(label="When? (your time)", max_length=40, placeholder="sat 18:00, or 2026-12-06 18:00")
+    tz = discord.ui.TextInput(label="Your time zone (UTC offset)", max_length=10)
+    slots = discord.ui.TextInput(label="Testers needed", max_length=2, default="8")
+    items = discord.ui.TextInput(label="Checklist (one thing per line)", style=discord.TextStyle.paragraph,
+                                 required=False, max_length=1000, placeholder="Open + close every cargo door\n...")
+
+    def __init__(self, uid: int):
+        super().__init__()
+        self.tz.default = crew.tz_text(tz_of(uid))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        tz = crew.parse_tz(self.tz.value)
+        if tz is None:
+            return await interaction.response.send_message("I can't read that time zone. Try **+2** or **UTC-5**.",
+                                                           ephemeral=True)
+        start = qs.parse_when(self.when.value, tz, db.now())
+        if start is None:
+            return await interaction.response.send_message(
+                "I can't read that time (or it's in the past / more than 60 days away). Try **sat 18:00**, "
+                "**tomorrow 6pm** or **2026-12-06 18:00**.", ephemeral=True)
+        try:
+            slots = int(self.slots.value)
+        except ValueError:
+            slots = 8
+        r = qs.create(self.what.value, (self.items.value or "").splitlines(), start, slots, interaction.user.id)
+        cog: QASessions = interaction.client.get_cog("QASessions")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        msg = await cog.post_session(r["id"])
+        if msg is None:
+            qs.cancel(r["id"])   # no card = nobody can join it
+            return await interaction.followup.send("I couldn't post the card in #test-sessions. Nothing was saved.",
+                                                   ephemeral=True)
+        crew.work(interaction.user.id, "qa", f"qasession:{r['id']}:host")
+        await interaction.followup.send(f"Planned for <t:{int(start)}:F> (<t:{int(start)}:R>): {msg.jump_url}",
+                                        ephemeral=True)
+
+
+class PlanButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qss:plan"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Plan a session", style=discord.ButtonStyle.primary, emoji="🧪",
+                                           custom_id="asbot:qss:plan"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def callback(self, interaction: discord.Interaction):
+        if not can_plan(interaction.user.id):
+            return await interaction.response.send_message("Senior QA and up plan sessions. Ask yours!",
+                                                           ephemeral=True)
+        await interaction.response.send_modal(PlanModal(interaction.user.id))
+
+
+class SessionButton(discord.ui.DynamicItem[discord.ui.Button],
+                    template=r"asbot:qss:(?P<act>join|leave|cancel|here|log|done):(?P<id>\d+)"):
+    LABELS = {"join": ("Join", discord.ButtonStyle.success), "leave": ("Leave", discord.ButtonStyle.secondary),
+              "cancel": ("Cancel", discord.ButtonStyle.danger), "here": ("I'm here", discord.ButtonStyle.success),
+              "log": ("Log a bug", discord.ButtonStyle.primary),
+              "done": ("I tested the list", discord.ButtonStyle.secondary)}
+
+    def __init__(self, act: str, sid: int):
+        label, style = self.LABELS[act]
+        super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:qss:{act}:{sid}"))
+        self.act, self.sid = act, sid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["act"], int(match["id"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: QASessions = interaction.client.get_cog("QASessions")
+        uid, act = interaction.user.id, self.act
+        r = qs.get(self.sid)
+        if r is None:
+            return await interaction.response.send_message("That session is gone.", ephemeral=True)
+        if act == "cancel":
+            if uid != r["host_id"] and level(uid) < crew.LEVEL["supervisor"]:
+                return await interaction.response.send_message("Only the host or a QA Supervisor can cancel it.",
+                                                               ephemeral=True)
+            err = qs.cancel(self.sid)
+            if err:
+                return await interaction.response.send_message(err, ephemeral=True)
+            await interaction.response.send_message("Cancelled. Everyone who joined gets a DM.", ephemeral=True)
+            for t in qs.jl(r["joined"]):
+                await cog.dm(t, f"❌ The test session **{r['title']}** (<t:{int(r['start'])}:F>) was cancelled.")
+            return await cog.refresh(self.sid)
+        if level(uid) < 1:
+            return await interaction.response.send_message("Test sessions are for the QA team.", ephemeral=True)
+        if act == "log":
+            if r["state"] != "live":
+                return await interaction.response.send_message("The session isn't live.", ephemeral=True)
+            return await interaction.response.send_modal(LogModal(session_id=self.sid))
+        fn = {"join": qs.join, "leave": qs.leave, "here": qs.here, "done": qs.tested}[act]
+        err = fn(self.sid, uid)
+        if err:
+            return await interaction.response.send_message(err, ephemeral=True)
+        crew.work(uid, "qa", f"qasession:{self.sid}:{act}:{uid}")
+        reply = {"join": f"You're in. Reminders come by DM. Starts <t:{int(r['start'])}:R>.",
+                 "leave": "You left this session.", "here": "You're on the roll call. Happy testing!",
+                 "done": "Nice, marked as finished."}[act]
+        await interaction.response.send_message(reply, ephemeral=True)
+        if act == "here" and isinstance(interaction.channel, discord.Thread):
+            try:
+                await interaction.channel.add_user(interaction.user)   # walk-ins: the thread shows in their list
+            except discord.HTTPException:
+                pass
+        await cog.refresh(self.sid)
+
+
+# ---------- the cog ----------
+class QASessions(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        qs.tables()
+        bot.add_dynamic_items(PlanButton, SessionButton)
+        self.loop.start()
+
+    def cog_unload(self):
+        self.loop.cancel()
+
+    def hq(self) -> discord.Guild | None:
+        return self.bot.get_guild(hq_id()) if hq_id() else None
+
+    def room(self) -> discord.TextChannel | None:
+        g = self.hq()
+        return channel(g, "test_sessions") if g else None
+
+    async def dm(self, uid: int, text: str) -> None:
+        try:
+            u = self.bot.get_user(uid) or await self.bot.fetch_user(uid)
+            await u.send(embed=ui.card("Test session", text, tone="brand"))
+        except discord.HTTPException:
+            pass
+
+    async def post_session(self, sid: int) -> discord.Message | None:
+        room, r = self.room(), qs.get(sid)
+        if room is None or r is None:
+            return None
+        try:
+            msg = await room.send(view=card_view(r), allowed_mentions=NONE)
+        except discord.HTTPException as e:
+            log.warning("qa session %s post: %s", sid, e)
+            return None
+        qs.set_message(sid, room.id, msg.id)
+        return msg
+
+    async def refresh(self, sid: int) -> None:
+        r = qs.get(sid)
+        if r is None or not r["msg_id"]:
+            return
+        try:
+            ch = self.bot.get_channel(r["channel_id"]) or await self.bot.fetch_channel(r["channel_id"])
+            await ch.get_partial_message(r["msg_id"]).edit(view=card_view(r), allowed_mentions=NONE)
+        except discord.HTTPException as e:
+            log.warning("qa session %s refresh: %s", sid, e)
+
+    async def start(self, sid: int) -> None:
+        r = qs.get(sid)
+        th = None
+        try:
+            ch = self.bot.get_channel(r["channel_id"]) or await self.bot.fetch_channel(r["channel_id"])
+            th = await ch.get_partial_message(r["msg_id"]).create_thread(name=f"🧪 {r['title']}"[:100],
+                                                                          auto_archive_duration=1440)
+            qs.set_thread(sid, th.id)
+            await th.send(view=roll_view(r), allowed_mentions=NONE)
+            for uid in qs.jl(r["joined"]):
+                try:
+                    await th.add_user(discord.Object(uid))
+                except discord.HTTPException:
+                    pass
+        except (discord.HTTPException, AttributeError) as e:
+            log.warning("qa session %s start: %s", sid, e)
+        await self.refresh(sid)   # live + the thread link
+        for uid in qs.jl(r["joined"]):
+            await self.dm(uid, f"🟢 **{r['title']}** is starting now."
+                               + (f" Roll call: {th.jump_url}" if th else " Go to #test-sessions."))
+
+    async def end(self, sid: int) -> None:
+        r = qs.get(sid)
+        d = qs.debrief(sid)
+        g = self.hq()
+        for uid in d["earned"]:
+            m = g.get_member(uid) if g else None
+            if m:
+                points.award(m, "test_session", f"qasession:{sid}:{uid}", note=r["title"][:80])
+        text = debrief_text(r, d)
+        view = cards.CardView(cards.container(cards.title(f"Debrief · {r['title']}"), cards.text(text),
+                                              accent=ui.SLATE))
+        if r["thread_id"]:
+            try:
+                th = self.bot.get_channel(r["thread_id"]) or await self.bot.fetch_channel(r["thread_id"])
+                await th.send(view=view, allowed_mentions=NONE)
+                await th.edit(archived=True)
+            except discord.HTTPException as e:
+                log.warning("qa session %s debrief: %s", sid, e)
+        leads = channel(g, "qa_leads") if g else None
+        if leads:
+            try:
+                await leads.send(view=cards.CardView(cards.container(
+                    cards.title(f"Session debrief · {r['title']}", f"<t:{int(r['start'])}:F> · host <@{r['host_id']}>"),
+                    cards.text(text), accent=ui.SLATE)), allowed_mentions=NONE)
+            except discord.HTTPException as e:
+                log.warning("qa session %s leads: %s", sid, e)
+        await self.refresh(sid)
+
+    @tasks.loop(minutes=1)
+    @guarded
+    async def loop(self):
+        if not self.loop.current_loop:
+            room = self.room()
+            if room:
+                msg = await cards.post_card("qa_sessions", room, guide_view())
+                if msg and not msg.pinned:
+                    try:
+                        await msg.pin()
+                    except discord.HTTPException as e:
+                        log.warning("qa sessions guide pin: %s", e)
+        for sid, act in qs.due(db.now()):
+            r = qs.get(sid)
+            if act == "r24":
+                for uid in qs.jl(r["joined"]):
+                    await self.dm(uid, f"Tomorrow: **{r['title']}** at <t:{int(r['start'])}:F> (<t:{int(r['start'])}:R>).")
+            elif act == "r15":
+                for uid in qs.jl(r["joined"]):
+                    await self.dm(uid, f"In 15 minutes: **{r['title']}**. Get the test build open!")
+            elif act == "start":
+                await self.start(sid)
+            elif act == "end":
+                await self.end(sid)
+
+    @loop.before_loop
+    async def _ready(self):
+        await self.bot.wait_until_ready()
+
+
+async def setup(bot):
+    await bot.add_cog(QASessions(bot))

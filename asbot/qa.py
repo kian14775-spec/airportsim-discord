@@ -36,13 +36,20 @@ CREATE TABLE IF NOT EXISTS qa_bugs (id INTEGER PRIMARY KEY AUTOINCREMENT, title 
 CREATE TABLE IF NOT EXISTS qa_log (id INTEGER PRIMARY KEY AUTOINCREMENT, bug_id INTEGER NOT NULL, what TEXT NOT NULL,
     by_id INTEGER, at REAL NOT NULL);
 """
+MIGRATIONS = ["ALTER TABLE qa_bugs ADD COLUMN session_id INTEGER"]   # 5b: bugs logged in a test session
 _ready = False
 
 
 def tables() -> None:
     global _ready
     if not _ready:
-        db.conn().executescript(SCHEMA)
+        c = db.conn()
+        c.executescript(SCHEMA)
+        for sql in MIGRATIONS:
+            try:
+                c.execute(sql)
+            except Exception:  # noqa: BLE001  (column already there)
+                pass
         _ready = True
 
 
@@ -106,13 +113,14 @@ def _set(bid: int, **cols) -> None:
 
 
 def add(title: str, body: str, *, reporter: int | None, source: str, ticket_id: int | None = None,
-        link: str | None = None, origin: int | None = None, by: int | None = None):
+        link: str | None = None, origin: int | None = None, by: int | None = None, session_id: int | None = None):
     tables()
     now = db.now()
     title = " ".join((title or "").split())[:90] or "Untitled bug"
     bid = db.run("INSERT INTO qa_bugs(title, body, reporter_id, reporters, source, ticket_id, link, origin, created, "
-                 "updated, state_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", title, (body or "")[:3500], reporter,
-                 json.dumps([reporter] if reporter else []), source, ticket_id, link, origin, now, now, now)
+                 "updated, state_at, session_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", title, (body or "")[:3500],
+                 reporter, json.dumps([reporter] if reporter else []), source, ticket_id, link, origin, now, now, now,
+                 session_id)
     log(bid, f"logged from {SOURCES.get(source, source)}", by or reporter)
     return get(bid)
 

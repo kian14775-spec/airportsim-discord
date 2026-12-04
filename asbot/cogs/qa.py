@@ -205,11 +205,15 @@ class LogModal(discord.ui.Modal, title="Log a bug"):
     where = discord.ui.TextInput(label="Where + build / device", required=False, max_length=150,
                                  placeholder="La Palma stand 4, A320, PC")
 
+    def __init__(self, session_id: int | None = None):
+        super().__init__()
+        self.session_id = session_id   # logged from a test session thread (counts in that session's debrief)
+
     async def on_submit(self, interaction: discord.Interaction):
         cog: QA = interaction.client.get_cog("QA")
         body = self.steps.value + (f"\n**Where:** {self.where.value}" if self.where.value else "")
         await interaction.response.defer(ephemeral=True, thinking=True)
-        r = qa.add(self.what.value, body, reporter=interaction.user.id, source="tester")
+        r = qa.add(self.what.value, body, reporter=interaction.user.id, source="tester", session_id=self.session_id)
         th = await cog.post_bug(r["id"])
         crew.work(interaction.user.id, "qa", f"qa:{r['id']}:logged")
         await interaction.followup.send(f"Logged as {qa.code(r['id'])}" + (f": {th.mention}" if th else ".")

@@ -1037,3 +1037,19 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
 - Files: asbot/qa.py, asbot/cogs/qa.py, devdesk.changed hook, tickets "Send to QA", core.known_guild,
   config hq.qa, tests/test_qa.py (12 tests).
 - Next = 5b test sessions (card, Join 3/8, reminders, roll call, Log a bug inside, debrief to #qa-leads).
+
+## Step 5b built (2026-12-04): QA test sessions in Staff HQ #test-sessions - tested, Kian OK'd the push
+- #test-sessions holds a pinned "Test sessions" card with **Plan a session** (Senior QA+, Kian, Dalz: hosting is a
+  Senior duty). The form: what (+ build), when in your own words (`sat 18:00`, `tomorrow 6pm`, `6/12 18:00`,
+  `2026-12-06 18:00`), your UTC offset (filled from your seat), testers needed (1-25), a checklist (one per line).
+- One card per session: the time in everyone's own clock, the checklist, **Joined 3/8** + names,
+  **Join · Leave · Cancel** (host or QA Supervisor+ cancels; joined testers get a DM).
+- DMs: 24 h before (only if it was planned before that) and 15 min before. At the start time a thread opens on the
+  card with a roll call: **I'm here · Log a bug · I tested the list**. Walk-ins press I'm here and count.
+  Log a bug = the normal QA bug card in #qa-bugs, tagged with the session.
+- At the end: a debrief in the thread + #qa-leads (here / no-shows / finished the list / bugs logged / Miles), the
+  thread is archived. Miles (`test_session`, 4) only for testers on the roll call who logged a bug OR finished
+  the list. Joining alone earns nothing. If the bot was down the whole session it still runs start + debrief once.
+- Files: asbot/qasessions.py, asbot/cogs/qasessions.py, qa_bugs.session_id, LogModal(session_id),
+  tests/test_qasessions.py (12 tests). No slash command: buttons only.
+- Step 5 done. Next = step 6 (hiring, training + buddies, promotions, Staff of the Week, resign/rejoin).
