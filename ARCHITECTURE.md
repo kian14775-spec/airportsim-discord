@@ -7,7 +7,8 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 |---|---|
 | `bot.py` | Starts the bot, loads every feature (cog), logging |
 | `layout.py` | CLI: `preview` / `export [--perms]` the server layout; `apply --from-pc` only as a fallback (below) |
-| `layout/server.yaml` | The whole server: roles, sections, channels, permissions, forum tags |
+| `layout/server.yaml` | The whole main server: roles, sections, channels, permissions, forum tags |
+| `layout/hq.yaml` | Staff HQ (the staff hub server), same engine; each server has its own file (`sync.layout_file`), an unknown server gets none |
 | `config/bot.yaml` | Texts and settings: rules, FAQ answers, ticket topics, application questions |
 | `asbot/ui.py` | The one visual style: palette + `card()`. Every message goes through it |
 | `asbot/cards.py` | Components V2 cards: banner, sections, buttons inside one message |
@@ -15,6 +16,7 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `asbot/paths.py` | Where data lives (`DATA`, layout `STATE`) + the boot-time seed merge |
 | `asbot/db.py` | SQLite on the volume (links, tickets, panels, applications...) |
 | `asbot/panels.py` | Bot-owned messages that are posted once and edited in place |
+| `asbot/crew.py` | Staff HQ seats + chain of command (pure rules): titles, who reports to whom, who may change a seat, Raise it routing |
 | `asbot/points.py` | Staff Duty ledger: `award(member, kind, ref)` (idempotent, daily/weekly caps), ISO weeks, departments, breaks, on duty |
 | `asbot/transcripts.py` | Closed-ticket history + the private viewer |
 | `asbot/ticketlist.py` | The paged ticket browser (Open / Closed tabs) |
@@ -54,7 +56,8 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `pulse.py` | "Playing now" counter channel, one verify-reminder DM, question of the day, shot of the week, poll reminder, boost thank-you |
 | `events.py` | Plan an event: Discord event + cover, #announcements post, #general reminder, auto start/end, #media recap, host points |
 | `creators.py` | #creators-room card; YouTube RSS (no key) -> new game videos in #socials with credit + PR points; monthly top creators |
-| `admin.py` | /layout preview / apply (admins) |
+| `admin.py` | /layout preview / apply (admins), in the main server and Staff HQ |
+| `hq.py` | Staff HQ only: /seat set·remove·info·timezone, /org, /raise (Raise it, 48 h auto-escalation), /day (Your day DM), role mirror HQ seat -> HQ roles + main team role, member access to rank-only channels, left-HQ check, launch switches `hq.mirror_enforce` / `hq.lock_door` |
 | `health.py` | Watchdog restart, error replies |
 
 ## Commands

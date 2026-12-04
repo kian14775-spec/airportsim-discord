@@ -1,0 +1,176 @@
+# Staff HQ (the "AS | STAFF HUB" server) - the whole new HQ as one file. Same engine as layout/server.yaml.
+# /layout preview + /layout apply in HQ use THIS file (asbot/layout/sync.py: layout_file).
+# The old hub channels and roles are not in this file, so apply leaves them exactly as they are.
+# On launch day they move to a read-only ARCHIVE (apply --archive-extras) and are removed 30 days later.
+#
+# Who sees what: team channels by team role (QA / Support / Media). Rank-only channels (the -leads
+# channels, appeals) can't be "team AND rank" with roles, so the bot gives those people a member
+# overwrite (cogs/hq.py: access sync). Member overwrites survive every apply.
+
+roles:  # top to bottom
+  - {key: founder,    name: Founder,    color: "#F5C451", hoist: true, permissions: [administrator]}
+  - {key: director,   name: Director,   color: "#E8A33D", hoist: true, permissions: [administrator]}
+  - {key: management, name: Management, color: "#D98C5F", hoist: true}
+  - {key: developer,  name: Developer}            # already in the hub (Kian); only referenced
+  - {key: head,       name: Head,       color: "#C9A0FF", hoist: true}
+  - {key: supervisor, name: Supervisor, color: "#7FB2FF", hoist: true}
+  - {key: senior,     name: Senior,     color: "#62D2A2", hoist: true}
+  - {key: junior,     name: Junior,     color: "#B5BAC1", hoist: true}
+  - {key: trainee,    name: Trainee,    color: "#8A8F98", hoist: true}
+  - {key: qa,         name: QA,         color: "#4FC3F7"}
+  - {key: support,    name: Support,    color: "#81C784"}
+  - {key: media,      name: Media,      color: "#F48FB1"}
+
+groups:
+  bosses: [founder, director]
+  devs:   [founder, director, developer]
+  crew:   [head, supervisor, senior, junior, trainee, management]
+
+categories:
+  - key: hq_start
+    name: START
+    perms: start
+    channels:
+      - {key: start_here,   name: start-here,   topic: "The Handbook, the Crew Agreement and your crew ID. Start here."}
+      - {key: crew_notices, name: crew-notices, perms: notices, topic: "Staff-wide news only: promotions, Staff of the Week, changes. The bot posts here."}
+
+  - key: hq_crew
+    name: CREW
+    perms: crew_chat
+    channels:
+      - {key: crew_room,  name: crew-room,  topic: "Talk to the crew. People only, the bot never posts here."}
+      - {key: duty_board, name: duty-board, perms: board, topic: "Sign on / off, My Desk, missions."}
+
+  - key: hq_qa
+    name: QA
+    perms: qa
+    channels:
+      - {key: test_sessions, name: test-sessions, topic: "Test session cards. Build notes are on each card."}
+      - key: qa_bugs
+        name: qa-bugs
+        type: forum
+        topic: Every bug is one post. The card on it says what to press.
+        tags: [S1, S2, S3, S4, New, Reproduced, Confirmed, With devs, Fixed, Verified, Needs info]
+      - {key: qa_leads, name: qa-leads, perms: leads, topic: "QA Supervisors + Head of QA: approvals, check-ins, reports."}
+
+  - key: hq_support
+    name: SUPPORT
+    perms: support
+    channels:
+      - key: help_desk
+        name: help-desk
+        type: forum
+        topic: Help, purchase and other tickets. Press Take next ticket on the pinned card.
+        tags: [Open, Claimed, Waiting, Urgent, Purchase, Ask a dev]
+      - key: reports
+        name: reports
+        type: forum
+        topic: Reports about players and members.
+        tags: [Open, Claimed, Closed]
+      - key: appeals
+        name: appeals
+        type: forum
+        perms: leads
+        topic: Appeals. Senior Support and up. Never handled by whoever gave the punishment.
+        tags: [Open, Accepted, Denied]
+      - {key: support_leads, name: support-leads, perms: leads, topic: "Support Supervisors + Head of Support: approvals, check-ins, reports."}
+
+  - key: hq_media
+    name: MEDIA
+    perms: media
+    channels:
+      - key: media_desk
+        name: media-desk
+        type: forum
+        topic: The weekly brief is pinned. Submit clips and posts here.
+        tags: [Brief, Submitted, Approved, Posted]
+      - {key: media_leads, name: media-leads, perms: leads, topic: "Media Supervisors + Head of Media: approvals, check-ins, reports."}
+
+  - key: hq_dev
+    name: DEVELOPERS
+    perms: dev
+    channels:
+      - {key: dev_desk, name: dev-desk, topic: "Kian + Dalz: the live board and your day."}
+      - key: dev_board
+        name: dev-board
+        type: forum
+        topic: One post per item. Searchable. The bot keeps it up to date.
+        tags: [Bug, Question, Idea, Note, P1, New, Planned, Doing, Ready, Shipped, Won't fix]
+      - {key: livery_review, name: livery-review, topic: "Player liveries waiting for review. One card, the next one up."}
+
+  - key: hq_tower
+    name: CONTROL TOWER
+    perms: tower
+    channels:
+      - {key: control_tower, name: control-tower, topic: "One live card per incident. Claim it, contain it, resolve it."}
+      - {key: ops_log,       name: ops-log, perms: opslog, topic: "What staff and the bot did. Read-only."}
+
+  - key: hq_mgmt
+    name: MANAGEMENT
+    perms: mgmt
+    channels:
+      - {key: management, name: management, topic: "Heads, the Ops Manager and the Director."}
+      - key: staff_files
+        name: staff-files
+        type: forum
+        perms: bosses_only
+        topic: One private file per staff member. Heads open files through the bot.
+        tags: [QA, Support, Media, Management]
+
+presets:
+  start:          # everyone on staff reads, only the bosses post
+    "@everyone": {deny: [view_channel]}
+    crew:        {allow: [view_channel, read_message_history],
+                  deny: [send_messages, create_public_threads, create_private_threads, add_reactions]}
+    bosses:      {allow: [view_channel, read_message_history, send_messages]}
+  notices:
+    "@everyone": {deny: [view_channel]}
+    crew:        {allow: [view_channel, read_message_history, add_reactions],
+                  deny: [send_messages, create_public_threads, create_private_threads]}
+    bosses:      {allow: [view_channel, read_message_history, send_messages]}
+  crew_chat:
+    "@everyone": {deny: [view_channel]}
+    crew:        {allow: [view_channel, send_messages, read_message_history, attach_files, embed_links, add_reactions]}
+    bosses:      {allow: [view_channel, send_messages, read_message_history]}
+  board:          # bot cards only
+    "@everyone": {deny: [view_channel]}
+    crew:        {allow: [view_channel, read_message_history],
+                  deny: [send_messages, create_public_threads, create_private_threads, add_reactions]}
+    bosses:      {allow: [view_channel, read_message_history]}
+  qa:
+    "@everyone": {deny: [view_channel]}
+    qa:          {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  support:
+    "@everyone": {deny: [view_channel]}
+    support:     {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  media:
+    "@everyone": {deny: [view_channel]}
+    media:       {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  leads:          # people are added one by one by the bot (member overwrites)
+    "@everyone": {deny: [view_channel]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  dev:
+    "@everyone": {deny: [view_channel]}
+    devs:        {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
+  tower:
+    "@everyone": {deny: [view_channel]}
+    support:     {allow: [view_channel, read_message_history, send_messages_in_threads],
+                  deny: [send_messages, create_public_threads, create_private_threads]}
+    management:  {allow: [view_channel, read_message_history, send_messages_in_threads],
+                  deny: [send_messages, create_public_threads, create_private_threads]}
+    bosses:      {allow: [view_channel, read_message_history, send_messages]}
+  opslog:
+    "@everyone": {deny: [view_channel]}
+    management:  {allow: [view_channel, read_message_history],
+                  deny: [send_messages, send_messages_in_threads, create_public_threads, create_private_threads, add_reactions]}
+    bosses:      {allow: [view_channel, read_message_history]}
+  mgmt:
+    "@everyone": {deny: [view_channel]}
+    management:  {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  bosses_only:
+    "@everyone": {deny: [view_channel]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}

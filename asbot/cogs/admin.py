@@ -49,12 +49,18 @@ class Layout(commands.GroupCog, name="layout"):
 
     @app_commands.command(description="Show what the layout file would change")
     async def preview(self, interaction: discord.Interaction, archive_extras: bool = False):
-        _, p = sync.make_plan(interaction.guild, archive_extras)
+        try:
+            _, p = sync.make_plan(interaction.guild, archive_extras)
+        except Exception as e:  # noqa: BLE001  (no layout file for this server)
+            return await interaction.response.send_message(f"Can't plan here: {e}", ephemeral=True)
         await interaction.response.send_message(ephemeral=True, **_as_reply(sync.describe(p)))
 
     @app_commands.command(description="Make the server match the layout file")
     async def apply(self, interaction: discord.Interaction, archive_extras: bool = False):
-        _, p = sync.make_plan(interaction.guild, archive_extras)
+        try:
+            _, p = sync.make_plan(interaction.guild, archive_extras)
+        except Exception as e:  # noqa: BLE001
+            return await interaction.response.send_message(f"Can't plan here: {e}", ephemeral=True)
         reply = _as_reply(sync.describe(p))
         if p.errors or not p.changes:
             return await interaction.response.send_message(ephemeral=True, **reply)
@@ -62,4 +68,9 @@ class Layout(commands.GroupCog, name="layout"):
 
 
 async def setup(bot):
-    await bot.add_cog(Layout(bot))
+    from ..core import cfg
+    homes = [discord.Object(bot.guild_id)]
+    hq = (cfg().get("hq") or {}).get("guild_id")
+    if hq:
+        homes.append(discord.Object(int(hq)))   # Staff HQ has its own layout file (layout/hq.yaml)
+    await bot.add_cog(Layout(bot), guilds=homes)

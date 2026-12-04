@@ -14,7 +14,8 @@ from .planner import Plan, cat_ref, ch_ref, flag_names, plan, role_ref
 from ..paths import DATA, STATE
 
 ROOT = Path(__file__).resolve().parents[2]
-LAYOUT_FILE = ROOT / "layout" / "server.yaml"
+LAYOUT_FILE = ROOT / "layout" / "server.yaml"      # the main server
+HQ_LAYOUT_FILE = ROOT / "layout" / "hq.yaml"       # Staff HQ (the staff hub server)
 STATE_DIR = STATE
 BACKUP_DIR = DATA / "backups"
 BACKUPS_KEPT = 10
@@ -64,8 +65,20 @@ def role_id(guild_id: int, key: str) -> int | None:
     return _ids(guild_id).get(f"role:{key}")
 
 
+def layout_file(guild_id: int) -> Path:
+    """Each server has its own layout file. An unknown server gets none, so a /layout run in the
+    wrong place can never paint the main server's layout onto it."""
+    import os
+    from ..core import cfg
+    if guild_id == int((cfg().get("hq") or {}).get("guild_id") or 0):
+        return HQ_LAYOUT_FILE
+    if guild_id == int(os.environ.get("GUILD_ID") or 0):
+        return LAYOUT_FILE
+    raise model.LayoutError(f"server {guild_id} has no layout file")
+
+
 def make_plan(guild: discord.Guild, archive_extras: bool = False) -> tuple[model.Layout, Plan]:
-    layout = model.load(LAYOUT_FILE)
+    layout = model.load(layout_file(guild.id))
     from .. import db   # party voice channels are the bot's own, not leftovers
     state, snap = load_state(guild.id), snapshot(guild)
     parties = {r["channel_id"] for r in db.q("SELECT channel_id FROM parties")}

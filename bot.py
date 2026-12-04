@@ -17,7 +17,8 @@ COGS = ["asbot.cogs.admin", "asbot.cogs.health", "asbot.cogs.verify", "asbot.cog
         "asbot.cogs.staffapps", "asbot.cogs.news", "asbot.cogs.community", "asbot.cogs.forums",
         "asbot.cogs.hub", "asbot.cogs.stats", "asbot.cogs.strikes",
         "asbot.cogs.modlog", "asbot.cogs.auditlog", "asbot.cogs.guard", "asbot.cogs.radar", "asbot.cogs.answers", "asbot.cogs.staffcmds", "asbot.cogs.profile",
-        "asbot.cogs.duty", "asbot.cogs.bugs", "asbot.cogs.pulse", "asbot.cogs.events", "asbot.cogs.creators"]
+        "asbot.cogs.duty", "asbot.cogs.bugs", "asbot.cogs.pulse", "asbot.cogs.events", "asbot.cogs.creators",
+        "asbot.cogs.hq"]
 
 
 def setup_logging() -> None:
@@ -46,6 +47,10 @@ class AirportBot(commands.Bot):
         guild = discord.Object(self.guild_id)
         self.tree.copy_global_to(guild=guild)
         await self.tree.sync(guild=guild)   # guild sync = commands show up instantly
+        from asbot.core import cfg
+        hq = (cfg().get("hq") or {}).get("guild_id")
+        if hq:   # Staff HQ only gets its own commands (cogs added with guilds=[hq]), never the member ones
+            await self.tree.sync(guild=discord.Object(int(hq)))
 
     async def on_ready(self):
         guild = self.get_guild(self.guild_id)

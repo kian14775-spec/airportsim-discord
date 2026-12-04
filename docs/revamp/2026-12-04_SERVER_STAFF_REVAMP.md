@@ -933,3 +933,23 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
   to the top, then the bot finishes it. Owner / Trial Moderator / Unverified go with the step-2 layout rewrite.
 - Kian rule for every later step: moved or renamed channels keep their messages (rename in place / layout `was:`),
   never delete-and-recreate (#announcements, #dev-logs etc. hold important history).
+
+## Step 2 built (2026-12-04): Staff HQ seats, chain, Raise it, Your day - tested, not deployed
+- Staff HQ = the existing staff hub server. layout/hq.yaml adds 12 roles + 20 channels; old hub channels/roles are not
+  in the file, so apply leaves them alone until launch day (then --archive-extras).
+- Seats: /seat set|remove|info|timezone. Rules (asbot/crew.py): Head = own team up to Senior; Supervisor = own Trainee
+  -> Junior; Ops = up to Senior anywhere; Supervisor/Head/Ops seats = Kian (or Founders). One Head per team, one Ops.
+  Staff numbers AS-0001.. never reused. Trainee/Junior/Senior get the Supervisor with the smallest crew, then the
+  closest time zone (max 6); none free = report to the Head. A Supervisor leaving re-homes their crew (DM each).
+- Chain skips empty seats: crew -> Supervisor -> Head -> Ops -> Director -> Founders. /org shows every seat + vacancies.
+- Raise it (/raise): Normal / Urgent / About my manager (privately one level above them) / Needs a game change
+  (Kian + Dalz) / SEV-1 (Kian + Ops + every Head). DM card with Handle it / Pass up; answer goes back by DM. No answer:
+  48 h (urgent 12 h, SEV-1 1 h) = moves up itself. Seats changing while it waits: it goes to the level above whoever
+  holds it on today's chain; "about my manager" never goes back down. DMs closed = the raiser's team -leads channel.
+- Your day DM (/day time|off|now): Kian = waiting on you, company (team sizes, vacant Head/Ops), dev items; Dalz =
+  dev items only. Nothing waiting = no DM. Default 14:00 UTC (16:00 Kian).
+- Role mirror: seat -> HQ team + rank roles (+ Management for Head/Ops); main team role + Management (keys in
+  hq.main_roles; QA Team / Media Team / Management don't exist in main yet -> added in step 8, skipped until then).
+  Rank-only channels (-leads, appeals) by member overwrite; only the bot's own overwrites are ever removed.
+- Launch switches (off now): hq.mirror_enforce (main team roles only via HQ), hq.lock_door (unhired joiners removed).
+- Apply needs: Community ON in the hub (forums), hub Airport Board loses Administrator (else 5 old leads see HQ early).

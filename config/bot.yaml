@@ -335,3 +335,24 @@ guide:                      # the staff guide (cogs/duty.py): pinned in #staff-c
       When something new lands on the desk on Monday, one short note in #leads says so.
       **Give points** (in /staff > Staff Duty) adds credit for work the bot can't see, like helping in voice or running a test session.
       **Reports:** the desk's report menu shows last week for everyone, or the last 30 days per person (tickets, actions, warnings, messages). Daily numbers live on the card in #stats (its menu has every report).
+
+hq:                         # Staff HQ: seats, chain of command, Raise it, Your day DM (asbot/crew.py + cogs/hq.py)
+  guild_id: 1515668090619428917          # the staff hub server = Staff HQ (layout/hq.yaml)
+  director: [1324764902451314698]        # Kian (kiandevelops): top of the Discord side
+  founders: [1085493941853503539, 1009220413466882160]   # dalzzzz, starxzs: game + money only
+  devs: [1324764902451314698, 1085493941853503539]       # Kian + Dalz: the only people who work on the game
+  teams: {qa: QA, support: Support, media: Media}
+  max_crew: 6                            # people per Supervisor
+  raise_escalate_hours: 48               # an unanswered Raise it moves up a level by itself
+  day_dm_utc: "14:00"                    # Your day DM default (16:00 for Kian, UTC+2); /day time changes it
+  # Launch-day switches (fresh start). Off while only Kian + Dalz build in HQ.
+  mirror_enforce: false                  # true = main team roles follow HQ only (hand-given ones are removed)
+  lock_door: false                       # true = anyone joining HQ who wasn't hired is removed
+  # Main server roles the bot mirrors (layout keys in layout/server.yaml); a missing one is skipped + logged
+  main_roles: {qa: qa_team, support: support_team, media: media_team, management: management, director: director}
+  # Rank-only channels: the bot adds each person who qualifies as a member overwrite
+  access:
+    qa_leads:      {team: qa,      min_rank: supervisor}
+    support_leads: {team: support, min_rank: supervisor}
+    media_leads:   {team: media,   min_rank: supervisor}
+    appeals:       {team: support, min_rank: senior}
