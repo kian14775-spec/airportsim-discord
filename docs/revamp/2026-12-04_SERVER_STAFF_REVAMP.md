@@ -924,3 +924,12 @@ Ask a dev, Dev Desk · 5 QA: sessions, bug cards, move QA-server open bugs (bot 
 MemoryStore sorted-map read, user-restrictions r/w, group membership write) pasted into Railway, by step 9 ·
 3 register the "Sign in with Roblox" OAuth app, by step 3 · 4 invite the bot to the QA server, by step 5 ·
 5 approve the launch message. Every other call is made (see pitch "What's decided").
+
+## Step 1 done live (2026-12-04, Kian "go")
+- Director role (Administrator) -> Kian. Admin role: Administrator off, interim mod perms. Trial Moderator: ban off.
+- verse_3d: Admin + Co Owner removed, Partner role (no perms) given.
+- ARCHIVE category + 15 old tickets: saved to backups/safety_2026-12-04/tickets (gitignored), then deleted (Kian asked).
+- Open: "*" role (Administrator, 3 holders) is above the bot: Dalz (server owner) deletes it or drags the bot role
+  to the top, then the bot finishes it. Owner / Trial Moderator / Unverified go with the step-2 layout rewrite.
+- Kian rule for every later step: moved or renamed channels keep their messages (rename in place / layout `was:`),
+  never delete-and-recreate (#announcements, #dev-logs etc. hold important history).
