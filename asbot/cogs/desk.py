@@ -545,10 +545,12 @@ class Desk(commands.Cog):
     def _hours(hours: list[int]) -> str:
         if not hours:
             return "-"
+        if len(hours) >= 24:
+            return "all day (no shifts logged yet)"
         runs, start = [], hours[0]
         for a, b in zip(hours, hours[1:] + [None]):
             if b != a + 1:
-                runs.append(f"{start:02d}-{(a + 1) % 24:02d}")
+                runs.append(f"{start:02d}-{a + 1:02d}")
                 start = b
         return ", ".join(runs) + " UTC"
 

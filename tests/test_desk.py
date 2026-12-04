@@ -169,6 +169,8 @@ def test_coverage_counts_people_per_hour():
     cov = crew.coverage(base - 86400, base + 86400)
     assert cov[18] == 2 and cov[19] == 1 and cov[3] == 0
     assert deskmod.Desk._hours([0, 1, 2, 7]) == "00-03, 07-08 UTC"
+    assert deskmod.Desk._hours([22, 23]) == "22-24 UTC"
+    assert "no shifts" in deskmod.Desk._hours(list(range(24)))
 
 
 def test_agreement_gate_and_handbook():
