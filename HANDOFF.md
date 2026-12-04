@@ -1,6 +1,10 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
+s28g (12-04): pitch v2.5 (version 1796391059-ee09) + plan doc "v2 part 7": reporting lines table (Trainee > Supervisor > Head >
+Ops Manager > Director Kian; dev line = Kian + Dalz on the Dev Desk), bot-assigned managers, "Raise it" escalation (one level up,
+48 h auto-escalate, 3 shortcuts: SEV-1, about your manager, game change -> Dev Desk), Monday reports roll up, one "Your day" DM for Kian.
+STILL WAITING: Kian's final go + 3 answers (Developer role holders, Bloxlink, verse_3d).
 s28f (12-04): pitch v2.4 (version 1796390950-d68b) + plan doc "v2 part 6": SUPPORT REVAMPED. One bug path = private via Support
 (Help Center "Report a bug", dedupe vs known bugs); #ideas-and-bugs -> #ideas; Known issues list on the existing #support status card.
 Help Center replaces keyword instant answers (faq.ranked fires on ONE keyword -> wrong answers): member picks topic -> picks issue ->

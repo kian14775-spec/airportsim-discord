@@ -699,3 +699,61 @@ Items appear by themselves, nobody adds them by hand (except /dev add notes):
 Status moves by itself where it can: Ready -> Shipped on game update (DMs, Known issues cleanup, QA verify cards,
 changelog draft). Card look: one neutral card, one coloured dot for priority, no rainbow, nothing extra.
 Known issues on the #support status card mirror the board (Investigating / Being fixed / Fixed next update).
+
+---
+
+# v2 part 7 (same day): who reports to whom, and how things reach Kian + Dalz
+Kian: make the reporting chain explicit (this rank supervises that one, reports to that one), up to Kian (Discord side)
+and Kian + Dalz (development side). Development inquiries must reach them as cards on the board, never by hand-searching.
+Anyone below (e.g. the Ops Manager) must have a clear way to report up.
+
+## Two lines that meet at Kian
+- **Staff line (Discord):** Trainee -> Junior/Senior -> Supervisor -> Head -> Operations Manager -> **Director (Kian)**.
+  Founders (Dalz, starxzs) sit above for the game and money only; they are never in the day-to-day staff line.
+- **Development line:** everything that needs the game changed goes to the **Dev Desk**, owned by **Kian + Dalz** together.
+  Nobody else works in Studio. Dev priorities: Kian + Dalz decide together; P1 always first.
+
+| Rank | Reports to | Supervises | Their inbox |
+|---|---|---|---|
+| Trainee | their Buddy (training) + Supervisor | - | My Desk |
+| Junior | Supervisor | - | My Desk |
+| Senior | Supervisor | their trainees (as Buddy) | My Desk |
+| Supervisor | Head of the team | a crew of 3-6 (Juniors, Seniors, Trainees) | team -leads channel |
+| Head | Ops Manager (or the Director while that seat is empty) | the team's Supervisors (and everyone in the team) | #management |
+| Operations Manager | Director | the 3 Heads | #management |
+| Director (Kian) | Founders, for game/money only | Ops Manager, Heads, the whole staff line | Director's desk (My Desk + daily brief) |
+| Developers (Kian + Dalz) | each other | the Dev Desk | #dev-desk + daily brief |
+- Everyone's manager is on their ID card ("Reports to: …") and My Desk. /org shows the whole tree.
+- The bot assigns managers itself: a new hire goes to the Supervisor of their team with the fewest crew in the closest time zone;
+  if a Supervisor leaves, their crew moves to another Supervisor (or the Head) automatically, with a DM to each person.
+
+## Raise it (one escalation system for everything)
+- One button: **Raise it**, on My Desk and on every card. A short form: what, how urgent, link (auto-filled from the card).
+- It goes to **your manager, one level up**: a "Raised" card in their inbox (see table). No skipping levels, except:
+  - SEV-1 incidents page everyone at once (Control Tower);
+  - a problem ABOUT your manager goes one level above them, privately (staff-files);
+  - anything needing a game change goes to the Dev Desk (Ask a dev / Send to devs / "Raise to devs" for Heads + Ops Manager).
+- The receiver presses **Handle it** (with a short answer back to the raiser) or **Pass up** (one more level, with a note).
+- **Nothing stalls:** a Raised card with no answer after 48 h moves up one level by itself, and the raiser is told.
+- Every Raised card has an owner, a timer and an outcome; the raiser always gets the answer in a DM.
+
+## Reports flow up automatically (people only add a line)
+- Monday: the bot writes each Supervisor's crew report (active days, open work, leave, red flags) -> the Supervisor adds one
+  optional note -> it rolls into the Head's team report -> the Head adds one note -> it rolls into the Director's Monday brief.
+- Daily: Kian gets ONE "Your day" DM covering both of his hats: things waiting for the Director (approvals, Raised cards)
+  + dev items (new, P1, questions waiting). Dalz gets the dev part only. Instant DMs only for SEV-1 and P1.
+- Director's desk = Kian's My Desk in "Director view": "Needs you" (approvals, Raised cards, Supervisor/Head seats, removals
+  of Supervisor+, leave over 30 days), the company snapshot (green/amber/red per team, coverage gaps, SLA, open P1s), and
+  buttons. No extra channel: cards live in #management (normal) or staff-files (sensitive), and the desk collects them.
+
+## Loophole check: the chain
+- Manager ignores Raised cards -> 48 h auto-escalation, and the count of late answers is on the manager's own weekly report.
+- Supervisor neglects the crew -> their requirement includes one crew check-in a week; crew can Raise it about them (goes to the Head).
+- Head abuses power -> reports about a Head go to the Ops Manager/Director privately; Heads can't see them.
+- Reports about the Director -> Founders. Reports about a Founder -> the other Founders (outside this system).
+- Skipping the chain for small things -> the bot routes Raise it to your manager only; the direct-to-Director path exists only for
+  the three exceptions above.
+- Vacant seat (no Ops Manager, a Head leaves) -> that level's inbox auto-forwards to the next level up until filled.
+- Kian away -> Ops Manager acts as Director (if seated), else the Founders; the "Your day" DM keeps waiting, nothing is lost.
+- Kian and Dalz disagree on dev priority -> they decide together; P1 rules first (the board shows who owns what, no double work).
+- Spamming Raise it -> max 3 open Raised cards per person; a "not needed" answer is fine and tracked kindly, not punished.
