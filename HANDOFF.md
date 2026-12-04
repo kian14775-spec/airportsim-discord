@@ -1,6 +1,24 @@
 # Airport Simulator Discord bot - HANDOFF
 
-## RESUME HERE (2026-11-16, s26d)
+## RESUME HERE (2026-12-04, s27)
+s27 (12-04): LIVERY TEMPLATES + TUTORIAL (09e5f6c, pushed = deployed). Source: Kian's download
+`~/Downloads/Airport Simulator Livery Templates (all kits).zip` (10 kits: 737, A320neo, ATR72-600, 7 ground vehicles).
+- Kits ship IN THE REPO: assets/liveries/<slug>/<Short>_template.png + _example.png (2048). Names + order: community.KITS.
+  Staff /template_add uploads still work (volume data/templates, "Extra" kind, 10 MB cap; can't reuse a kit name).
+- Verified READ-ONLY in Studio (AS2 place 84868482154810) against the game's own custom-livery data:
+  CustomEditor.LAYOUTS (planes) + VehicleLiveryIds.LAYOUTS (vehicles): every template shape lies inside the game's
+  paint areas (vehicles 100%, A320/ATR 99.9%). TRAP: the A320 CUSTOM layout has NO belly/roof strips (our Blender
+  master texture does; that's only for the built-in liveries) -> the zip's A320 map is right. Only the A320 example
+  was cleaned (2 stray bars outside any paint area, grey bg).
+- In-game flow the tutorial follows (Air/UI/LiveryEditor, PilotSpawn/CustomEditor): paint -> upload on Roblox, Open
+  Use on -> Creator Dashboard > Images > Image ID (not decal) -> Liveries / spawner / Garage -> New custom livery ->
+  paste -> Send -> staff review (refund if declined).
+- #liveries "Livery templates" post = TemplatesCard: banner + tools/make_livery_guide.py picture (3 panels) + picker
+  (asbot:livery:pick, private template+example) + Download all zip (asbot:livery:all, with HOW TO txt) + 5 steps +
+  tips + Show it off. /help -> Livery templates = same picker. FAQ answer fixed (pointed at a /template that never
+  existed). Bot's own #liveries posts: no star, no "needs a picture" self-ping, never counted in Livery of the Month.
+- Open: the old bot self-ping message in the Livery of the Month post (msg 1577128860170846249) is still there: delete
+  only on Kian's OK. Members tag their own liveries "Template" (Qatar/Saudi posts): could make that tag mod-only.
 s26d (11-16 18:00 UTC): STAFF AREA TIDY LIVE (ac136e0), seen in Discord, selftest 61/61.
 - Rule (Kian): one card per job that updates in place; never a new message per report.
 - #stats = 2 messages only: "Right now" (5 min, + Yesterday line + "Open a report" menu: today, last 7 days, support
@@ -132,3 +150,4 @@ left alone; encode hand-made perms with `external: true` roles + per-channel `pe
 - 2026-11-16 s26c: card revamp LIVE: no side stripes, no bars (Kian), rules + get started joined, YAML ' #' comment bug fixed (rule 5 + app question), creators on every platform (link/share/live), pin notices gone, tools/tidy_channels.py (ran: 3 pin notices + 1 old creators card removed, backups/tidy_*). Seen in Discord.
 - 2026-11-16 s26d: staff area tidy LIVE: #stats = 2 updating cards (report menu, no daily posts), #leads = Leads desk card, #mod-room deleted (empty, backup), staff order + topics applied from PC, 26 old report posts removed (backup). selftest 61/61.
 - 2026-11-16 s26e: FIX 'How this works' not responding: discord.py 2.7 Select refuses custom_id=None (GuidePick private copy) -> crashed every guide page; fixed + test builds every page_view; checked live. Guide wording: board says done (no bar).
+- 2026-12-04 s27: livery templates LIVE path: 10 official kits in assets/liveries (checked vs the game's custom-livery layouts in Studio, read-only), Livery templates post = 5-step tutorial + picker + zip, /help picker, FAQ fix, bot posts excluded from stars/contest. 09e5f6c.
