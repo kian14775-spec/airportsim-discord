@@ -17,6 +17,7 @@ s27 (12-04): LIVERY TEMPLATES + TUTORIAL (09e5f6c, pushed = deployed). Source: K
   (asbot:livery:pick, private template+example) + Download all zip (asbot:livery:all, with HOW TO txt) + 5 steps +
   tips + Show it off. /help -> Livery templates = same picker. FAQ answer fixed (pointed at a /template that never
   existed). Bot's own #liveries posts: no star, no "needs a picture" self-ping, never counted in Livery of the Month.
+- 12-04 follow-up (c5686e5, live): post shows ONLY the banner (2 pictures looked ugly in the forum preview, Kian); the picture guide = "Picture guide" button (asbot:livery:guide, private).
 - Open: the old bot self-ping message in the Livery of the Month post (msg 1577128860170846249) is still there: delete
   only on Kian's OK. Members tag their own liveries "Template" (Qatar/Saudi posts): could make that tag mod-only.
 s26d (11-16 18:00 UTC): STAFF AREA TIDY LIVE (ac136e0), seen in Discord, selftest 61/61.
