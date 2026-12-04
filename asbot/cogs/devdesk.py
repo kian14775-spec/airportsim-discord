@@ -359,8 +359,9 @@ class DevDesk(commands.Cog):
         except discord.HTTPException as e:
             log.warning("dev item %s refresh: %s", iid, e)
 
-    async def changed(self, iid: int) -> None:
-        await self.refresh_item(iid)
+    async def changed(self, iid: int, card: bool = True) -> None:
+        if card:
+            await self.refresh_item(iid)
         self.dirty = True
         qa_cog = self.bot.get_cog("QA")   # QA bug cards follow their item (Fixed -> re-test, Won't fix -> closed)
         if qa_cog:
@@ -434,6 +435,34 @@ class DevDesk(commands.Cog):
         return sent
 
     # ---------- game update ----------
+    @commands.Cog.listener()
+    async def on_raw_thread_delete(self, payload: discord.RawThreadDeleteEvent):
+        await self.post_gone(payload.thread_id)
+
+    async def post_gone(self, thread_id: int) -> bool:
+        """Someone deleted an item's post by hand: the item closes, so the board stops showing it."""
+        r = dv.by_thread(thread_id)
+        if r is None or r["status"] not in dv.OPEN:
+            return False
+        dv.set_status(r["id"], "wontfix", None, "Post deleted from the dev board")
+        await self.changed(r["id"], card=False)   # the post is gone, nothing to edit
+        await self.post_board()
+        return True
+
+    async def sweep_deleted(self) -> int:
+        """After a restart: posts deleted while the bot was offline."""
+        n = 0
+        for r in dv.open_items():
+            if not r["thread_id"] or self.bot.get_channel(r["thread_id"]):
+                continue
+            try:
+                await self.bot.fetch_channel(r["thread_id"])
+            except discord.NotFound:
+                n += await self.post_gone(r["thread_id"])
+            except discord.HTTPException:
+                pass
+        return n
+
     @commands.Cog.listener()
     async def on_game_updated(self, old: str, new: str):
         shipped = dv.ship_ready()
@@ -526,6 +555,10 @@ class DevDesk(commands.Cog):
     @loop.before_loop
     async def _ready(self):
         await self.bot.wait_until_ready()
+        try:
+            await self.sweep_deleted()
+        except Exception as e:  # noqa: BLE001  (never stop the board over this)
+            log.warning("dev sweep: %s", e)
 
     # ---------- commands ----------
     dev = app_commands.Group(name="dev", description="Dev Desk (Kian + Dalz)",

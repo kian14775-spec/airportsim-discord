@@ -170,6 +170,29 @@ def test_item_card_buttons():
     assert ids.count(f"asbot:dv:reopen:{q['id']}") == 1 and f"asbot:dv:ready:{q['id']}" not in ids
 
 
+def test_deleted_post_closes_the_item():
+    fresh()
+    c = make_cog()
+
+    async def run():
+        r, _ = await c.new_item("note", "Just a test", "", by=KIAN)
+        dv.set_thread(r["id"], 555)
+        r2, _ = await c.new_item("note", "Something else entirely different", "", by=KIAN)
+        dv.set_thread(r2["id"], 556)
+        c.post_board = mock.AsyncMock()
+        assert await c.post_gone(555) is True
+        assert dv.get(r["id"])["status"] == "wontfix" and c.post_board.await_count == 1
+        assert await c.post_gone(555) is False, "already closed"
+        assert await c.post_gone(999) is False, "not a dev post"
+        assert [x["id"] for x in dv.open_items()] == [r2["id"]]
+
+        async def gone(cid):
+            raise discord.NotFound(NS(status=404, reason="nf"), "Unknown Channel")
+        c.bot.fetch_channel = gone
+        assert await c.sweep_deleted() == 1 and not dv.open_items(), "deleted while offline"
+    asyncio.run(run())
+
+
 def test_password_filter():
     for t, want in [("my password is wrong", False), ("password is not working", False), ("I forgot my password", False),
                     ("my password is Plane2024", True), ("password: hunter22", True), ("pw=abcd1234", True),
