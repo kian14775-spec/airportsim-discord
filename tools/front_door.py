@@ -49,6 +49,12 @@ def plain(text: str) -> str:
     return re.sub(r"\*\*(.+?)\*\*", r"\1", text).strip()
 
 
+def snowflake(n: int) -> str:
+    """Onboarding wants an id on every new prompt and option (Discord's client makes snowflakes too)."""
+    import time
+    return str(((int(time.time() * 1000) - 1420070400000) << 22) + n)
+
+
 def build(cfg: dict, ids: dict) -> tuple[dict, dict]:
     rules = [plain(r)[:300] for r in cfg["welcome"]["rules"]][:16]
     screening = {"enabled": True, "description": "Welcome to Airport Simulator! Please read the rules.",
@@ -56,15 +62,15 @@ def build(cfg: dict, ids: dict) -> tuple[dict, dict]:
                                   "values": rules, "required": True}]}
 
     def opts(items):
-        return [{"title": p["label"][:50], "description": (p.get("description") or "")[:100] or None,
+        return [{"id": snowflake(100 + i + 10 * len(items)), "title": p["label"][:50], "description": (p.get("description") or "")[:100] or None,
                  "role_ids": [str(ids[f"role:{p['role']}"])], "channel_ids": [],
                  "emoji_id": None, "emoji_name": None, "emoji_animated": False}
-                for p in items if f"role:{p['role']}" in ids]
+                for i, p in enumerate(items) if f"role:{p['role']}" in ids]
 
     prompts = [
-        {"type": 0, "title": "What do you play on?", "single_select": True, "required": False,
+        {"id": snowflake(1), "type": 0, "title": "What do you play on?", "single_select": True, "required": False,
          "in_onboarding": True, "options": opts(cfg.get("platform_roles") or [])},
-        {"type": 0, "title": "What do you want pings for?", "single_select": False, "required": False,
+        {"id": snowflake(2), "type": 0, "title": "What do you want pings for?", "single_select": False, "required": False,
          "in_onboarding": True, "options": opts(cfg.get("ping_roles") or [])},
     ]
     onboarding = {"enabled": True, "mode": 0, "prompts": [p for p in prompts if p["options"]],
