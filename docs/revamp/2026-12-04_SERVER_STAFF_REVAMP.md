@@ -1,6 +1,7 @@
 # Server + staff revamp: audit and plan (2026-12-04, s28)
 
 Status: PLAN ONLY. Nothing changed on Discord. Kian picks, then we build in phases.
+**READ PART 9 ("Final pass", bottom) FIRST: it WINS over every earlier section (no rewards/status tiers, Staff of the Week, new build order).**
 Mini version for Kian: the artifact "AS Discord Revamp Pitch" (Claude Coding/Discord Server Revamp/pitch_2026-12-04.html).
 
 ## 1. Audit (read-only, bot token, 2026-12-04)
@@ -848,3 +849,78 @@ Anyone below (e.g. the Ops Manager) must have a clear way to report up.
 - The Handbook (in #start-here) has a **Chain of command** page with the live /org tree, "Reports to" on every ID card.
 - Per rank: rank-up kit DM + My Desk "New for you" + the rank-aware Handbook page. Per channel: one pinned 3-step card.
   Per card: the ? button. Nothing else, nowhere else.
+
+## Correction (Kian, same day): the live game is the target
+Airport Sim 2 (place 84868482154810) is only the WORK place; Dalz publishes it to the live **Airport Simulator**
+(universe 8888610095, place 96895507707354, ~500 CCU). So every game link reads/writes the LIVE universe, which is what
+config/bot.yaml already points at. Nothing to change in the bot config.
+- The bot has NO Open Cloud key set locally (ROBLOX_OPENCLOUD_KEY empty in .env; check Railway). Needed: one key for
+  universe 8888610095 with: DataStore read + write (AirCustomLiveries_v1, AirPrivateServers_v1, the perks store),
+  ordered DataStore read + write (AirCustomLiveryQueue_v1), MessagingService publish (AirLiveries_v1),
+  MemoryStore sorted-map read (AirServers_v1), user-restrictions read + write (game bans). Kian creates it on the
+  Creator Hub and pastes it into Railway (Claude never handles the key value).
+- The livery and private-server stores only exist in the live universe once those systems are published there; the bot
+  checks at start and shows "not live yet" instead of erroring.
+
+## Part 9: Final pass (Kian 2026-12-04, before "go"). WINS over every earlier section.
+Kian: never promise staff anything Kian/Dalz must hand out (in-game items, Robux, early builds, roles we can't give).
+Only what the bot gives by itself. Staff of the Week, announced in Staff HQ (#crew-notices), never in main.
+
+### Removed everywhere
+- Status tiers Blue/Silver/Gold/Platinum + their perks (card colour, Gold+ early test builds / sneak peeks,
+  Platinum Crew of the Month shortlist). Crew of the Month / Crew Spotlight in #announcements. Night Owl bonus.
+  Team goal bar + bonus stamp. "Founding crew" stamp. "Former staff" role (merged into Alumni).
+  Livery of the Month "winner featured in the game" (stays a Discord contest; entries by in-game code only).
+  Hiring card "You get early builds" -> "The job: test updates before they go live".
+- Kept (all bot-given, nothing from devs): Miles, stamps on the ID card (100 BUGS, MENTOR, RED-HOUR COVER, streak),
+  rescue +1 Mile for a ticket that waited > 1 h (anti cherry-pick scoring, not a prize).
+
+### What Miles are for now
+1. Staff of the Week. 2. Promotion readiness. 3. Weekly report "standout" line. Never prizes.
+
+### Staff of the Week (bot, fully automatic)
+- Monday 18:00 UTC. Score = checked work only (Miles after reopen / spot-check claw-backs) divided by the team's
+  median for that week (fair across Support / QA / Media). Eligible: green week (3 active days), no Warning+ in 30 days,
+  not picked in the last 4 weeks, not on leave, not a Head. Tie -> fewer picks so far, then earlier join date.
+- Sunday 18:00 UTC: heads-up card to the winner's Head (private) with "Skip this week" (reason required, logged);
+  no answer = posts. Skipped -> next eligible person. Nobody eligible -> no post that week.
+- Post: one card in #crew-notices (HQ). ID card shows "Staff of the Week" for 7 days + a permanent count
+  ("×2"); staff file entry. No role, no main-server post, no DM spam (one DM to the winner).
+
+### Promotions (bot offers the button only when the rule is met)
+- Trainee -> Junior: 5 training checks + 2 green weeks -> "Ready" card to Supervisor -> Promote.
+- Junior -> Senior: 6 green weeks of the last 8 + top half of own team's Miles in 3 of them + no Warning in 60 days
+  -> "Ready" card -> Supervisor recommends -> Head approves. (Replaces "Gold once".)
+- Senior -> Supervisor: only when a seat opens; bot lists Seniors by record; Head + Kian decide.
+- Head / Ops Manager: Kian picks.
+
+### Holes found in the self-check (fixed)
+- Fresh start day 1 has no Seniors to buddy -> Head may place an experienced rehire as Junior/Senior (reason
+  logged); otherwise Supervisor/Head buddies (cap of 2 lifted for round 1).
+- Small QA team stalls "2 testers" -> after 48 h with 1 reproduce, a Senior/Head confirms alone.
+- Hiring needs "Roblox linked" but Roblox sign-in was in the last step -> moved to step 3.
+- Order of work missed Support / Dev Desk / game links / reports -> new order below.
+- Decision deadline mismatch (3 vs 7 days) -> 7 days, day 10 escalates to Kian.
+- "Raise it" cards went to the shared -leads channel (a report about a Supervisor would be seen) -> private card on
+  the manager's My Desk.
+- Staff with DMs closed miss promotion / leave DMs -> everything also waits on My Desk; Crew Agreement asks them to
+  allow DMs from HQ.
+- Game-pass check needs a public inventory -> hidden = goes to Ask a dev.
+- Update Party could be promised with no host -> only posted once 2 on-duty staff press "I'll host".
+- Removal / leaving takes the test group rank -> the Roblox key also needs group membership write for that group.
+- HQ "about 10 channels" vs "7-9" -> 7-9.
+- Kian must register the Roblox OAuth app for "Sign in with Roblox" -> added to his to-do.
+
+### Build order (final)
+1 Safety fixes (main) · 2 Staff HQ: ranks, role mirror, chain, /org, Raise it, Your day DM ·
+3 My Desk, Roblox sign-in, crew ID, Sign on/off, Miles, leave, Handbook + ? · 4 Support: Help Center, desks, known issues,
+Ask a dev, Dev Desk · 5 QA: sessions, bug cards, move QA-server open bugs (bot invited first) ·
+6 Hiring, training + buddies, promotions, Staff of the Week, resign/rejoin · 7 Control Tower ·
+8 Front door + main layout, then the fresh-start launch · 9 Game links: livery review, private servers, game bans (key) ·
+10 Missions, Media brief, Monday reports.
+
+### Kian's hands-only list
+1 say "go" · 2 Roblox key for universe 8888610095 (DataStore r/w, ordered DataStore r/w, MessagingService publish,
+MemoryStore sorted-map read, user-restrictions r/w, group membership write) pasted into Railway, by step 9 ·
+3 register the "Sign in with Roblox" OAuth app, by step 3 · 4 invite the bot to the QA server, by step 5 ·
+5 approve the launch message. Every other call is made (see pitch "What's decided").

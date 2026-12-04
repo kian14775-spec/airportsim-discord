@@ -2,6 +2,7 @@
 
 ## RESUME HERE (2026-12-04, s28)
 s28h (12-04): LIVE CHANGES (Kian OK'd in chat): Developer role = kiandevelops + dalzzzz only (main + hub), Bloxlink kicked.
+- s28i (2026-12-04): FINAL PASS done, waiting on Kian's "go". Plan doc Part 9 WINS over all earlier sections: no staff prizes/status tiers (only what the bot gives), Staff of the Week auto-picked, posted in HQ #crew-notices only; new 10-step build order; Kian's hands-only list (go, Roblox key for 8888610095 incl. group write, register Roblox OAuth app, invite bot to QA server, approve launch msg). Pitch republished (version 1796392564-0676). Live game = universe 8888610095; AS2 = dev place only. Bot has NO Open Cloud key yet.
 verse_3d = honorary Partner (Dalz's business partner), Admin/"*" removal at the safety step. Pitch v2.6 (version 1796392047-5c82) +
 plan doc "v2 part 8": Studio read (read-only, place 84868482154810 = AS2, universe 10769016711; bot config still points at
 universe 8888610095 -> needs the AS2 universe + an Open Cloud key with DataStore/ordered/messaging/memorystore scopes).
