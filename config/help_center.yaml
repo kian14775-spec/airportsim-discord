@@ -1,0 +1,463 @@
+# Help Center (#support): answers members get BEFORE a ticket opens.
+# Every answer comes from docs/revamp/help_center_facts.md (read from the live game's code, 2026-12-04).
+# Never add a feature the game doesn't have. VIP and Double Cash are not for sale: never mention them.
+#
+# Fields: id, title (the list line, short), text (the fix), examples (how members say it, 5-10),
+#   must (optional: groups of words; at least one word of EACH group must be in the member's text),
+#   never (optional: words that mean it's NOT this answer),
+#   action (optional: the answer IS a button instead of That fixed it / Still not working):
+#     bug = Report it (private bug form) · report = Report a player form · appeal = ban appeal form ·
+#     apply = staff application · ideas = a link to {#feedback}.
+# {#key} = a link to that channel in the main server (layout/server.yaml key).
+# Matching is plain Python in asbot/helpcenter.py (no AI, nothing paid).
+
+settings:
+  threshold: 0.5        # how sure before a typed problem gets "Is it one of these?"
+  lead: 0.15            # how far ahead the best answer must be to count as a clear match
+  pause_after: 20       # answers with feedback (fixed + still broken) before the auto-check
+  pause_below: 0.4      # under this share fixed = the answer is paused + a card goes to Support leads
+  pending_minutes: 30   # how long a typed problem waits for "None of these"
+
+topics:   # the list a member sees after picking a topic (order = list order, max 24)
+  help: [start_job, what_to_do, earn_money, pilot_not_paid, how_to_fly, flying_too_hard, controller, mobile_controls,
+         engines, pushback, checkin, passenger, job_full, la_palma_locked, levels_ranks, play_with_friends,
+         old_game, classic, coming_soon, interface_size, lag]
+  livery: [custom_livery_how, livery_templates, template_parts, livery_size, decal_id, livery_waiting,
+           livery_denied, buy_livery, free_liveries]
+  purchase: [purchase_missing, starter_pack, la_palma_locked, cash_packs, private_server_buy, private_server_join,
+             private_server_manage, old_game, livery_packs]
+  bug: [stuck_spot, stuck_loading, broken_ui, lag, engines, nobody_working, report_bug]
+  other: [apply_staff, idea, ban_appeal, report_player, play_with_friends]
+
+answers:
+# ---------------- game help ----------------
+- id: start_job
+  title: How do I pick a job?
+  text: |
+    1. Open the menu and go to the **FLIGHT** tab.
+    2. Pick a job card (Passenger, Check-In Agent, Ground Crew or Pilot).
+    3. Pick an airport under **AIRPORT SELECT**.
+    4. Press **START SHIFT**.
+  examples: [how do i pick a job, how do i start a job, how to get a job, how do i become a pilot,
+             how do i change my job, where do i choose my role, how do i play ground crew, how do i start working]
+
+- id: what_to_do
+  title: I don't know what to do in my job
+  text: |
+    - Open the **JOBS** panel and pick a task.
+    - A **gold arrow** shows where to go, and the thing to use glows gold (a door, a tyre, a console...).
+    - No arrow? **Settings > INTERFACE > Directions** must be **ON**.
+  examples: [i dont know what to do, what is my task, where do i go, there is no arrow, the arrow is gone,
+             how does my job work, i am lost in my job, what are my tasks, how do i do tasks]
+
+- id: earn_money
+  title: How do I earn money and XP?
+  text: |
+    - Every task pays **cash + XP**. Jobs marked **NEEDED** pay more.
+    - Every level-up pays once: **$100 x your level** (level 10 = $1,000).
+    - Pilots get paid for **planned flights** (see "I flew but didn't get paid").
+  examples: [how do i get money, how do i earn cash, how to get rich, how do i level up, how do i get xp,
+             best way to make money, how to farm money, fastest way to level up]
+  never: [robux, buy, bought, fly, flew, landed, flight, lost, old, reset, gone]
+
+- id: pilot_not_paid
+  title: I flew but didn't get paid
+  text: |
+    Only a **planned** flight pays, and only when it's finished:
+    - Park at the stand at the other airport and let the passengers get off.
+    - You get **$600 + 250 XP**, plus **$5 and 2 XP per passenger** (up to 48).
+    - Smooth landing bonus: up to **$200**.
+    Free flights and cancelled flights pay nothing.
+  examples: [i flew but didnt get paid, no money after my flight, flight didnt pay, i landed and got nothing,
+             pilot pay not working, how do pilots get paid, i didnt get xp for my flight, how much do pilots earn,
+             i did a flight and got no money, flew to palanga and got nothing]
+  must: [[fly, flew, flight, pilot, land, landed, landing]]
+
+- id: how_to_fly
+  title: How do I fly? (keyboard)
+  text: |
+    - **D** (tap) starts both engines. **W / S** = more / less thrust.
+    - **Arrow keys** = steer the plane. **A** turns mouse control on and off.
+    - **G** = landing gear. **1-6** = cameras (2 = cockpit). **N** = map.
+    - The bottom-left hints always show the keys you need **right now**.
+    - Every key: **Settings > FLYING**.
+  examples: [how do i fly, how to fly the plane, what are the controls, flying controls, how do i take off,
+             what keys do i press to fly, how do i steer the plane, how do i land, keyboard controls]
+  never: [controller, xbox, playstation, gamepad, mobile, phone, tablet, ipad, money, paid, pay, xp, troll, trolling, someone, exploiter, report]
+
+- id: flying_too_hard
+  title: Flying is too hard
+  text: |
+    - Go to **Settings > FLYING** and pick **EASY**. It's made for your first flights.
+    - Wind is calm unless you change it.
+    - Watch the bottom-left hints: they show the next keys to press.
+  examples: [flying is too hard, i keep crashing the plane, the plane is hard to control, i cant land, easy mode,
+             how do i make flying easier, the plane keeps falling, i crash every landing]
+  never: [game crash, game keeps crashing, roblox, closes, closing]
+
+- id: controller
+  title: Controller / gamepad controls
+  text: |
+    - **Left stick** = steer. **A / B** = more / less thrust.
+    - **LT / RT** = rudder (steers the nose wheel on the ground). **X** = brakes.
+    - **D-pad up / down** = flaps. **D-pad right** = gear.
+    - **Y** tap = autopilot, hold **Y** = pilot menu.
+    - Hold **RB** = systems, hold **LB** = camera. **R3** = next view.
+  examples: [controller controls, how do i fly with a controller, xbox controls, playstation controls,
+             gamepad not working, what buttons on controller, how to use controller]
+
+- id: mobile_controls
+  title: Playing on phone or tablet
+  text: |
+    - Flying uses the **on-screen controls**. Trim and rudder are done for you.
+    - Pick **EASY** in **Settings > FLYING** for your first flights.
+    - Buttons too big or small? **Settings > INTERFACE > Interface size**.
+  examples: [how do i fly on mobile, mobile controls, how to play on phone, i am on ipad, tablet controls,
+             cant fly on mobile, touch controls]
+
+- id: engines
+  title: My plane won't start or move
+  text: |
+    1. Tap **D** to start both engines (holding D turns them **off**).
+    2. Give it a moment, then press **W** for more thrust.
+    3. Still stuck? Open the menu, go to your job and press **RESPAWN HERE**.
+  examples: [plane wont move, engines wont start, how do i start the engine, the plane is stuck, plane not moving,
+             engine not working, i cant start the plane, my plane is frozen on the runway]
+  must: [[plane, engine, aircraft, start, move, moving, runway]]
+
+- id: pushback
+  title: How do I push back a plane?
+  text: |
+    In the tug:
+    - Hold **W** (pad **RT**, or the **PUSH** button) to push.
+    - Hold **S** (pad **LT**, or **TOW**) to pull.
+    - **Q** (pad **B**, or **LEAVE**) to step off. The tug stays hooked on, so you can **Resume pushback**.
+  examples: [how do i push back, how does pushback work, how to use the tug, tug controls, pushback not working,
+             how do i push the plane, cant push back]
+
+- id: checkin
+  title: Check-In Agent help
+  text: |
+    - Check passengers in, weigh their bags and print boarding passes.
+    - At the scale press **G** (pad **Y**) for **PUT ON SCALE**.
+    - Lost? Open **JOBS** and pick a task: the gold arrow shows the way.
+  examples: [how do i check in passengers, check in agent help, how do i weigh bags, scale not working,
+             how to print boarding pass, checkin job]
+  never: [nobody, no one, waiting]
+
+- id: passenger
+  title: How do I play as a passenger?
+  text: |
+    - Pick **Passenger** in the **FLIGHT** tab.
+    - Catch flights between the airports.
+    - Collect a **stamp** from every airport in your **PASSPORT** (profile panel).
+  examples: [how do i be a passenger, how to catch a flight, how do i get stamps, passport stamps,
+             how do i fly as passenger, how to board a plane]
+
+- id: job_full
+  title: The job I want is full
+  text: |
+    Each job has a limit per airport. It grows when more players join.
+    - Pick another airport or another job for now.
+    - Or join another server in the **SERVERS** tab.
+  examples: [job is full, i cant pick pilot, pilot is full, no space for my job, role is full, every job is full]
+  must: [[full, space, limit, cant pick, cant choose]]
+
+- id: la_palma_locked
+  title: La Palma is locked
+  text: |
+    Anyone can **visit** La Palma. To **work**, **spawn a plane** or **plan a flight** there you need one of:
+    - **$7,500** in-game cash: **Shop > AIRPORTS**
+    - the **La Palma** pass (Robux)
+    Iloilo and Palanga are open to everyone.
+  examples: [la palma is locked, how do i unlock la palma, why cant i fly to la palma, la palma locked,
+             how to get la palma, cant work at la palma, unlock airport]
+  never: [paid, no money, got nothing, xp]
+
+- id: levels_ranks
+  title: Levels and ranks
+  text: |
+    - Ranks: Rookie (level 1), Junior (5), Officer (10), Senior (20), **Captain (30)**.
+    - Every level-up pays **$100 x your level**.
+    - Some levels give a free livery (see "Free liveries").
+  examples: [what are the ranks, how do i rank up, what level is captain, how do levels work,
+             how do i become captain, what do levels give]
+
+- id: play_with_friends
+  title: Playing with friends
+  text: |
+    - **INVITE FRIENDS** is in your profile panel.
+    - The **SERVERS** tab has a **FRIENDS** filter: press **JOIN**.
+    - Want your own place? Make a private server (SERVERS > CREATE) and share its **code**.
+  examples: [how do i play with friends, how to join my friend, invite friends, my friend cant join me,
+             how do i join my friends server, play together]
+
+- id: old_game
+  title: My stuff from the old game
+  text: |
+    Old cash doesn't carry over, but you get **gifts** the first time you join (they're automatic):
+    - Each old game pass gives cash: Pilot $20,000, Ground Crew $10,000, ATC $10,000, Check-In $5,000.
+    - Any old pass also gives the **Supporter** name-tag colour, a Supporter badge and **$10,000**.
+    - Veterans get extra cash by old playtime (up to $10,000).
+  examples: [i lost my progress, my old cash is gone, where is my stuff from the old game, i had gamepasses in the old game,
+             old game passes, my money reset, progress reset after update, i lost everything]
+
+- id: classic
+  title: Where is the old game (Classic)?
+  text: |
+    The **CLASSIC** button on the menu takes you to Airport Simulator Classic.
+    If it says **"not open yet"**, it isn't open yet. Watch {#announcements} for news.
+  examples: [where is the old game, can i play the old version, classic version, bring back the old game,
+             old airport simulator, how to play classic]
+  never: [lost, money, progress, reset, gone, gift]
+
+- id: coming_soon
+  title: Security, Gate Agent, Flight Attendant or Manager jobs
+  text: |
+    These jobs are **coming soon**. They're on the menu but can't be played yet.
+    Watch {#announcements} for when they open.
+  examples: [how do i become a flight attendant, security job not working, gate agent locked,
+             airport manager job, when is flight attendant coming, cant pick security officer]
+  must: [[security, gate, attendant, manager, cabin, crew member]]
+
+- id: interface_size
+  title: Buttons are too big or too small
+  text: |
+    - **Settings > INTERFACE > Interface size**.
+    - Turn **Hints** off there if they're in the way.
+  examples: [buttons too big, ui too small, screen is cluttered, ui too big on phone, how to make the ui smaller,
+             hints are in the way]
+
+- id: lag
+  title: The game lags or crashes
+  text: |
+    1. **Settings > GRAPHICS > Graphics: PERFORMANCE**.
+    2. Set **Detail** to **LOW**.
+    3. Close other apps and tabs, then rejoin.
+  examples: [the game lags, lag, low fps, game is slow, laggy, my game is choppy, game freezes a lot, bad performance,
+             the game keeps crashing, roblox crashes, the game closes by itself]
+
+# ---------------- liveries ----------------
+- id: custom_livery_how
+  title: How do I make my own livery?
+  text: |
+    Open the livery editor in game. Planes: 737-800, A320neo, ATR 72-600.
+    1. Open the **TEMPLATE** and paint on it (square PNG, 1024 or 2048).
+    2. Upload it to Roblox (**Creator Dashboard > Images**) and turn on **Open Use**.
+    3. Copy its **image id** (not the decal id).
+    4. Paste it in the editor and send it.
+    It costs **$5,000** in-game cash. We check every livery and you get a message when it's done.
+  examples: [how do i make a livery, how to make a custom livery, how do i upload my livery, create my own livery,
+             how do i submit a livery, custom paint job, how to make my own airline livery]
+  never: [waiting, deny, approve, long, refund, decal]
+
+- id: livery_templates
+  title: Where are the livery templates?
+  text: |
+    - In game: open the livery editor and press **TEMPLATE**.
+    - In Discord: the **Livery templates** post in {#liveries}.
+  examples: [where are the templates, where do i get the livery template, livery template link, download template,
+             template for 737, a320 template, find the template]
+  must: [[template, templates]]
+  never: [part, parts, label, which, side]
+
+- id: template_parts
+  title: Which part of the template is which?
+  text: |
+    {#liveries} has a **picture guide** that shows which part of the template is the tail, wings, engines and body.
+    Paint the matching part, then check it in the editor before you send it.
+  examples: [which part of the template is which, what part is the wing, where is the tail on the template,
+             label the template parts, i dont understand the template, template is confusing, which side is the left side]
+  must: [[part, parts, which, label, side, tail, wing, wings, engine, confusing, confused, understand]]
+
+- id: livery_size
+  title: What size and file should my livery be?
+  text: |
+    A **square PNG**: **1024 x 1024** or **2048 x 2048**. Paint on the template so it fits the plane.
+  examples: [what size should the livery be, livery resolution, what file type for livery, png or jpg,
+             how big should the template be, image size, how big should my livery image be,
+             what size image for a livery]
+  must: [[size, resolution, big, png, jpg, file, pixel]]
+
+- id: decal_id
+  title: It says "That is a DECAL id"
+  text: |
+    You pasted the decal id. Use the **image id** instead:
+    - **Creator Dashboard > Images > your picture**, copy its id.
+    - Make sure **Open Use** is on.
+  examples: [it says decal id, that is a decal id, wrong id, image id not working, which id do i use,
+             asset id doesnt work, my livery id doesnt work]
+
+- id: livery_waiting
+  title: My livery is still waiting
+  text: |
+    - We check **every** livery by hand, so it can take a while.
+    - You get a **message in game** when it's done.
+    - You can have up to **10** waiting at once.
+  examples: [my livery is still pending, how long does livery review take, livery not approved yet,
+             when will my livery be checked, still waiting for my livery]
+
+- id: livery_denied
+  title: My livery was denied
+  text: |
+    The message says why. The reasons are:
+    - Doesn't fit the plane template · Too blurry or hard to see · Made by someone else · Breaks the rules
+    You get your **$5,000 back**, except for "Breaks the rules". Fix it and send it again.
+  examples: [my livery got denied, livery rejected, why was my livery declined, livery not accepted,
+             do i get my money back for livery, refund livery]
+  must: [[denied, deny, rejected, reject, declined, decline, refund, back, accepted, approved]]
+
+- id: buy_livery
+  title: How do I get airline liveries?
+  text: |
+    Open **Liveries** in the menu:
+    - **Factory** is free.
+    - Local airlines: **$2,500**. World airlines: **$5,000** (in-game cash).
+    - Livery packs are in the shop for Robux.
+  examples: [how do i get liveries, how to buy a livery, how do i change my livery, where are the liveries,
+             how to get airline paint, how do i unlock liveries]
+  never: [custom, own, upload, make, template, denied, size, resolution, png, jpg, pixel]
+
+- id: free_liveries
+  title: Free liveries from levels
+  text: |
+    Reach these levels and the livery is yours:
+    - 5 **Norwegian** · 10 **KLM** · 15 **Qantas** · 20 **Turkish** · 30 **Japan Airlines**
+    Already own it? You get its price in cash instead.
+  examples: [free liveries, how do i get the klm livery, level rewards, what do i get at level 10,
+             japan airlines livery, how to get qantas]
+
+# ---------------- purchases ----------------
+- id: purchase_missing
+  title: I bought something and didn't get it
+  text: |
+    1. **Rejoin** the game once. Purchases can take a minute to show.
+    2. Still missing? Press **Still not working** below and tell us the item name and when you bought it.
+  examples: [i bought something and didnt get it, purchase not working, i paid robux and got nothing,
+             my gamepass doesnt work, bought cash didnt get it, robux gone, didnt receive my purchase]
+  must: [[bought, buy, paid, purchase, robux, pass, gamepass], [didnt, not, missing, nothing, gone, never, wont, doesnt, receive, received, lost, where]]
+
+- id: starter_pack
+  title: The Starter Pack is gone
+  text: The **Starter Pack** can only be bought **once** per player. If you already have it, it won't show again.
+  examples: [starter pack is gone, cant buy starter pack, where is the starter pack, starter pack disappeared,
+             i bought the starter pack but didnt get anything]
+  must: [[starter]]
+
+- id: cash_packs
+  title: Buying cash with Robux
+  text: |
+    Open the **SHOP** (menu or the button on screen). Cash packs come in 5 sizes.
+    Bigger packs give **more cash per Robux**.
+  examples: [how do i buy cash, cash packs, buy money with robux, where is the shop, how to buy coins]
+
+- id: livery_packs
+  title: Livery packs (Robux)
+  text: |
+    Livery packs are in the **SHOP**: Canary, Asia, Baltic, ATR, or **All** of them.
+  examples: [livery pack, how to buy livery pack, asia pack, baltic pack, all liveries pack]
+  must: [[pack, packs]]
+
+- id: private_server_buy
+  title: How do I make a private server?
+  text: |
+    **SERVERS > CREATE**: pick a name, size, who can join and 7 or 30 days, then **BUY**.
+    - 5 players: 15 / 40 Robux
+    - 20 players: 35 / 99 Robux
+    - 40 players: 75 / 199 Robux
+    (7 days / 30 days)
+  examples: [how do i make a private server, how much is a private server, buy a vip server, private server price,
+             create my own server, how to get a private server]
+
+- id: private_server_join
+  title: Joining a private server
+  text: |
+    - **SERVERS > BROWSE**: type the **code** in the code box and press **JOIN**.
+    - Your own servers are in **MY SERVERS**.
+    - Shows **EXPIRED**? Open **MANAGE** and **renew** it.
+  examples: [how do i join a private server, private server code, cant join my private server, my server expired,
+             join with code, where do i put the code]
+
+- id: private_server_manage
+  title: Managing my private server
+  text: |
+    **SERVERS > MY SERVERS > MANAGE**: rename it, change who can join, make a new code or renew it.
+    In the server you also have your own admin panel (ranks, bans, locks).
+  examples: [how do i manage my private server, change my server name, ban someone from my server,
+             private server admin, new code for my server, renew my server]
+
+# ---------------- bugs ----------------
+- id: stuck_spot
+  title: I'm stuck somewhere
+  text: |
+    - Open the menu, pick your job and press **RESPAWN HERE**.
+    - In the sea? **"Too deep! Back to shore"** brings you back by itself.
+  examples: [im stuck, i am stuck in a wall, fell through the map, stuck under the map, cant move my character,
+             stuck in the water, how do i respawn, trapped]
+  never: [loading, plane, engine]
+
+- id: stuck_loading
+  title: Stuck loading or a black screen
+  text: |
+    1. Leave and **rejoin**, then try a **different server**.
+    2. If the menu can't load, a small **job picker** shows up so you can still play.
+  examples: [stuck loading, black screen, game wont load, loading forever, stuck on the loading screen,
+             menu not loading, game wont open]
+
+- id: broken_ui
+  title: A button or menu stopped working
+  text: |
+    1. Leave and **rejoin**.
+    2. Try another server.
+    3. Still broken? Press **Still not working** and tell us what you pressed. A screenshot helps a lot.
+  examples: [button not working, menu wont open, ui is broken, cant close the menu, shop wont open,
+             screen is stuck, gui bugged]
+
+- id: nobody_working
+  title: Nobody is doing a task (plane waiting)
+  text: |
+    If no player does a task, **AI workers** do it after a while, so the plane won't be stuck forever.
+    Want it faster? Do the job yourself: it pays more when it's **NEEDED**.
+  examples: [no ground crew, nobody is loading bags, plane waiting forever, no one pushes me back,
+             waiting for pushback forever, no check in agent]
+
+- id: report_bug
+  title: I found a bug
+  text: |
+    Tell us privately, right here. Press **Report it** and say:
+    - What happened, and where in the game.
+    - What you did just before it.
+    You can send a clip or screenshot in your DMs after. Exploits too: never post those in public.
+  examples: [i found a bug, where do i report bugs, report a glitch, bug report, there is a glitch, how to report a bug]
+  action: bug
+
+# ---------------- other ----------------
+- id: apply_staff
+  title: How do I join the staff team?
+  text: Press **Apply** and answer the questions. We'll DM you when we've read it.
+  examples: [how do i become staff, can i be a mod, staff application, how to join the team, are you hiring,
+             apply for moderator, how do i become support]
+  action: apply
+
+- id: idea
+  title: I have an idea for the game
+  text: |
+    Post it in {#feedback}. That is where the team looks for ideas, and other players can vote on it.
+    Support can't add things to the game, so a ticket won't make it happen faster.
+  examples: [i have an idea, suggestion for the game, can you add a new plane, please add a new airport,
+             can you make a new job, add more planes, i want to suggest something]
+  action: ideas
+
+- id: ban_appeal
+  title: I was banned in the game
+  text: Press **Appeal** and tell us your Roblox username and why we should unban you. The answer comes in your DMs.
+  examples: [i got banned, how do i appeal my ban, unban me, i was banned for nothing, banned from the game]
+  must: [[ban, banned, unban, appeal]]
+  action: appeal
+
+- id: report_player
+  title: Reporting a player
+  text: Press **Report a player**. You need their **Roblox username** and a link to a **clip or screenshot**.
+  action: report
+  examples: [how do i report someone, report a player, someone is exploiting, a hacker, someone is trolling me,
+             report an exploiter, someone is flying into the terminal, a player is trolling]

@@ -991,3 +991,28 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
   the card shows other reports about them. 1-2 star ratings -> review card in #support-leads.
   Members see "Name · Senior Support" instead of "Support Agent" once the staff member has a seat.
 - Not built yet: the Help Center (step 4c). Bug reports become QA cards in step 5.
+
+## Step 4c built (2026-12-04): Help Center in #support - tested, not deployed
+- Switch `support.help_center: true` (config/bot.yaml). Off = the old flow (form first + DM keyword answers).
+- New topic **Liveries & creating** (`livery`, help desk). Menu order: Game help, Liveries & creating, Purchase,
+  Bug, Report a player, Something else.
+- Member flow (all private): topic -> "Which one is it?" list (config/help_center.yaml `topics`, 46 answers written
+  from docs/revamp/help_center_facts.md) -> the fix with **That fixed it / Still not working**. Still not working ->
+  the topic's form (hint: "You tried X. What happens instead?") -> ticket. **My problem isn't listed** -> form ->
+  an idea ("can you add / please make") gets the #ideas card; a clear match or a known issue gets
+  "Is it one of these?" (max 3 + "Yes, it's that" for a known issue + "None of these, open a ticket");
+  anything else opens the ticket straight away. Report a player has no list (straight to the form).
+- Answers that are an action show a button: Report it (the bug form, checked against known issues = the private
+  bug path), Report a player, Appeal, Apply, Post an idea (link to #ideas-and-bugs).
+- With the Help Center on, the DM Support Agent no longer guesses; a person answers. The staff card shows
+  "Help Center: tried X, still not working" (+ a known-issue hint).
+- Learning loop: shown / fixed / still broken per answer; under 40% fixed after 20 ratings = the answer pauses
+  itself and a card goes to #support-leads (HQ, after launch) or the staff log (now) with **Turn it back on**.
+- Matching (asbot/helpcenter.py): stemmed words weighted by rarity + 2-word phrases + typo fix vs the library's
+  words, `must` groups, `never` words/phrases, threshold 0.5, others shown only within 75% of the best.
+  The old bad case ("can you label which part of the livery template is which") gets the picture-guide answer,
+  never the template download.
+- Files: asbot/helpcenter.py, asbot/cogs/helpcenter_ui.py, config/help_center.yaml, tickets.py hooks,
+  tests/test_helpcenter.py (13 tests).
+- Later: "Suggested replies" picker for staff inside tickets, "Add this question to answer X" on close, a Help
+  Center stats line in the #stats reports, /help + plain DMs opening the same flow (today a DM points to #support).

@@ -41,12 +41,16 @@ platform_roles:
 
 # Support: topics in the ticket menu. `answers` are what the support helper offers first (staff add more with /answer add).
 support:
+  # Help Center (config/help_center.yaml): topic -> pick your problem -> the fix shows first, a ticket only when it
+  # doesn't help. Off = the old flow (form straight away + the DM Support Agent's keyword instant answers).
+  help_center: true
   topics:
-    - {key: help,     label: Game help,       description: Stuck or confused in game}
-    - {key: bug,      label: Bug or glitch,   description: Something is broken}
-    - {key: purchase, label: Purchase issue,  description: Robux spent, item missing}
-    - {key: report,   label: Report a player, description: Exploiting or breaking rules}
-    - {key: other,    label: Something else,  description: Anything not listed}
+    - {key: help,     label: Game help,           description: Stuck or confused in game}
+    - {key: livery,   label: Liveries & creating, description: Templates, uploading, reviews}
+    - {key: purchase, label: Purchase issue,      description: Robux spent, item missing}
+    - {key: bug,      label: Bug or glitch,       description: Something is broken}
+    - {key: report,   label: Report a player,     description: Exploiting or breaking rules}
+    - {key: other,    label: Something else,      description: Staff, ideas, bans, anything else}
   answers:   # keyword matches -> instant answer (fix-it-first)
     - keywords: [rejoin, stuck, loading, frozen, black screen]
       answer: Leave and rejoin the game, then try a different server. Most loading problems clear up after that.
@@ -57,7 +61,7 @@ support:
     - keywords: [private server, rp server, airline]
       answer: Player airlines and private servers are listed in airlines. Owners can make one post there for their server.
   helper:   # support helper: chats in DM with instant answers before a person joins (no AI)
-    topics: [help, bug, purchase, other]   # report + appeals always go straight to a person
+    topics: [help, livery, bug, purchase, other]   # report + appeals always go straight to a person
     max_tries: 3                           # instant answers it tries before handing over
   queue_eta_fallback_min: 15
   snippets:   # /reply <name> inside a ticket

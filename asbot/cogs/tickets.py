@@ -29,7 +29,8 @@ from .. import db, names, opencloud, points
 from ..core import (cfg, channel, embed, guarded, is_staff, linked_roblox, log, log_staff, role, role_named,
                     roblox_group_rank, roblox_headshot, roblox_user, roblox_user_by_name, staff_only)
 from ..renamer import rename_soon
-from .. import cards, faq, ticketlist, transcripts, ui
+from .. import cards, faq, helpcenter as hc, ticketlist, transcripts, ui
+from . import helpcenter_ui as hcui
 from .answers import STOPWORDS, AnswerModal, guess_keywords
 
 NOTE_PREFIX = "//"
@@ -48,8 +49,9 @@ HELPER_ON = "🎧 **The Support Agent is talking to them. Don't reply yet** (or 
 
 
 # Staff HQ desks (step 4). Off until launch day: tickets keep going to #inbox in the main server.
-DESK_OF = {"help": "help_desk", "other": "help_desk", "purchase": "help_desk", "bug": "help_desk",
-           "report": "reports", "appeal": "appeals"}
+DESK_OF = {"help": "help_desk", "livery": "help_desk", "other": "help_desk", "purchase": "help_desk",
+           "bug": "help_desk", "report": "reports", "appeal": "appeals"}
+ISSUE_TOPICS = ("help", "livery", "bug", "purchase", "other")   # topics where a known issue can be the answer
 DESKS = {"help_desk": "Help desk", "reports": "Reports", "appeals": "Appeals"}
 RESOLUTIONS = {"solved_staff": "Solved by staff", "solved_answer": "Solved by an answer",
                "dev_fix": "Needs a dev fix", "duplicate": "Duplicate", "no_reply": "No reply", "spam": "Spam"}
@@ -673,14 +675,28 @@ def rating_view(tid: int) -> discord.ui.View:
 
 
 # ---------- opening ----------
+def knows_roblox(interaction: discord.Interaction) -> bool:
+    """Linked or verified members aren't asked for their Roblox username (the staff card shows it)."""
+    verified = role(interaction.guild, "verified") if interaction.guild else None
+    return bool(db.one("SELECT 1 FROM links WHERE discord_id=?", interaction.user.id)
+                or (verified and verified in getattr(interaction.user, "roles", [])))
+
+
 class IssueModal(discord.ui.Modal):
-    def __init__(self, topic: dict, known_roblox: bool = False):
+    """The topic's short form. `tried` = Help Center answers that didn't help (shown to staff on the ticket);
+    `check` = look for a fitting answer / known issue before the ticket opens (Help Center on)."""
+
+    def __init__(self, topic: dict, known_roblox: bool = False, tried=(), check: bool = False):
         super().__init__(title=topic["label"][:45])
         self.topic = topic
+        self.tried, self.check = list(tried), check
         extra = {"purchase": "Item name and when you bought it", "report": "Their Roblox username",
-                 "bug": "Where in the game it happens"}.get(topic["key"])
+                 "bug": "Where in the game it happens",
+                 "livery": "Image ID or livery name (if you have one)"}.get(topic["key"])
+        last = hc.get(self.tried[-1]) if self.tried else None
+        hint = f'You tried "{last["title"]}". What happens instead?'[:100] if last else None
         self.details = discord.ui.TextInput(label="What's going on?", style=discord.TextStyle.paragraph,
-                                            min_length=10, max_length=1500)
+                                            min_length=10, max_length=1500, placeholder=hint)
         self.add_item(self.details)
         self.username = None
         if not known_roblox:   # verified members aren't asked: the card already shows their account
@@ -696,13 +712,16 @@ class IssueModal(discord.ui.Modal):
             self.add_item(self.proof)
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
         details = self.details.value
         if self.proof is not None:
             details += f"\n**Proof:** {self.proof.value.strip()}"
-        await interaction.client.get_cog("Tickets").open(
-            interaction, self.topic["key"], details, self.extra.value if self.extra else "",
-            self.username.value if self.username else "")
+        extra = self.extra.value if self.extra else ""
+        username = self.username.value if self.username else ""
+        if self.check and hc.enabled():
+            return await hcui.after_form(interaction, self.topic["key"], details, extra, username, self.tried)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.client.get_cog("Tickets").open(interaction, self.topic["key"], details, extra, username,
+                                                         tried=self.tried)
 
 
 class AppealModal(discord.ui.Modal, title="Game ban appeal"):
@@ -727,10 +746,10 @@ class TopicSelect(discord.ui.Select):
         blocked = cog.blocked_reason(interaction.user)
         if blocked:
             return await interaction.response.send_message(blocked, ephemeral=True)
-        verified = role(interaction.guild, "verified")
-        known = bool(db.one("SELECT 1 FROM links WHERE discord_id=?", interaction.user.id)
-                     or (verified and verified in getattr(interaction.user, "roles", [])))
-        await interaction.response.send_modal(IssueModal(topics()[self.values[0]], known))
+        key = self.values[0]
+        if hc.enabled() and hc.has_topic(key):   # Help Center: the fix first, the form only if it doesn't help
+            return await interaction.response.send_message(view=hcui.list_card(key), ephemeral=True)
+        await interaction.response.send_modal(IssueModal(topics()[key], knows_roblox(interaction)))
 
 
 class AppealButton(discord.ui.Button):
@@ -768,6 +787,9 @@ class SupportCard(cards.CardView):
             status,
             cards.divider(),
             cards.text("**1.** Pick a topic below\n"
+                       "**2.** Pick your problem: the fix shows straight away\n"
+                       "**3.** Still stuck? Tell us, and a person helps you in your DMs" if hc.enabled() else
+                       "**1.** Pick a topic below\n"
                        "**2.** Describe the problem in a sentence or two\n"
                        "**3.** Our Support Agent replies in your DMs straight away, and a person joins if it can't fix it"),
             cards.row(TopicSelect()),
@@ -785,7 +807,7 @@ class Tickets(commands.Cog):
         bot.add_view(SupportCard())
         bot.add_dynamic_items(TicketButton, RateButton, PrioritySelect, ConfirmClose, AssistButton,
                               transcripts.ViewButton, transcripts.HistoryButton, SaveFixButton,
-                              ticketlist.BrowseButton, ReopenButton, QueueButton)
+                              ticketlist.BrowseButton, ReopenButton, QueueButton, *hcui.ITEMS)
         self._dm_nag: dict[int, float] = {}
         self.save_menu = app_commands.ContextMenu(name="Save as instant answer", callback=self.save_answer)
         self.save_menu.default_permissions = discord.Permissions(moderate_members=True)
@@ -949,6 +971,25 @@ class Tickets(commands.Cog):
                 log.warning("low rating card: %s", e)
         await log_staff(self.guild, text, kind="Tickets", view=v)
 
+    async def answer_paused(self, aid: str) -> None:
+        """A Help Center answer that keeps failing took itself out of the lists: tell the Support leads."""
+        a, s = hc.get(aid), hc.stats(aid)
+        rated = s["fixed"] + s["broken"]
+        text = (f"📚 Help Center answer **{a['title']}** (`{aid}`) paused itself: only {s['fixed']} of {rated} "
+                f"members said it fixed their problem. It's out of the #support lists until the text is fixed in "
+                f"config/help_center.yaml, or someone turns it back on.")
+        v = discord.ui.View(timeout=None)
+        v.add_item(hcui.HCButton("on", "", aid))
+        g = self.hq()
+        leads = channel(g, "support_leads") if (g and desks_live()) else None
+        if leads:
+            try:
+                return await leads.send(embed=embed("Help Center answer paused", text, tone="wait"), view=v,
+                                        allowed_mentions=discord.AllowedMentions.none())
+            except discord.HTTPException as e:
+                log.warning("answer paused card: %s", e)
+        await log_staff(self.guild, text, kind="Tickets", view=v)
+
     async def reopen(self, interaction: discord.Interaction, old) -> None:
         if open_ticket_for(old["user_id"]):
             return await interaction.followup.send("You already have a ticket open. Reply in your DMs.", ephemeral=True)
@@ -1082,8 +1123,10 @@ class Tickets(commands.Cog):
             return f"You already have ticket {t['id']:04d} open. Reply to the bot in your DMs."
         return None
 
-    async def open(self, interaction: discord.Interaction, topic_key: str, text: str, extra: str, username: str):
+    async def open(self, interaction: discord.Interaction, topic_key: str, text: str, extra: str, username: str,
+                   tried=()):
         user = interaction.user
+        tried = [a for a in tried if hc.get(a)]   # Help Center answers they already said didn't help
         blocked = self.blocked_reason(user)
         if blocked:
             return await interaction.followup.send(blocked, ephemeral=True)
@@ -1102,8 +1145,9 @@ class Tickets(commands.Cog):
                 f" · **{len(others)} other report{'s' if len(others) != 1 else ''} about this player**" if others else "")
         hcfg = cfg()["support"].get("helper", {})
         found = faq.match(f"{text} {extra}")
-        issue = known_issue(f"{text} {extra}") if topic_key in ("help", "bug", "purchase", "other") else None
-        helping = bool((found or issue) and topic_key in hcfg.get("topics", []))
+        issue = known_issue(f"{text} {extra}") if topic_key in ISSUE_TOPICS else None
+        # Help Center on: the member already saw the fixes before the form, so a person answers (no DM guessing)
+        helping = bool((found or issue) and topic_key in hcfg.get("topics", [])) and not hc.enabled()
         first_id = "issue" if issue else (found["id"] if found else None)
         first_text = issue_reply(issue) if issue else (found["answer"] if found else "")
         first_label = (f'known issue "{issue}"' if issue
@@ -1151,6 +1195,11 @@ class Tickets(commands.Cog):
             helper, flag = None, None
             if helping:
                 helper = HELPER_ON + f"\n-# Sent {first_label}"
+            elif hc.enabled() and hc.has_topic(topic_key):
+                flag = ("-# 📚 Help Center: tried " + ", ".join(f"**{hc.get(a)['title']}**" for a in tried)
+                        + ", still not working." if tried else "-# 📚 Help Center: nothing in the list fitted.")
+                if issue:
+                    flag += f"\n-# ⚠️ Sounds like the known issue: {issue}"
             elif found:
                 flag = (f"-# ⚡ Instant answer {faq.label(found)} fits this, but {label.lower()} tickets always go "
                         "to a person.")
@@ -1167,7 +1216,8 @@ class Tickets(commands.Cog):
                     extra = (extra + "\n" if extra else "") + f"**Ban on record:** {rec}"
             profile = await gather_profile(self.guild, user, username or None)
             db.kv_set(f"tcard:{tid}", {"problem": text, "extra": extra, "profile": profile, "helper": helper,
-                                       "flag": flag, "matched": bool(found or issue), "first": first_label})
+                                       "flag": flag, "matched": bool(found or issue), "first": first_label,
+                                       "hc_tried": tried})
             t = ticket(tid)
             tags = [tg for tg in inbox.available_tags if tg.name in tag_names(t)]
             made = await inbox.create_thread(name=title_of(t, user.name), view=staff_card(t), applied_tags=tags,
@@ -1492,7 +1542,10 @@ class Tickets(commands.Cog):
                     await msg.channel.send(f"Ticket {old['id']:04d} is closed. Still about that? Reopen it. Something "
                                            f"new? Open a ticket in {sup.mention if sup else '#support'}.", view=v)
                 else:
-                    await msg.channel.send(f"To get help, open a ticket in {sup.mention if sup else '#support'}.")
+                    where = sup.mention if sup else "#support"
+                    await msg.channel.send(f"To get help, pick a topic in {where}: most fixes show straight away, "
+                                           "and a person helps if it doesn't." if hc.enabled() else
+                                           f"To get help, open a ticket in {where}.")
             return
         thread = await self.fetch_thread(t["thread_id"])
         if not thread:
