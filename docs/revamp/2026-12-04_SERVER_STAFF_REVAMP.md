@@ -532,3 +532,88 @@ Goal: devs see only things worth their time, all in one list, nothing forgotten,
 - Monday: an "Update planner" card suggests what to plan for Saturday (by priority + player count).
 - Exploit items are private (devs + Head of QA only).
 - Old `#dev-queue` / `#dev-desk` in the QA category is replaced by this category.
+
+---
+
+# v2 part 5 (same day): final self-check against the LIVE servers
+Kian: plan everything, I (Claude) do everything (tutorials, info, setup); rank-ups must instantly tell people what's new
+without cluttering channels; check the current server so nothing is wrongly "corrected"; only Kian + Dalz work in Studio.
+Fresh read-only audit (audit2.json in the scratchpad, 2026-12-04): main 43 channels / 32 roles / 2,202 members,
+STAFF HUB 25 channels / 17 roles / 25 members, 2FA-for-mods OFF in the hub.
+
+## What the live check changed in the plan
+1. **Staff already said the old points system is over-complicated** (#leads, 12-02: "you can't enforce 2 bans a week",
+   "anything but activity requirements from moderation is just stupid", "it's over complicated").
+   -> The weekly requirement is now just **"active on 3 days a week"**. A day counts when you did one real piece of work
+   (ticket reply, bug repro/verify, session, clip/post submitted, incident, mission). Chat doesn't count. No quotas, never
+   "X bans". Supervisors: 3 days + 1 crew check-in. Miles stay only for status + stamps (fun, never a requirement).
+   Quiet weeks: missions always exist (the bot makes them: verify old fixes, FAQ gaps, clips); if a team had almost no
+   incoming work, the bar drops to 2 days automatically. Exam season switch dropped (Leave covers it). Fewer rules.
+2. The old hub already had Moderation/QA **Mentorship** categories, Mentor/Mentee roles, "Stage 2 Passed",
+   "Tester Of The Week" (all quiet since summer). -> Replaced by the buddy + 5 checks and Crew of the Month / stamps.
+3. **Developer role has 5 holders in main** (verse_3d, minwww, xdev_35476, blaze028515, kiandevelops) and Dalz
+   (dalzzzz) doesn't have it. Kian says only he + Dalz work in Studio. -> Developer = Kian + Dalz only, bot-managed;
+   the Dev Desk is visible to Developers only (+ Heads read). The other 4: Kian's call (ASK, don't touch).
+4. **#bot-cmds is still used**: Bloxlink (has ADMINISTRATOR) and esmBot post there, members type /help.
+   -> Our slash commands answer privately anywhere, so #bot-cmds isn't needed for us. Bloxlink: ASK Kian whether it's
+   still used (our Roblox sign-in replaces it). Until then: remove its Administrator at the minimum.
+5. **Co Owner** = verse_3d + kiandevelops; verse_3d also has Admin, "*" and Developer. ASK where verse_3d sits.
+6. **Founder + Owner** are duplicates (starxzs, dalzzzz both). Keep Founder only.
+7. Bug testing now happens in a separate QA server (hub #discussion 11-28: "that's our new server, report bugs in ...");
+   the bot is not in it. -> Still needed before step 4 (QA).
+8. #creators-room (Star Program, members not staff) stays in main, visible to Partner Creators only (members still see 11).
+
+## Fewer channels (no clutter) - HQ trimmed
+- #missions dropped (Missions = a button on My Desk + a count on the duty board). #builds dropped (build notes live on
+  the test session card). media-brief + media-submissions = one forum **media-desk** (brief = pinned post).
+- HQ final: START start-here, crew-notices | CREW crew-room, duty-board | QA test-sessions, qa-bugs, qa-leads |
+  SUPPORT help-desk, reports, appeals (Senior+), support-leads | MEDIA media-desk, media-leads |
+  DEVELOPMENT dev-desk, dev-board | CONTROL TOWER control-tower (Support + Heads), ops-log (Heads + Director) |
+  MANAGEMENT management, staff-files | ARCHIVE (old hub channels, read-only 30 days, then deleted).
+  = 19 channels; a Junior sees 7-9 of them, a Supervisor one more.
+- Rules: info goes to DMs, My Desk or private replies, never a new channel. Nothing automatic posts in #crew-room.
+  Staff-wide news only in #crew-notices. Temporary things (hiring channel, interview threads, session threads)
+  clean themselves up. A new channel is only added if an old one goes.
+
+## Rank powers (who can press what)
+| | Trainee | Junior | Senior | Supervisor | Head |
+|---|---|---|---|---|---|
+| Team's everyday work (tickets, bugs, clips) | with buddy co-sign | yes | yes | yes | yes |
+| Hard cases (appeals, SEV-1/2, severity, host sessions, send to devs, save FAQ) | - | - | yes | yes | yes |
+| Approve: leave 15-30 d, mission proof, Trainee -> Junior | - | - | - | yes | yes |
+| Discipline: Note, Warning | - | - | - | yes | yes |
+| Discipline: Final, Removal (Removal of Supervisor+ = Director) | - | - | - | - | yes |
+| Hiring rounds, Junior -> Senior, team handbook | - | - | - | - | yes |
+| Leave > 30 d, Supervisor/Head seats, rules | Director only |
+No staff rank gets Studio, game edit access, Administrator or ban permission in main (bot buttons only).
+
+## Rank-up kit (instant, no clutter)
+- On any rank change the bot sends ONE private DM card: "You're now Senior QA" + what's new (3 bullets) + the buttons
+  you now have + who you report to + "Open your new handbook page". Same card appears on My Desk ("New for you", 7 days).
+- The Handbook is rank-aware: it opens on your rank's page; higher pages unlock when you get there.
+- #crew-notices gets one line ("🎉 x is now Senior QA"). Demotions: private DM only, never posted.
+- If DMs are closed: My Desk shows it, and the bot says "check My Desk" in the duty board's private reply.
+
+## Everything I (Claude) write and set up (staff + Kian write nothing; Kian approves the launch message)
+Handbook (8 topics x rank pages) · 1 pinned "how this channel works" card per channel (~17) · the "?" text for every
+card type (~20) · 15 rank-up kits (5 ranks x 3 teams) · 9 training guide cards (3 per team) · 3 application forms +
+3 interview banks (6 scenarios each) · hiring cards · launch / thank-you / Former-staff messages · 7 ticket topic forms ·
+canned replies · the coverage + Monday report wording · tests for every flow before Kian sees it.
+
+## Mapping: every current channel + role (nothing deleted without Kian's OK at build time)
+Main channels: rules-and-verify -> removed (Rules Screening + Onboarding) · announcements, dev-logs, socials -> KEEP ·
+liveries -> KEEP · rp-servers -> rename airlines · ENGAGE -> rename COMMUNITY (general, media, lounge KEEP) ·
+bot-cmds -> ASK (Bloxlink) · support, ideas-and-bugs -> KEEP · alerts -> HQ control-tower · actions + activity -> HQ ops-log ·
+staff-chat -> HQ crew-room · stats -> HQ duty-board · inbox -> HQ desks · applications -> -leads threads ·
+leads -> HQ management · creators-room -> KEEP (Partner Creators only) · 15 ticket-#### -> transcripts saved, then removed ·
+NEW: dont-post-here, now-hiring (temporary).
+Main roles: * -> removed · Admin -> removed (Administrator only on Founder + Director) · Founder KEEP, Owner -> merged
+into Founder · Co Owner -> ASK (verse_3d) · Airport Board -> Management · Developer -> Kian + Dalz only (ASK about 4) ·
+Server Moderator, Trial Moderator, Support Team, Public Relations Team, Quality Assurance -> replaced by
+QA Team / Support Team / Media Team at the fresh start · Star Program -> Partner Creator · ARFF Commissioner, Leg -> ASK ·
+Unverified -> removed (empty) · Ticket Blacklisted, Server Booster, Airport VIP, Livery of the Month, Traveler,
+PC/Mobile/Console/VR, Announcements/Development/Social Media/Polls ping roles -> KEEP ·
+NEW: Director, Management, On Duty, Former staff, Alumni, Hiring alerts. Bloxlink bot -> Administrator off (ASK: keep bot?).
+Hub: every old channel -> ARCHIVE read-only 30 days, then removed; old roles (Chief Executive Officer, Airport Board [has
+Admin], Head of Moderation, Head of Quality Assurance, Moderator, Quality Assurance, Mentor/Mentee x4, Stage 2 Passed,
+Tester Of The Week, LOA, Leg) -> replaced by the 8 rank roles + Founder / Director / Management / Developer; 2FA for mods ON.

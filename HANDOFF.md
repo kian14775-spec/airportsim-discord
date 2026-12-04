@@ -1,6 +1,11 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
+s28e (12-04): pitch v2.3 (version 1796390631-d419) + plan doc "v2 part 5" = FINAL self-check vs a fresh read-only audit.
+Requirement is now just "active 3 days a week" (staff said quotas are stupid / old system over complicated). Rank powers table,
+rank-up kit (private DM + My Desk, one line in #crew-notices), HQ trimmed to 19 channels (7-9 visible each), full mapping of
+every current channel + role. OPEN ASKS for Kian: Developer role (5 holders, only Kian + Dalz should), Bloxlink (has Admin,
+posts in #bot-cmds), Co Owner verse_3d, ARFF Commissioner / Leg. Claude writes ALL content (handbook, guides, kits, forms).
 s28d (12-04): pitch v2.2 (version 1796390372-f42d) + plan doc "v2 part 4": who-does-what table per team/rank;
 FRESH START = all current staff reapply (Kian's call): build+test with only Kian/Dalz in HQ -> private Heads round -> launch day
 (thank-you msg, old staff roles removed, Former staff role, big round opens the same minute) -> blind review, Founding crew stamp.
