@@ -58,6 +58,17 @@ def embed(title: str | None = None, description: str | None = None, *, colour: d
     return ui.card(title, description, tone=colour.value if colour else tone, **kw)
 
 
+def main_guild_id() -> int:
+    return int(os.environ.get("GUILD_ID", "0") or 0)
+
+
+def known_guild(guild) -> bool:
+    """The main server or Staff HQ. Other servers the bot sits in (the old QA server, read-only) get no auto-mod,
+    stats or verify reactions."""
+    hq = (cfg().get("hq") or {}).get("guild_id")
+    return guild is not None and guild.id in {main_guild_id(), int(hq or 0)}
+
+
 def channel(guild: discord.Guild, key: str):
     cid = sync.channel_id(guild.id, key)
     return guild.get_channel(cid) if cid else None

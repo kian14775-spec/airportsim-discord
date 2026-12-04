@@ -351,7 +351,8 @@ class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
               "uclose": ("Close my ticket", discord.ButtonStyle.secondary),
               "save": ("Save fix as answer", discord.ButtonStyle.secondary),
               "suggest": ("Send suggested fix", discord.ButtonStyle.success),
-              "takeover": ("Take over", discord.ButtonStyle.primary)}
+              "takeover": ("Take over", discord.ButtonStyle.primary),
+              "qa": ("Send to QA", discord.ButtonStyle.secondary)}
 
     def __init__(self, action: str, tid: int):
         label, style = self.LABELS[action]
@@ -408,6 +409,20 @@ class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
             from .devdesk import AskDevModal
             d = card_data(t["id"])
             await interaction.response.send_modal(AskDevModal(t["id"], f"{d.get('problem', '')} {d.get('extra', '')}"))
+        elif self.action == "qa":   # a player's bug -> a QA bug card in Staff HQ (step 5a)
+            qcog = interaction.client.get_cog("QA")
+            if qcog is None:
+                return await interaction.response.send_message("QA isn't running.", ephemeral=True)
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            d = card_data(t["id"])
+            text = await qcog.from_ticket(t, d.get("problem", ""), d.get("extra", ""), member or interaction.user)
+            await interaction.followup.send(text, ephemeral=True)
+            if text.startswith("Sent to QA") and isinstance(interaction.channel, discord.Thread):
+                try:
+                    await interaction.channel.send(f"🧪 {(member or interaction.user).mention}: {text}",
+                                                   allowed_mentions=discord.AllowedMentions.none())
+                except discord.HTTPException:
+                    pass
         elif self.action == "close":
             await interaction.response.send_message("Asked the member if it's solved. It closes when they "
                                                     "confirm, or by itself in 24 hours.")
@@ -640,6 +655,8 @@ def staff_view(t) -> discord.ui.View:
         v.add_item(TicketButton(a, t["id"]))
     if t["topic"] == "appeal":
         v.add_item(TicketButton("unban", t["id"]))
+    if t["topic"] in ("bug", "help"):
+        v.add_item(TicketButton("qa", t["id"]))
     past = db.one("SELECT COUNT(*) n FROM tickets WHERE user_id=? AND status='closed'", t["user_id"])["n"]
     if past:
         v.add_item(transcripts.HistoryButton(t["user_id"], past))

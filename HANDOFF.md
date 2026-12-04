@@ -1,7 +1,12 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
-**NOW (s28p, 2026-12-04): STEP 4c Help Center LIVE (Kian OK'd, pushed a57da33, Railway deploy SUCCESS 17:26 +02). Verified: bot online, no errors in logs, selftest 61/61, #support card (read via REST) shows the new 3 steps + menu Game help / Liveries & creating / Purchase / Bug / Report / Something else. NOT clicked through by a person yet (browser pane not signed in to Discord): ask Kian to try it once, or check `railway logs` for errors from real members.**
+**NOW (s28q, 2026-12-04): STEP 5a QA bug cards BUILT + TESTED, committed locally, NOT PUSHED (waiting on Kian's OK; push = deploy).**
+- Bot is in the old QA server "AS | Quality Assurance" (1559237080322678804) READ-ONLY (Kian added it; the profile "Add App" button only adds commands, the invite link with scope=bot worked). Audit: docs/revamp/qa_server_audit_2026-12-04.md, raw dump backups/qa_audit_2026-12-04/.
+- What 5a is: plan doc "Step 5a built". asbot/qa.py + asbot/cogs/qa.py (+ devdesk.changed hook, tickets "Send to QA", core.known_guild gates in guard/stats/verify, config hq.qa). tests/test_qa.py 12 ok, all 13 suites ok, pyflakes clean.
+- AFTER PUSH: check #qa-bugs in HQ has the pinned "How QA bugs work" post; Kian runs `/qa import` in HQ (preview, expect ~25) then `/qa import go:True`; check a few copied posts (pictures, reporter, old link); selftest.
+- NEXT = 5b test sessions. Old QA server stays open until launch (testers keep using it; import again before launch picks up only new posts).
+**Before that (s28p): STEP 4c Help Center LIVE (Kian OK'd, pushed a57da33, Railway deploy SUCCESS 17:26 +02). Verified: bot online, no errors in logs, selftest 61/61, #support card (read via REST) shows the new 3 steps + menu Game help / Liveries & creating / Purchase / Bug / Report / Something else. NOT clicked through by a person yet (browser pane not signed in to Discord): ask Kian to try it once, or check `railway logs` for errors from real members.**
 - RAILWAY WARNING: "Config as Code (railway.toml) is deprecated ... keeps working until 2026-12-01" (already past, deploys still work). Run `railway config migrate` before it breaks a deploy.
 - What it is: plan doc "Step 4c built". Switch `support.help_center: true`; new topic `livery`; 46 answers in config/help_center.yaml; asbot/helpcenter.py (matcher) + asbot/cogs/helpcenter_ui.py (screens) + tickets.py hooks; tests/test_helpcenter.py 13 ok, all 12 suites ok, pyflakes clean.
 - STILL TO DO BY HAND: in #support check the card shows the new steps + "Liveries & creating"; pick Game help -> list -> an answer -> That fixed it; "My problem isn't listed" -> type "please add the 747" (idea card) and "my game is weird" (opens a ticket: close it again); run tools/selftest.py.
@@ -215,3 +220,4 @@ left alone; encode hand-made perms with `external: true` roles + per-channel `pe
 - 2026-12-04 s28: read-only audit of both servers + revamp plan (docs/revamp/2026-12-04_SERVER_STAFF_REVAMP.md) + pitch artifact. Nothing applied.
 - 2026-12-04 s28p: step 4c Help Center built + tested (46 answers, topic lists, Is it one of these?, ideas card, action buttons, auto-pause, livery topic). Committed, not pushed.
 - 2026-12-04 s28p: Help Center pushed with Kian's OK (a57da33), deploy ok, selftest 61/61, live #support card verified via REST.
+- 2026-12-04 s28q: bot added read-only to the old QA server, audited (25 open bugs); step 5a QA bug cards built + tested (12 tests). Committed, not pushed.

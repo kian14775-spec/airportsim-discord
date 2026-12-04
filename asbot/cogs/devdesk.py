@@ -362,6 +362,12 @@ class DevDesk(commands.Cog):
     async def changed(self, iid: int) -> None:
         await self.refresh_item(iid)
         self.dirty = True
+        qa_cog = self.bot.get_cog("QA")   # QA bug cards follow their item (Fixed -> re-test, Won't fix -> closed)
+        if qa_cog:
+            try:
+                await qa_cog.dev_changed(iid)
+            except Exception as e:  # noqa: BLE001 - a QA card problem must never break the Dev Desk
+                log.warning("qa cards after dev change: %s", e)
         news = self.bot.get_cog("News")
         if news:
             try:

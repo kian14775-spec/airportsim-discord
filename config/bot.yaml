@@ -354,6 +354,9 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   mirror_enforce: false                  # true = main team roles follow HQ only (hand-given ones are removed)
   lock_door: false                       # true = anyone joining HQ who wasn't hired is removed
   desks_live: false                      # true = new tickets go to the HQ desks (help-desk, reports, appeals) instead of #inbox
+  # QA bug cards in #qa-bugs (asbot/qa.py). The old QA server is read-only for the bot: /qa import copies its open bugs.
+  qa: {repro_needed: 2, solo_confirm_hours: 48, cant_limit: 3, needs_info_days: 7,
+       import_guild: 1559237080322678804, import_forum: bug-reports}
   # Main server roles the bot mirrors (layout keys in layout/server.yaml); a missing one is skipped + logged
   main_roles: {qa: qa_team, support: support_team, media: media_team, management: management, director: director,
                on_duty: on_duty}   # on_duty = the On Duty role Sign on gives (added to the main layout in step 8)

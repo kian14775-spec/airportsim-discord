@@ -32,8 +32,8 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import cards, db, timeline, ui
-from ..core import (ALERT_HOURS, cfg, channel, guarded, is_staff, log, log_card, log_channel, log_staff, role,
-                    role_named)
+from ..core import (ALERT_HOURS, cfg, channel, guarded, is_staff, known_guild, log, log_card, log_channel,
+                    log_staff, role, role_named)
 
 A = discord.AuditLogAction
 DANGER = ("administrator", "manage_guild", "manage_roles", "manage_channels", "manage_webhooks",
@@ -276,7 +276,7 @@ class Guard(commands.Cog):
     # ---------- messages ----------
     @commands.Cog.listener()
     async def on_message(self, m: discord.Message):
-        if not m.guild or m.author.bot or m.webhook_id:
+        if not m.guild or m.author.bot or m.webhook_id or not known_guild(m.guild):
             return
         if exempt(m.author):
             self.staff_seen[(m.channel.id, m.author.id)] = time.time()
@@ -285,7 +285,7 @@ class Guard(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message_edit(self, before: discord.Message, after: discord.Message):
-        if after.guild and not exempt(after.author) and before.content != after.content:
+        if after.guild and known_guild(after.guild) and not exempt(after.author) and before.content != after.content:
             await self.check(after, edited=True)
 
     async def check(self, m: discord.Message, edited: bool = False):
@@ -442,6 +442,8 @@ class Guard(commands.Cog):
         if ex.action.type != discord.AutoModRuleActionType.block_message:
             return
         g = self.bot.get_guild(ex.guild_id)
+        if not known_guild(g):
+            return
         member = ex.member or (g.get_member(ex.user_id) if g else None)
         if not member or exempt(member):
             return
@@ -456,7 +458,7 @@ class Guard(commands.Cog):
     # ---------- raids ----------
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
-        if member.bot:
+        if member.bot or not known_guild(member.guild):
             return
         r, now, g = gs()["raid"], time.time(), member.guild
         new = (discord.utils.utcnow() - member.created_at).days < r["new_days"]
@@ -575,6 +577,8 @@ class Guard(commands.Cog):
     @commands.Cog.listener()
     async def on_audit_log_entry_create(self, entry: discord.AuditLogEntry):
         g, uid = entry.guild, entry.user_id
+        if not known_guild(g):
+            return
         kind = "destroy" if entry.action in DESTROY else "remove" if entry.action in REMOVE else None
         if not kind or uid in (None, self.bot.user.id, g.owner_id):
             return

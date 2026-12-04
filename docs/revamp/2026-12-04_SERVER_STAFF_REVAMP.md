@@ -1016,3 +1016,24 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
   tests/test_helpcenter.py (13 tests).
 - Later: "Suggested replies" picker for staff inside tickets, "Add this question to answer X" on close, a Help
   Center stats line in the #stats reports, /help + plain DMs opening the same flow (today a DM points to #support).
+
+## Step 5a built (2026-12-04): QA bug cards in Staff HQ #qa-bugs - tested, not deployed
+- Old QA server audited read-only (docs/revamp/qa_server_audit_2026-12-04.md): 25 open bugs, tags barely used.
+- One bug = one post in #qa-bugs, numbered QA-n, with a card: **I can reproduce · Can't reproduce · Duplicate ·
+  Confirm**. 2 testers who can (never the reporter) = Reproduced. Senior QA+ presses Confirm, picks S1-S4 ->
+  a Dev Desk item (P = S; S1 = instant DM to Kian + Dalz; S1 + exploit words = private exploit thread).
+  Small team: 1 reproduce + 48 h = a Senior may confirm alone. Kian / Dalz can always confirm.
+  3 x can't and nobody can = Needs info -> closed after 7 days unless someone reproduces it.
+- The Dev Desk drives Fixed: item Ready / Shipped -> the bug is Fixed and the testers who reproduced it get one
+  ping in the post to re-test (**Fixed for me** = Verified + Miles to the reproducers; **Still broken** = back to the
+  devs, item back to Doing). Won't fix closes the bug. Every reporter (players too) gets the Dev Desk "fixed" DM.
+- Test-build bugs are NEVER on the public Known issues (only bugs that came from a player ticket can be).
+- Sources: a tester's own post (gets a number + card), **Log a bug** on the pinned "How QA bugs work" post,
+  **Send to QA** on bug / game-help tickets (player = reporter), `/qa import` (preview) then `/qa import go:True`
+  (Kian / Dalz, HQ only): copies the old QA server's open bug posts once (not pinned, not tagged Fixed / Duplicate /
+  Rejected / Cannot reproduce), with text, up to 4 pictures, reporter and a link to the old post.
+- Old cogs now ignore other servers: auto-mod (guard), join/leave stats and verify only react in the main server
+  (+ HQ for the auto-mod); the old QA server gets nothing.
+- Files: asbot/qa.py, asbot/cogs/qa.py, devdesk.changed hook, tickets "Send to QA", core.known_guild,
+  config hq.qa, tests/test_qa.py (12 tests).
+- Next = 5b test sessions (card, Join 3/8, reminders, roll call, Log a bug inside, debrief to #qa-leads).

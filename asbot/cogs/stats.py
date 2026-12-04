@@ -12,7 +12,7 @@ import discord
 from discord.ext import commands, tasks
 
 from .. import cards, db, names, ui
-from ..core import cfg, channel, game_stats, game_votes, group_info, guarded
+from ..core import cfg, channel, game_stats, game_votes, group_info, guarded, main_guild_id
 from ..panels import drop_panel
 
 
@@ -196,11 +196,15 @@ class Stats(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
+        if member.guild.id != main_guild_id():   # Staff HQ / the old QA server don't count
+            return
         k = f"joins:{today():%Y-%m-%d}"
         db.kv_set(k, db.kv_get(k, 0) + 1)
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
+        if member.guild.id != main_guild_id():
+            return
         k = f"leaves:{today():%Y-%m-%d}"
         db.kv_set(k, db.kv_get(k, 0) + 1)
 

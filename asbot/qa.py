@@ -1,0 +1,249 @@
+"""QA bug cards (Staff HQ #qa-bugs, step 5a): the rules + the table. cogs/qa.py does the Discord side.
+
+One bug = one post in #qa-bugs with a card that says what to press:
+    New -> Reproduced (2 testers, never the reporter) -> With devs (Senior QA+ confirms + picks S1-S4;
+    a Dev Desk item is made, P = S) -> Fixed (the dev marks the item Ready / Shipped) -> Verified (a tester
+    who isn't the dev who fixed it) -> closed.
+    3 x "Can't reproduce" and nobody could -> Needs info -> closed after 7 days without a new reproduce.
+    Small team: 1 reproduce + 48 h waiting = a Senior can confirm alone. Duplicate = merged into the original
+    (its reporters get the "fixed" DM too).
+Sources: a tester's post or "Log a bug" form, "Send to QA" on a player ticket, the one-time QA-server import.
+Test-build bugs never show on the public Known issues list (only bugs from player tickets can).
+"""
+from __future__ import annotations
+
+import json
+
+from . import db
+
+STATES = {"new": "New", "reproduced": "Reproduced", "devs": "With devs", "fixed": "Fixed", "verified": "Verified",
+          "needs_info": "Needs info", "dup": "Duplicate", "closed": "Closed"}
+OPEN = ("new", "reproduced", "devs", "fixed", "needs_info")
+VOTING = ("new", "reproduced", "needs_info")          # reproduce / can't / duplicate / confirm
+SEVERITY = {1: "S1 · game-breaking, exploit or data loss", 2: "S2 · a major feature is broken",
+            3: "S3 · minor", 4: "S4 · looks wrong (cosmetic)"}
+SOURCES = {"tester": "a tester", "ticket": "a player ticket", "import": "the old QA server"}
+TAG_OF_STATE = {"new": "New", "reproduced": "Reproduced", "devs": "With devs", "fixed": "Fixed",
+                "verified": "Verified", "needs_info": "Needs info"}
+EXPLOIT_WORDS = ("exploit", "hack", "cheat", "dupe", "duping", "infinite money", "free robux")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS qa_bugs (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL,
+    reporter_id INTEGER, reporters TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL, ticket_id INTEGER, link TEXT,
+    origin INTEGER, thread_id INTEGER, card_id INTEGER, state TEXT NOT NULL DEFAULT 'new', severity INTEGER,
+    repro TEXT NOT NULL DEFAULT '[]', norepro TEXT NOT NULL DEFAULT '[]', repro_at REAL, dev_item INTEGER,
+    dup_of INTEGER, verified_by INTEGER, note TEXT, created REAL NOT NULL, updated REAL NOT NULL, state_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS qa_log (id INTEGER PRIMARY KEY AUTOINCREMENT, bug_id INTEGER NOT NULL, what TEXT NOT NULL,
+    by_id INTEGER, at REAL NOT NULL);
+"""
+_ready = False
+
+
+def tables() -> None:
+    global _ready
+    if not _ready:
+        db.conn().executescript(SCHEMA)
+        _ready = True
+
+
+def settings() -> dict:
+    from .core import cfg
+    return {"repro_needed": 2, "solo_confirm_hours": 48, "cant_limit": 3, "needs_info_days": 7,
+            **((cfg().get("hq") or {}).get("qa") or {})}
+
+
+def code(bid: int) -> str:
+    return f"QA-{bid}"
+
+
+def jl(v) -> list:
+    try:
+        return json.loads(v or "[]")
+    except (TypeError, ValueError):
+        return []
+
+
+def get(bid: int):
+    tables()
+    return db.one("SELECT * FROM qa_bugs WHERE id=?", bid)
+
+
+def by_thread(thread_id: int):
+    tables()
+    return db.one("SELECT * FROM qa_bugs WHERE thread_id=?", thread_id)
+
+
+def by_origin(origin: int):
+    tables()
+    return db.one("SELECT * FROM qa_bugs WHERE origin=?", origin)
+
+
+def by_dev_item(item_id: int) -> list:
+    tables()
+    return db.q("SELECT * FROM qa_bugs WHERE dev_item=?", item_id)
+
+
+def parse_code(text: str) -> int | None:
+    t = (text or "").strip().upper().removeprefix("QA-").removeprefix("QA").strip(" #-")
+    return int(t) if t.isdigit() else None
+
+
+def log(bid: int, what: str, by: int | None) -> None:
+    db.run("INSERT INTO qa_log(bug_id, what, by_id, at) VALUES(?,?,?,?)", bid, what[:300], by, db.now())
+
+
+def history(bid: int) -> list:
+    return db.q("SELECT * FROM qa_log WHERE bug_id=? ORDER BY id", bid)
+
+
+def _set(bid: int, **cols) -> None:
+    now = db.now()
+    if "state" in cols:
+        cols["state_at"] = now
+    cols["updated"] = now
+    keys = ", ".join(f"{k}=?" for k in cols)
+    db.run(f"UPDATE qa_bugs SET {keys} WHERE id=?", *cols.values(), bid)
+
+
+def add(title: str, body: str, *, reporter: int | None, source: str, ticket_id: int | None = None,
+        link: str | None = None, origin: int | None = None, by: int | None = None):
+    tables()
+    now = db.now()
+    title = " ".join((title or "").split())[:90] or "Untitled bug"
+    bid = db.run("INSERT INTO qa_bugs(title, body, reporter_id, reporters, source, ticket_id, link, origin, created, "
+                 "updated, state_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", title, (body or "")[:3500], reporter,
+                 json.dumps([reporter] if reporter else []), source, ticket_id, link, origin, now, now, now)
+    log(bid, f"logged from {SOURCES.get(source, source)}", by or reporter)
+    return get(bid)
+
+
+def set_thread(bid: int, thread_id: int, card_id: int | None) -> None:
+    _set(bid, thread_id=thread_id, card_id=card_id)
+
+
+# ---------- testers ----------
+def vote(bid: int, uid: int, yes: bool) -> tuple[str | None, str | None]:
+    """I can reproduce (yes) / Can't reproduce. Returns (error, new state if it changed)."""
+    r = get(bid)
+    if r is None or r["state"] not in VOTING:
+        return "This bug isn't open for testing.", None
+    if uid in jl(r["reporters"]):
+        return "You reported this one, so someone else has to test it.", None
+    st = settings()
+    rep, nor = [x for x in jl(r["repro"]) if x != uid], [x for x in jl(r["norepro"]) if x != uid]
+    (rep if yes else nor).append(uid)
+    state = r["state"]
+    if rep and state == "needs_info":
+        state = "new"
+    if len(rep) >= st["repro_needed"] and state == "new":
+        state = "reproduced"
+    if not rep and len(nor) >= st["cant_limit"] and state == "new":
+        state = "needs_info"
+    repro_at = r["repro_at"] or (db.now() if rep else None)
+    cols = {"repro": json.dumps(rep), "norepro": json.dumps(nor), "repro_at": repro_at if rep else None}
+    if state != r["state"]:
+        cols["state"] = state
+    _set(bid, **cols)
+    log(bid, "can reproduce" if yes else "can't reproduce", uid)
+    return None, (state if state != r["state"] else None)
+
+
+def confirm_block(r, level: int, now: float) -> str | None:
+    """Why this person can't confirm it yet (None = they can). level: crew.LEVEL, 99 = Director / dev."""
+    from .crew import LEVEL
+    if r is None or r["state"] not in VOTING:
+        return "This bug isn't waiting to be confirmed."
+    if level < LEVEL["senior"]:
+        return "Senior QA and up confirm bugs. Press **I can reproduce** if it happens to you."
+    if level >= 99 or r["state"] == "reproduced":
+        return None
+    rep = jl(r["repro"])
+    hours = settings()["solo_confirm_hours"]
+    if rep and r["repro_at"] and now - r["repro_at"] >= hours * 3600:
+        return None   # small team: 1 tester + 48 h, a Senior may confirm alone
+    need = settings()["repro_needed"]
+    return (f"It needs {need} testers who can reproduce it first (or 1 tester and {hours} h waiting). "
+            f"Now: {len(rep)}.")
+
+
+def is_exploit(r) -> bool:
+    low = f"{r['title']} {r['body']}".lower()
+    return any(w in low for w in EXPLOIT_WORDS)
+
+
+def confirm(bid: int, severity: int, by: int, dev_item: int | None) -> None:
+    _set(bid, state="devs", severity=max(1, min(4, severity)), dev_item=dev_item)
+    log(bid, f"confirmed {SEVERITY[max(1, min(4, severity))][:2]}, sent to the Dev Desk", by)
+
+
+def dev_changed(item_status: str, item_id: int, reason: str | None = None) -> list[int]:
+    """The Dev Desk item moved: Ready / Shipped = Fixed (QA re-tests), Won't fix = closed. Returns bug ids changed."""
+    out = []
+    for r in by_dev_item(item_id):
+        if item_status in ("ready", "shipped") and r["state"] == "devs":
+            _set(r["id"], state="fixed")
+            log(r["id"], "the dev marked it fixed", None)
+            out.append(r["id"])
+        elif item_status == "wontfix" and r["state"] in ("devs", "fixed"):
+            _set(r["id"], state="closed", note=f"Won't fix: {reason}" if reason else "Won't fix")
+            log(r["id"], "the devs won't fix it", None)
+            out.append(r["id"])
+        elif item_status in ("new", "planned", "doing") and r["state"] == "fixed":
+            _set(r["id"], state="devs")
+            log(r["id"], "back with the devs", None)
+            out.append(r["id"])
+    return out
+
+
+def verify_block(r, uid: int, level: int, dev_owner: int | None) -> str | None:
+    if r is None or r["state"] != "fixed":
+        return "This bug isn't waiting for a re-test."
+    if level < 1:
+        return "QA testers re-test fixes."
+    if dev_owner and uid == dev_owner:
+        return "Someone other than the dev who fixed it re-tests it."
+    return None
+
+
+def verify(bid: int, uid: int, works: bool) -> None:
+    if works:
+        _set(bid, state="verified", verified_by=uid)
+        log(bid, "re-tested: fixed", uid)
+    else:
+        _set(bid, state="devs")
+        log(bid, "re-tested: still broken", uid)
+
+
+def merge(bid: int, into: int, by: int) -> str | None:
+    """Duplicate: close `bid`, its reporters + testers join the original."""
+    a, b = get(bid), get(into)
+    if a is None or a["state"] not in VOTING:
+        return "This bug isn't open."
+    if b is None or bid == into:
+        return "That isn't another QA bug."
+    if b["state"] in ("dup",):
+        return f"{code(into)} is a duplicate itself: use {code(b['dup_of'])}."
+    reps = list(dict.fromkeys(jl(b["reporters"]) + jl(a["reporters"])))
+    rep = list(dict.fromkeys(jl(b["repro"]) + [x for x in jl(a["repro"]) if x not in reps]))
+    _set(into, reporters=json.dumps(reps), repro=json.dumps(rep),
+         repro_at=b["repro_at"] or a["repro_at"])
+    _set(bid, state="dup", dup_of=into)
+    log(bid, f"duplicate of {code(into)}", by)
+    log(into, f"{code(bid)} merged in", by)
+    return None
+
+
+def stale_needs_info(now: float) -> list[int]:
+    tables()
+    cut = now - settings()["needs_info_days"] * 86400
+    return [r["id"] for r in db.q("SELECT id FROM qa_bugs WHERE state='needs_info' AND state_at<?", cut)]
+
+
+def close(bid: int, note: str, by: int | None = None) -> None:
+    _set(bid, state="closed", note=note)
+    log(bid, f"closed: {note}", by)
+
+
+def counts() -> dict[str, int]:
+    tables()
+    return {r["state"]: r["n"] for r in db.q("SELECT state, COUNT(*) n FROM qa_bugs GROUP BY state")}

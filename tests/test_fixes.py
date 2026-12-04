@@ -18,6 +18,7 @@ import discord  # noqa: E402
 from discord import app_commands  # noqa: E402
 from discord.ext import tasks  # noqa: E402
 
+from asbot.core import main_guild_id  # noqa: E402
 from asbot import core, db, opencloud, transcripts  # noqa: E402
 from asbot.cogs import guard, health, modlog, radar, tickets  # noqa: E402
 
@@ -179,7 +180,7 @@ async def _lockdown():
     db.run("DELETE FROM kv WHERE key='guard:lockdown'")
     cog = guard.Guard(FakeBot())
     cards = Calls(pause=False)
-    g = NS(id=1, edit=Calls())
+    g = NS(id=main_guild_id(), edit=Calls())   # the main server (other servers get no raid guard)
     with mock.patch.object(guard, "log_staff", cards), \
             mock.patch.object(guard, "alert_ping", lambda g: ("", discord.AllowedMentions.none())):
         first = asyncio.ensure_future(cog.start_lockdown(g, 30, "join wave", joined=[1, 2]))

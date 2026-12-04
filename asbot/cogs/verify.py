@@ -13,7 +13,7 @@ import discord
 from discord.ext import commands
 
 from .. import cards, db, timeline, ui
-from ..core import (cfg, channel, embed, log_card, log_staff, role, role_named, roblox_headshot,
+from ..core import (cfg, channel, embed, log_card, log_staff, main_guild_id, role, role_named, roblox_headshot,
                     roblox_user, roblox_user_by_name)
 from ..panels import drop_panel
 
@@ -255,6 +255,8 @@ class Verify(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
+        if member.guild.id != main_guild_id():
+            return
         link = db.one("SELECT * FROM links WHERE discord_id=?", member.id)
         if link:   # rejoined: verified again straight away
             await apply_verified(member, link["roblox_id"], link["roblox_name"])
