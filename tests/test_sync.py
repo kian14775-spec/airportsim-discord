@@ -64,7 +64,7 @@ def test_backup_and_readable_preview():
     tmp = fresh_dirs()
     lay, snap, state, general, media, devlogs = hand_made_server()
     sync.save_state(G, state)
-    traveler = state["role:verified"]
+    traveler = EVERYONE   # step 8: #general is open to @everyone
     old_traveler = general.overwrites[traveler]
     general.overwrites[traveler] = (old_traveler[0] | bits("mention_everyone"), 0)
     devlogs.overwrites[EVERYONE] = (0, 0)
@@ -75,10 +75,10 @@ def test_backup_and_readable_preview():
 
     p = sync.build_plan(lay, snap, sync.load_state(G), {})
     text = sync.describe(p)
-    assert "~ #general: perms (@Traveler)" in text
-    assert "    @Traveler: allow -mention_everyone" in text
+    assert "~ #general: perms (@everyone)" in text
+    assert "    @everyone: allow -mention_everyone" in text
     assert "    left as they are: @Server Booster" in text
-    assert "    @everyone: deny +view_channel" in text and f"left as they are: member {USER}" in text
+    assert "    @everyone: allow +add_reactions +view_channel" in text and f"left as they are: member {USER}" in text
     assert "backups/layout_<time>.json" in text
 
     lines = []
@@ -92,7 +92,7 @@ def test_backup_and_readable_preview():
     assert set(chans) == {"general", "dev-logs"}
     ows = {o["id"]: o for o in chans["general"]["overwrites"]}
     assert ows[traveler]["bits"] == [old_traveler[0] | bits("mention_everyone"), 0]   # the value BEFORE apply
-    assert "mention_everyone" in ows[traveler]["allow"] and ows[traveler]["name"] == "Traveler"
+    assert "mention_everyone" in ows[traveler]["allow"] and ows[traveler]["type"] == "role"
     assert ows[BOOSTER] == {"id": BOOSTER, "type": "role", "name": "Server Booster",
                             "allow": ["embed_links", "attach_files", "use_external_emojis"], "deny": [],
                             "bits": [bits("attach_files", "embed_links", "use_external_emojis"), 0]}

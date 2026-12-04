@@ -17,7 +17,7 @@ welcome:
     - No spam, self-promo or advertising outside the channels made for it.
     - Keep it safe for everyone. No NSFW, gore or shock content.
     - No exploiting, cheating or sharing exploits.
-    - "Use the right channel. Help with the game goes in **#support** (it opens once you verify)."
+    - "Use the right channel. Help with the game goes in **#support**."
     - Don't ping staff for no reason. Open a ticket instead.
     - Follow Discord's Terms of Service and Roblox's Community Standards.
     - Staff have the final say.
@@ -208,7 +208,7 @@ duty:                       # Staff Duty: points for real work, weekly board, ch
 
 pulse:                      # keeping the server alive (cogs/pulse.py)
   live_count: false         # Kian deleted #playing-now on 2026-11-16: off (needs a live_count channel in the layout)
-  verify_nudge_hours: 24    # one friendly DM to members who haven't verified after this long (never twice)
+  verify_nudge_hours: 0     # 0 = off (step 8 front door: linking Roblox is optional, so no 'you're almost in' DM)
   verify_nudge_per_run: 4   # at most this many every 10 min (older unverified members are reached slowly)
   topic_hour: 18            # UTC hour for the daily question in #general (skipped if chat was busy in the last 30 min)
   shot_of_week: true        # most-liked image in #media each Sunday, credited in #socials
@@ -386,7 +386,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
     keep_days: 90             # applications are deleted this long after the round closed
     announce: true            # one line in #announcements when a round opens
     you_get: "A seat in Staff HQ, training with a buddy, and a clear way up: Trainee → Junior → Senior → Supervisor → Head. Staff is volunteer work: no Robux, no items."
-    needs: "14 days in this server · Discord account 90+ days · Roblox linked (Verify) · no strikes in 60 days · active 3 days a week"
+    needs: "14 days in this server · Discord account 90+ days · Roblox linked (Link Roblox in #rules-and-verify) · no strikes in 60 days · active 3 days a week"
     fit: "**Good fit:** you like the game, you're calm with people, and you can help on 3 days a week.\n**Not a fit:** you want Robux, items or power. Staff is volunteer work.\nNot sure? Apply anyway: the form is 2 short pages."
     page1:                    # page 1 of the form, the same for every team (max 5, label max 45 characters)
     - {q: "Your time zone", hint: "like UTC+2 or EST", long: false}

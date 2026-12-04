@@ -100,14 +100,14 @@ categories:
         was: [general, chat]
         slowmode: 3
         perms_extra:
-          verified: {allow: [create_instant_invite, send_tts_messages, use_external_emojis, use_application_commands, use_external_stickers, send_messages_in_threads, send_voice_messages],
+          "@everyone": {allow: [create_instant_invite, send_tts_messages, use_external_emojis, use_application_commands, use_external_stickers, send_messages_in_threads, send_voice_messages],
                      deny: [attach_files, manage_channels, add_reactions, manage_messages, mention_everyone, manage_roles, manage_webhooks, manage_threads, create_public_threads, create_private_threads, use_embedded_activities, send_polls, use_external_apps, pin_messages, bypass_slowmode]}
       - key: media
         name: media
         was: [media, screenshots]
         topic: "Screenshots and clips from the game"
         perms_extra:
-          verified: {allow: [create_instant_invite, send_tts_messages, use_external_emojis, use_application_commands, use_external_stickers, send_messages_in_threads, send_voice_messages],
+          "@everyone": {allow: [create_instant_invite, send_tts_messages, use_external_emojis, use_application_commands, use_external_stickers, send_messages_in_threads, send_voice_messages],
                      deny: [manage_channels, add_reactions, manage_messages, mention_everyone, manage_roles, manage_webhooks, manage_threads, create_public_threads, create_private_threads, use_embedded_activities, send_polls, use_external_apps, pin_messages, bypass_slowmode]}
       - {key: create_party, name: lounge, was: [lounge, Create Party], type: voice, perms: voice}
 
@@ -170,27 +170,24 @@ presets:
   trap:             # honeypot: anyone can post, posting = softban (cogs/tower.py)
     "@everyone": {allow: [view_channel, read_message_history, send_messages],
                   deny: [add_reactions, attach_files, create_public_threads, create_private_threads, mention_everyone]}
-  readonly:         # verified members read, staff post
-    "@everyone": {deny: [view_channel]}
-    verified:    {allow: [view_channel, read_message_history, add_reactions],
+  # Step 8 front door: Discord's rules screen + Onboarding are the gate, so @everyone gets in (Traveler = linked
+  # Roblox, a badge, no longer a key). Members who haven't agreed to the rules yet can't talk (Discord's "pending").
+  readonly:         # everyone reads, staff post
+    "@everyone": {allow: [view_channel, read_message_history, add_reactions],
                   deny: [send_messages, create_public_threads, create_private_threads]}
     staff:       {allow: [view_channel, send_messages]}
-  members:          # normal chat for verified members
-    "@everyone": {deny: [view_channel]}
-    verified:    {allow: [view_channel, send_messages, read_message_history, attach_files, embed_links]}
-  forum:            # verified members make posts and reply
-    "@everyone": {deny: [view_channel]}
-    verified:    {allow: [view_channel, send_messages, send_messages_in_threads, attach_files, embed_links]}
+  members:          # normal chat
+    "@everyone": {allow: [view_channel, send_messages, read_message_history, attach_files, embed_links]}
+  forum:            # members make posts and reply
+    "@everyone": {allow: [view_channel, send_messages, send_messages_in_threads, attach_files, embed_links]}
   voice:
-    "@everyone": {deny: [view_channel]}
-    verified:    {allow: [view_channel, connect, speak, stream]}
+    "@everyone": {allow: [view_channel, connect, speak, stream]}
   logs:             # staff read, only the bot posts
     "@everyone": {deny: [view_channel]}
     staff:       {allow: [view_channel, read_message_history],
                   deny: [send_messages, send_messages_in_threads, create_public_threads, create_private_threads, add_reactions]}
   stat:             # a locked voice channel used as a live counter
-    "@everyone": {deny: [view_channel, connect]}
-    verified:    {allow: [view_channel], deny: [connect]}
+    "@everyone": {allow: [view_channel], deny: [connect]}
     staff:       {allow: [view_channel], deny: [connect]}
   team:             # every department (staff + PR + QA)
     "@everyone": {deny: [view_channel]}

@@ -197,7 +197,7 @@ class PartyPanel(discord.ui.View):
         if not await self._owner_check(interaction):
             return
         ch = interaction.channel
-        verified = role(interaction.guild, "verified") or interaction.guild.default_role
+        verified = interaction.guild.default_role   # step 8: everyone can join voice, so lock @everyone
         ow = ch.overwrites_for(verified)
         locked = ow.connect is False
         ow.connect = None if locked else False

@@ -196,7 +196,7 @@ def test_unlisted_overwrites_are_not_drift():
 
 def test_unlisted_overwrites_survive_an_apply():
     lay, snap, state, general, media, devlogs = hand_made_server()
-    traveler = state["role:verified"]
+    traveler = EVERYONE   # step 8: #general is open to @everyone (Traveler is a badge now)
     allow, deny = general.overwrites[traveler]
     general.overwrites[traveler] = (allow | bits("manage_events"), deny)                         # drift
     media.overwrites[traveler] = (0, 0)                                                            # drift
@@ -206,8 +206,8 @@ def test_unlisted_overwrites_survive_an_apply():
     p = plan(lay2, snap, state)
     texts = {a.key: a for a in p.changes}
     assert set(texts) == {"chat", "media", "devlogs", "stats"}, [a.text for a in p.changes]
-    assert texts["chat"].text == "~ #general: perms (@Traveler)"
-    assert texts["chat"].details[0] == "@Traveler: allow -manage_events"
+    assert texts["chat"].text == "~ #general: perms (@everyone)"
+    assert texts["chat"].details[0] == "@everyone: allow -manage_events"
     assert texts["chat"].details[-1] == "left as they are: @Server Booster"
     assert texts["media"].details[-1] == "left as they are: @Server Booster, @Admin"
     assert texts["devlogs"].details[-1] == f"left as they are: member {USER}"
@@ -216,7 +216,7 @@ def test_unlisted_overwrites_survive_an_apply():
     assert BOOSTER in media.overwrites and ADMIN in media.overwrites
     assert devlogs.overwrites[USER] == (0, bits("view_channel"))
     assert general.overwrites[traveler] == next(c for cat in lay.categories for c in cat.channels
-                                                if c.key == "chat").overwrites["verified"]
+                                                if c.key == "chat").overwrites["@everyone"]
     assert snap.channels[state["cat:community"]].overwrites[BOOSTER]
     assert plan(lay2, snap, state).changes == []
 

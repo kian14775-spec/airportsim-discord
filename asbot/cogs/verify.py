@@ -146,14 +146,14 @@ async def start_verify(interaction: discord.Interaction):
 
 class VerifyButton(discord.ui.Button):
     def __init__(self):
-        super().__init__(label="Verify", style=discord.ButtonStyle.primary, custom_id="asbot:verify:start")
+        super().__init__(label="Link Roblox", style=discord.ButtonStyle.primary, custom_id="asbot:verify:start")
 
     async def callback(self, interaction: discord.Interaction):
         await start_verify(interaction)
 
 
 class HelpButton(discord.ui.Button):
-    """Opens /help privately. A link to #support can't work here: unverified members can't see it yet."""
+    """Opens /help privately, right here (no channel hop)."""
 
     def __init__(self):
         super().__init__(label="Get help", style=discord.ButtonStyle.secondary, custom_id="asbot:welcome:help")
@@ -178,8 +178,8 @@ class WelcomeCard(cards.CardView):
             cards.container(cards.title("Rules"), cards.text(rules),
                             cards.small("Breaking the rules can mean a strike, a timeout or a ban."),
                             cards.divider(big=True),
-                            cards.title("Get started", "Two quick steps and the whole server opens up."),
-                            cards.text("**1.** Press **Verify** and link your Roblox account\n"
+                            cards.title("Get started", "You can chat everywhere already. Two optional extras:"),
+                            cards.text("**1.** Press **Link Roblox** for the Traveler role and your /profile card\n"
                                        "**2.** Pick what pings you and what you play on"),
                             cards.row(VerifyButton(), HelpButton()),
                             cards.divider(),
