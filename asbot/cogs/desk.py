@@ -1,5 +1,5 @@
 """Staff HQ, step 3: My Desk, the duty board (Sign on / Sign off, coverage), Take leave, the crew ID card,
-the Handbook + Crew Agreement in #start-here, and "?" help on every card. Texts: hq_text in config/bot.yaml.
+the I agree button (cards: cogs/hqguide.py), and "?" help on every card. Texts: hq_text in config/bot.yaml.
 `/staffcheck` lives in the main server so members can check if someone really is staff."""
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, exits, growth, idcard, missions, points, training, ui
+from .. import cards, crew, db, exits, growth, hqart, hqguide, idcard, missions, names, points, training, ui
 from ..core import cfg, guarded, http, is_staff, switch, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
 
@@ -94,7 +94,7 @@ class HelpButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hel
         return cls(match["topic"])
 
     async def callback(self, interaction: discord.Interaction):
-        body = (text().get("help") or {}).get(self.topic, "This card explains itself. Still stuck? Ask in #crew-room.")
+        body = (text().get("help") or {}).get(self.topic, "This card explains itself. Still stuck? Ask in #crew-chat.")
         await interaction.response.send_message(body, ephemeral=True)
 
 
@@ -153,7 +153,8 @@ class DeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hqd
               "trainees": ("My trainees", discord.ButtonStyle.secondary),
               "resign": ("Resign", discord.ButtonStyle.danger),
               "unresign": ("Cancel resignation", discord.ButtonStyle.success),
-              "missions": ("Missions", discord.ButtonStyle.primary)}
+              "missions": ("Missions", discord.ButtonStyle.primary),
+              "plan": ("Plan a test session", discord.ButtonStyle.secondary)}
 
     def __init__(self, act: str):
         label, style = self.LABELS[act]
@@ -241,7 +242,7 @@ class Desk(commands.Cog):
             if c:
                 await c.sync_roles(u, s)
                 await c.sync_access()
-            return await it.response.send_message((text().get("agreement") or {}).get("done", "Thanks!"), ephemeral=True)
+            return await it.response.send_message(hqguide.agreement_done(int(hqmod.conf().get("guild_id") or 0) or None), ephemeral=True)
         if not (seated or hqmod.is_boss(u)):
             return await it.response.send_message("This is for staff with a seat.", ephemeral=True)
         if seated and not crew.agreed(u):
@@ -257,6 +258,11 @@ class Desk(commands.Cog):
                 from .exits import ResignModal
                 return await it.response.send_modal(ResignModal())
             return await it.response.send_message(await ex.cancel(u), ephemeral=True)
+        if act == "plan":
+            from .qasessions import PlanModal, can_plan
+            if not can_plan(u):
+                return await it.response.send_message("Senior QA and up plan sessions.", ephemeral=True)
+            return await it.response.send_modal(PlanModal(u))
         if act == "missions":
             mc = it.client.get_cog("Missions")
             if mc is None:
@@ -356,6 +362,9 @@ class Desk(commands.Cog):
             v.add_item(DeskButton("trainees"))
         if switch("crew_work"):
             v.add_item(DeskButton("missions"))
+        from .qasessions import can_plan
+        if can_plan(uid):
+            v.add_item(DeskButton("plan"))
         s = crew.get(uid)
         if s and s.status == "active":
             v.add_item(DeskButton("unresign" if exits.pending(uid) else "resign"))
@@ -574,23 +583,33 @@ class Desk(commands.Cog):
                                ("Staff number", crew.staff_no_text(s.staff_no), True)], tone="good")
 
     # ---------------- cards in HQ ----------------
-    def board_view(self) -> cards.CardView:
-        on = points.on_duty_ids()
+    def board_picture(self, now: float | None = None) -> bytes:
+        """The drawn board: who's on now (name, title, since, their time) + when the crew is usually on."""
+        now = now or db.now()
         seats = crew.all_seats()
+        g = self.hq()
+        people = []
+        for u in points.on_duty_ids():
+            s = seats.get(u)
+            m = g.get_member(u) if g else None
+            sh = crew.open_shift(u)
+            since = datetime.fromtimestamp(sh["start"], timezone.utc).strftime("%H:%M UTC") if sh else "-"
+            people.append(hqart.OnDuty(name=m.display_name if m else names.who(u, link=False),
+                                       title=hqmod.seat_title(s, u), team=s.team if s else None, since=since,
+                                       local=local_time(s.tz_min, now).split(" ")[0] if s else "-"))
+        cov = crew.coverage(now - 28 * 86400, now)
+        t = datetime.fromtimestamp(now, timezone.utc)
+        return hqart.duty_board(people, cov, t.hour, f"{t:%H:%M} UTC")
+
+    def board_view(self) -> cards.CardView:
         teams = hqmod.teams()
-        on_txt = " · ".join(f"<@{u}> ({teams.get(seats[u].team, 'HQ') if u in seats else 'HQ'})" for u in on) or "nobody right now"
-        cov = crew.coverage(db.now() - 28 * 86400, db.now())
-        sq = "".join("🟩" if c >= 2 else "🟨" if c == 1 else "🟥" for c in cov)
-        red = [h for h, c in enumerate(cov) if c == 0]
+        art = cards.art("board_duty", self.board_picture())
         return cards.CardView(cards.container(
-            cards.title("Duty board", "Sign on when you're working, sign off when you stop."),
-            cards.divider(),
-            cards.section(f"On duty now ({len(on)})", on_txt),
-            cards.section("Coverage, last 4 weeks (UTC 00 → 23)", sq + (f"\nNobody usually on: {self._hours(red)}" if red else "")),
+            cards.text("Press **Sign on** when you start working and **Sign off** when you stop. Everything that's "
+                       "yours (your week, missions, leave, ID card) is on **My Desk**, and only you can see it."),
             *([cards.section("Missions open", self._missions_line(teams))] if switch("crew_work") else []),
-            cards.divider(),
             cards.row(DeskButton("open"), DeskButton("on"), DeskButton("off"), DeskButton("leave"), HelpButton("board")),
-            cards.small("Everything that's yours is on My Desk. Only you can see it.")))
+            banner_name=art))
 
     @staticmethod
     def _missions_line(teams: dict[str, str]) -> str:
@@ -612,40 +631,13 @@ class Desk(commands.Cog):
                 start = b
         return ", ".join(runs) + " UTC"
 
-    def agreement_view(self) -> cards.CardView:
-        ag = text().get("agreement") or {}
-        return cards.CardView(cards.container(
-            cards.title(ag.get("title", "Crew Agreement"), ag.get("intro")),
-            cards.divider(),
-            cards.text("\n".join(f"· {p}" for p in ag.get("points", []))),
-            cards.row(DeskButton("agree"))))
-
-    def handbook_view(self) -> cards.CardView:
-        return cards.CardView(cards.container(
-            cards.title("Handbook", "Everything about working here, one page at a time. It opens on your own rank."),
-            cards.row(HandbookSelect()),
-            cards.small("Only you see the page you open.")))
-
-    def notices_view(self) -> cards.CardView:
-        return cards.CardView(cards.container(
-            cards.title("How this channel works", "Staff-wide news only: promotions, Staff of the Week and changes "
-                        "that affect everyone. Only the bot and Kian post here, so nothing gets buried."),
-            cards.small("Your own things come by DM or on My Desk, never here.")))
-
     async def post_cards(self) -> None:
         g = self.hq()
         if g is None:
             return
-        start, board, notices = (channel_by_key(g, k) for k in ("start_here", "duty_board", "crew_notices"))
-        if start:
-            m1 = await cards.post_card("hq_agreement", start, self.agreement_view())
-            m2 = await cards.post_card("hq_handbook", start, self.handbook_view())
-            for m in (m1, m2):
-                await cards.pin_quietly(m)
-        if notices:
-            await cards.pin_quietly(await cards.post_card("hq_notices_guide", notices, self.notices_view()))
+        board = channel_by_key(g, "duty_board")      # start-here + every channel guide: cogs/hqguide.py
         if board:
-            await cards.post_card("hq_board", board, self.board_view())
+            await cards.post_card("hq_board", board, self.board_view(), banners=("board_duty",))
             self.board_dirty = False
 
     # ---------------- loop: idle check, shift cap, welcome back, board ----------------
@@ -684,7 +676,7 @@ class Desk(commands.Cog):
             g = self.hq()
             ch = channel_by_key(g, "duty_board") if g else None
             if ch:
-                await cards.post_card("hq_board", ch, self.board_view())
+                await cards.post_card("hq_board", ch, self.board_view(), banners=("board_duty",))
             self.board_dirty = False
 
     @loop.before_loop

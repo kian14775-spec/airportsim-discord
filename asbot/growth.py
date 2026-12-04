@@ -7,7 +7,7 @@ Promotions: the bot only offers the button when the rule is met (plan doc Part 9
         60 days -> Ready card -> the Supervisor presses Recommend -> the Head (or Kian) presses Approve.
     Senior -> Supervisor and up: Kian's call (/seat set). Never while on leave. "Not yet" = asked again in 4 weeks.
 Staff of the Week: Sunday 18:00 UTC the bot ranks the week (Miles / the team's median, fair across teams), the
-    winner's Head gets a private heads-up with Skip; Monday 18:00 UTC the card goes in #crew-notices (HQ only).
+    winner's Head gets a private heads-up with Skip; Monday 18:00 UTC the card goes in #staff-news (HQ only).
     Eligible: green week, no Warning in 30 days, not picked in the last 4 weeks, not on leave, not a Head / Ops.
     Tie: fewer picks so far, then seated earlier. Nobody eligible = no post that week.
 """

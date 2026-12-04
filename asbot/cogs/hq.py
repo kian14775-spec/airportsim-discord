@@ -28,7 +28,7 @@ def conf() -> dict:
 
 
 def teams() -> dict[str, str]:
-    return conf().get("teams") or {"qa": "QA", "support": "Support", "media": "Media"}
+    return conf().get("teams") or {"qa": "QA", "support": "Support", "media": "Content"}
 
 
 def director() -> list[int]:
@@ -158,7 +158,7 @@ def raise_view(rid: int, can_pass: bool) -> discord.ui.View:
 # ---------------- the cog ----------------
 
 TEAM_CHOICES = [app_commands.Choice(name=n, value=k) for k, n in
-                {"qa": "QA", "support": "Support", "media": "Media", "none": "No team (Ops Manager)"}.items()]
+                {"qa": "QA", "support": "Support", "media": "Content", "none": "No team (Ops Manager)"}.items()]
 RANK_CHOICES = [app_commands.Choice(name=crew.RANK_NAMES[r], value=r) for r in crew.RANKS]
 
 

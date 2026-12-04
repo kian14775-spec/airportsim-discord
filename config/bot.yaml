@@ -349,7 +349,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   director: [1324764902451314698]        # Kian (kiandevelops): top of the Discord side
   founders: [1085493941853503539, 1009220413466882160]   # dalzzzz, starxzs: game + money only
   devs: [1324764902451314698, 1085493941853503539]       # Kian + Dalz: the only people who work on the game
-  teams: {qa: QA, support: Support, media: Media}
+  teams: {qa: QA, support: Support, media: Content}
   max_crew: 6                            # people per Supervisor
   raise_escalate_hours: 48               # an unanswered Raise it moves up a level by itself
   day_dm_utc: "14:00"                    # Your day DM default (16:00 for Kian, UTC+2); /day time changes it
@@ -358,7 +358,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   lock_door: false                       # true = anyone joining HQ who wasn't hired is removed
   desks_live: false                      # true = new tickets go to the HQ desks (help-desk, reports, appeals) instead of #inbox
   tower_only: false                      # true = raids/anti-nuke/hacked cards go to HQ #control-tower only, not main #alerts
-  logs_to_hq: false                      # true = main #alerts/#actions -> HQ #ops-log, #activity -> HQ #member-log
+  logs_to_hq: false                      # true = main #alerts/#actions -> HQ #staff-actions, #activity -> HQ #chat-log
   crew_work: false                       # true = Missions, the Media desk and the Monday reports run (step 10)
   # (all 6 switches above also turn on for good when Kian presses Launch: core.LAUNCH_SWITCHES)
   # Launch day (asbot/launch.py + cogs/launch.py, step 8 part 3): /launch preview, /launch go in Staff HQ.
@@ -373,7 +373,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
 
       To keep it fair, **every staff seat is open again**, also for the people who were staff until today. Thank you to everyone who helped so far: you kept this community going.
 
-      **Hiring is open now** for QA, Support and Media in {now_hiring}. The form is 2 short pages. Staff is volunteer work: no Robux, no items.
+      **Hiring is open now** for QA, Support and Content in {now_hiring}. The form is 2 short pages. Staff is volunteer work: no Robux, no items.
 
       Not interested in staff? Nothing changes for you.
     thanks: |
@@ -398,7 +398,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
     pts: {ticket: 3, faq: 4, player_bug: 2, repro: 3, verify: 3, clip: 5}
     quiet_below: {support: 5, qa: 3, media: 1}   # less incoming work than this last week = quiet: bar 2 days, not 3
   reports: {crew_hour: 6, team_hour: 18, brief_hour: 30}   # hours after Monday 00:00 UTC (30 = Tuesday 06:00)
-  # QA bug cards in #qa-bugs (asbot/qa.py). The old QA server is read-only for the bot: /qa import copies its open bugs.
+  # QA bug cards in #bug-reports (asbot/qa.py). The old QA server is read-only for the bot: /qa import copies its open bugs.
   qa: {repro_needed: 2, solo_confirm_hours: 48, cant_limit: 3, needs_info_days: 7,
        import_guild: 1559237080322678804, import_forum: bug-reports}
   # Main server roles the bot mirrors (layout keys in layout/server.yaml); a missing one is skipped + logged
@@ -544,7 +544,7 @@ hq_text:                   # every text staff read in Staff HQ (cogs/desk.py): w
       emoji: ✈
       body: 'Real work earns **Miles**. Miles measure work: they pick **Staff of the Week** and show when you''re ready for promotion. They never turn into prizes: nothing in game, no Robux, no early builds.
   
-        **Staff of the Week** is picked by the bot every Monday (most checked work compared with your own team) and posted in #crew-notices.
+        **Staff of the Week** is picked by the bot every Monday (most checked work compared with your own team) and posted in #staff-news.
   
         **Promotions:** Trainee → Junior after training (5 checks with your buddy, on My Desk → Training) + 2 green weeks. Junior → Senior after 6 green weeks out of 8, top half of your team''s Miles in 3 of them, no warning in 60 days. Supervisor seats open when needed.'
     rules:

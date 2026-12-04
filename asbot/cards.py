@@ -38,6 +38,16 @@ def banner(name: str) -> discord.ui.MediaGallery | None:
     return discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{name}.png"))
 
 
+def art(name: str, data: bytes) -> str:
+    """A picture the bot draws (boards, sign strips), saved next to the banners so post_card / forum_card can attach
+    it by name. Written only when it changed, so an unchanged board never re-uploads."""
+    p = BANNERS / f"{name}.png"
+    if not p.exists() or p.read_bytes() != data:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    return name
+
+
 def title(text: str, intro: str | None = None) -> discord.ui.TextDisplay:
     return discord.ui.TextDisplay(f"## {text}" + (f"\n{intro}" if intro else ""))
 

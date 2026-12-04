@@ -4,7 +4,7 @@ Rules: asbot/training.py + asbot/growth.py. Hooks: hq.set_seat starts / stops tr
 - A new Trainee gets a training card (DM + My Desk -> Training) and a buddy (DM with Shadowed / Checked buttons).
 - Ready cards land in the team's -leads channel: Promote (Trainee -> Junior), Recommend -> Approve (Junior -> Senior).
 - Sunday 18:00 UTC: Staff of the Week heads-up to the winner's Head (Skip needs a reason). Monday 18:00 UTC: the card
-  in #crew-notices + one DM to the winner. Nothing in the main server.
+  in #staff-news + one DM to the winner. Nothing in the main server.
 """
 from __future__ import annotations
 
@@ -461,7 +461,7 @@ class Growth(commands.Cog):
         for h in to:
             await self.dm(h, embed=ui.card(
                 "Staff of the Week: heads-up (private)",
-                f"This week's pick is <@{uid}>. It posts in #crew-notices **Monday 18:00 UTC**.\n"
+                f"This week's pick is <@{uid}>. It posts in #staff-news **Monday 18:00 UTC**.\n"
                 "Nothing to do if that's fine. Skip it only for a real reason (it's saved in their staff file).",
                 tone="brand"), view=v)
 

@@ -76,7 +76,7 @@ class Seat:
 
 
 def title(team: str | None, rank: str, teams: dict[str, str]) -> str:
-    """'Senior QA', 'Junior Support', 'Media Trainee', 'QA Supervisor', 'Head of Media', 'Operations Manager'."""
+    """'Senior QA', 'Junior Support', 'Content Trainee', 'QA Supervisor', 'Head of Content', 'Operations Manager'."""
     if rank == "ops":
         return "Operations Manager"
     t = teams.get(team or "", team or "")

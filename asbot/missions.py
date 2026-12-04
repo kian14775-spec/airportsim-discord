@@ -176,7 +176,7 @@ def clip_gaps(devlogs: list[tuple[int, str, str]]) -> list[dict]:
     out = []
     for mid, line, url in devlogs[:int(settings()["clips_per_week"])]:
         out.append({"key": f"clip:{mid}", "kind": "clip", "title": f"Clip: {line}"[:90],
-                    "body": "Record a short clip or post about this update and send it on the Media desk "
+                    "body": "Record a short clip or post about this update and send it on the Content desk "
                             "(Submit a clip or post).", "link": url})
     return out
 
@@ -307,7 +307,7 @@ def submit(uid: int, link: str, note: str = "", t: float | None = None) -> tuple
         return None, "That link was already sent."
     s = crew.get(uid)
     if not (s and s.status == "active" and s.team == "media"):
-        return None, "The Media desk is for the Media Team."
+        return None, "The Content desk is for the Content Team."
     t = t or now()
     mid = db.run("INSERT INTO hq_media(user_id, link, platform, note, created) VALUES(?,?,?,?,?)",
                  uid, link, platform_of(link), (note or "").strip()[:300], t)

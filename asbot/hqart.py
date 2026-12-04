@@ -128,7 +128,8 @@ def duty_board(people: list[OnDuty], coverage: list[float], now_hour: int, clock
     d.rectangle((0, y, W, y + cov_h), fill=PANEL)
     empty = [h for h in range(24) if (coverage[h] if h < len(coverage) else 0) <= 0]
     bold(d, (36, y + 30), "WHEN THE CREW IS USUALLY ON", 22, SIGN, anchor="lm")
-    note = "every hour covered" if not empty else f"{len(empty)} h with nobody on"
+    fresh = not any(v > 0 for v in coverage)
+    note = "no shifts yet" if fresh else "every hour covered" if not empty else f"{len(empty)} h with nobody on"
     d.text((W - 36, y + 30), f"last 4 weeks · UTC · {note}", font=font(20), fill=MUTED, anchor="rm")
     top, base = y + 78, y + cov_h - 50
     left, right = 36, W - 36
@@ -145,6 +146,9 @@ def duty_board(people: list[OnDuty], coverage: list[float], now_hour: int, clock
             d.rounded_rectangle((x0, base - bh, x1, base), 4, fill=SIGN if h != now_hour else INK)
         if h % 3 == 0:
             d.text(((x0 + x1) / 2, base + 12), f"{h:02d}", font=font(18), fill=MUTED, anchor="ma")
+    if fresh:
+        d.text((W // 2, (top + base) / 2), "Bars appear here as the crew signs on", font=font(24), fill=DIM,
+               anchor="mm")
     nx = left + now_hour * step + step / 2
     d.polygon([(nx - 8, top - 22), (nx + 8, top - 22), (nx, top - 10)], fill=INK)
     d.text((nx, top - 26), "now", font=font(16), fill=INK, anchor="mb")
@@ -233,4 +237,22 @@ def dev_board(cols: dict[str, list[DevCard]]) -> bytes:
             d.text((x0 + 18, cy + 4), f"+ {more} more", font=font(18), fill=MUTED)
         if not cols[name]:
             d.text((x0 + cw / 2, top + 80 + 60), "Empty", font=font(20), fill=DIM, anchor="mm")
+    return png(im)
+
+
+# ---------------------------------------------------------------- sign strip (slim header, like a gate sign)
+def sign(code: str, title: str, right: str = "") -> bytes:
+    """A slim airport sign: a yellow block with a short code (like a gate number), the title, a note on the right."""
+    h = 120
+    im = Image.new("RGB", (W, h), PANEL)
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, h - 5, W, h), fill=SIGN)
+    f = font(46)
+    bw = max(int(d.textlength(code, font=f)) + 44, 96)
+    d.rounded_rectangle((24, 18, 24 + bw, h - 23), 10, fill=SIGN)
+    bold(d, (24 + bw / 2, (h - 5) / 2), code, 46, BG, anchor="mm")
+    t, tf = fit(d, title.upper(), 40, W - bw - 90 - (int(d.textlength(right, font=font(24))) + 40 if right else 0))
+    d.text((24 + bw + 28, (h - 5) / 2), t, font=tf, fill=INK, stroke_width=1, stroke_fill=INK, anchor="lm")
+    if right:
+        d.text((W - 32, (h - 5) / 2), right, font=font(24), fill=MUTED, anchor="rm")
     return png(im)

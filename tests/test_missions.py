@@ -211,7 +211,7 @@ def test_cog_approve_pays_out():
 def test_media_submit_and_decide():
     fresh()
     assert ms.submit(MED, "not a link")[1] == "Paste the full link, starting with https://"
-    assert ms.submit(A, "https://youtu.be/abc")[1] == "The Media desk is for the Media Team."
+    assert ms.submit(A, "https://youtu.be/abc")[1] == "The Content desk is for the Content Team."
     rid, err = ms.submit(MED, "https://youtu.be/abc", "landing clip", NOW)
     assert err is None and ms.media(rid)["platform"] == "youtube"
     assert crew.active_days(MED, WK), "sending real work is an active day already"

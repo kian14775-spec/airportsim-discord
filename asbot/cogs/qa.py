@@ -1,6 +1,6 @@
-"""Staff HQ #qa-bugs (step 5a): one post per bug with a card that says what to press. Rules: asbot/qa.py.
+"""Staff HQ #bug-reports (step 5a): one post per bug with a card that says what to press. Rules: asbot/qa.py.
 
-- Testers make a post in #qa-bugs (or press **Log a bug** on the pinned guide); support staff press **Send to QA**
+- Testers make a post in #bug-reports (or press **Log a bug** on the pinned guide); support staff press **Send to QA**
   on a player's bug ticket; `/qa import` copies the open bugs from the old QA server once (reporter kept).
 - Card buttons: I can reproduce · Can't reproduce · Duplicate · Confirm (Senior QA+, picks S1-S4 -> a Dev Desk item,
   P = S, S1 = instant DM to the devs) · after the fix: Fixed for me · Still broken.
@@ -92,13 +92,17 @@ def card_view(r) -> cards.CardView:
 def guide_view() -> cards.CardView:
     s = qa.settings()
     return cards.CardView(cards.container(
-        cards.title("How QA bugs work", "One bug = one post here. The card on each post says what to press."),
-        cards.text(f"**1. Log it.** Press **Log a bug**, or make a post yourself: what happened, where, the steps, "
-                   f"a clip.\n**2. Test it.** On someone else's bug press **I can reproduce** or **Can't reproduce**. "
-                   f"{s['repro_needed']} testers who can = Reproduced.\n**3. Re-test fixes.** When the devs fix a bug, "
-                   f"the testers who reproduced it get a ping. Press **Fixed for me** or **Still broken**."),
-        cards.small("Senior QA and up confirm reproduced bugs and pick how bad they are (S1-S4); that sends them to "
-                    "the devs. Exploits: write them here, never in a public channel."),
+        cards.title("How to report a bug", "One bug = one post. Press **Report a bug**: the form asks for everything "
+                    "the devs need."),
+        cards.section("A good report", "**One bug** per report · the **steps** in order · what **happened** and what "
+                      "**should** have happened · your **device** · **how often** · a **clip** or screenshot if you "
+                      "can."),
+        cards.section("Then", f"**Test others' bugs:** press **I can reproduce** or **Can't reproduce** on the post. "
+                      f"{s['repro_needed']} testers who can (never the reporter) = Reproduced.\n"
+                      f"**Senior QA and up** confirm it and pick S1 to S4, which sends it to the devs.\n"
+                      f"**Re-test fixes:** when it's fixed you get a ping. Press **Fixed for me** or **Still broken**."),
+        cards.small("Exploits: report them here and pick the worst severity. Never post them in a public channel. "
+                    "The whole QA guide is in the handbook."),
         cards.row(LogButton()), accent=ui.SLATE))
 
 
@@ -198,31 +202,60 @@ class DupModal(discord.ui.Modal, title="Duplicate of which bug?"):
         await cog.refresh(into)
 
 
-class LogModal(discord.ui.Modal, title="Log a bug"):
-    what = discord.ui.TextInput(label="What's broken? (short)", max_length=90, placeholder="Cargo door won't close")
-    steps = discord.ui.TextInput(label="What happens, and the steps to get it", style=discord.TextStyle.paragraph,
-                                 min_length=15, max_length=1500)
-    where = discord.ui.TextInput(label="Where + build / device", required=False, max_length=150,
-                                 placeholder="La Palma stand 4, A320, PC")
+DEVICES = ("PC", "Mac", "Phone", "Tablet", "Xbox", "PlayStation", "VR")
+HOW_OFTEN = ("Every time", "Sometimes", "Only once")
+
+
+def report_body(steps: str, device: str, often: str) -> str:
+    """The labelled lines a bug post starts with (the Report a bug form)."""
+    return f"**What happened, step by step:**\n{steps.strip()}\n\n**Device:** {device} · **How often:** {often}"
+
+
+class LogModal(discord.ui.Modal, title="Report a bug"):
+    """5 parts: short title, steps + what should have happened, device, how often, a screenshot or clip."""
 
     def __init__(self, session_id: int | None = None):
         super().__init__()
         self.session_id = session_id   # logged from a test session thread (counts in that session's debrief)
+        self.what = discord.ui.TextInput(label="What's broken? (short title)", max_length=90,
+                                         placeholder="Cargo door won't close at La Palma stand 4")
+        self.steps = discord.ui.TextInput(
+            label="Steps, what happened, what should happen", style=discord.TextStyle.paragraph, min_length=15,
+            max_length=1500, placeholder="1. Land the A320 at La Palma\n2. Open the cargo door at stand 4\n"
+                                         "Happened: it won't close\nShould: it closes when I press Close")
+        self.device = discord.ui.Select(options=[discord.SelectOption(label=d) for d in DEVICES])
+        self.often = discord.ui.Select(options=[discord.SelectOption(label=o) for o in HOW_OFTEN])
+        self.proof = discord.ui.FileUpload(required=False, max_values=3)
+        self.add_item(self.what)
+        self.add_item(self.steps)
+        self.add_item(discord.ui.Label(text="Device", component=self.device))
+        self.add_item(discord.ui.Label(text="How often does it happen?", component=self.often))
+        self.add_item(discord.ui.Label(text="Screenshot or clip (optional)", component=self.proof,
+                                       description="Up to 3 files. A clip helps the most."))
 
     async def on_submit(self, interaction: discord.Interaction):
         cog: QA = interaction.client.get_cog("QA")
-        body = self.steps.value + (f"\n**Where:** {self.where.value}" if self.where.value else "")
+        device = (self.device.values or ["Not said"])[0]
+        often = (self.often.values or ["Not said"])[0]
         await interaction.response.defer(ephemeral=True, thinking=True)
-        r = qa.add(self.what.value, body, reporter=interaction.user.id, source="tester", session_id=self.session_id)
-        th = await cog.post_bug(r["id"])
+        files = []
+        for a in list(self.proof.values or [])[:3]:
+            try:
+                files.append(await a.to_file())
+            except (discord.HTTPException, AttributeError) as e:
+                log.warning("bug proof file: %s", e)
+        r = qa.add(self.what.value, report_body(self.steps.value, device, often), reporter=interaction.user.id,
+                   source="tester", session_id=self.session_id)
+        th = await cog.post_bug(r["id"], files=files)
         crew.work(interaction.user.id, "qa", f"qa:{r['id']}:logged")
-        await interaction.followup.send(f"Logged as {qa.code(r['id'])}" + (f": {th.mention}" if th else ".")
-                                        + " Add a clip or screenshot in the post.", ephemeral=True)
+        await interaction.followup.send(f"Reported as {qa.code(r['id'])}" + (f": {th.mention}" if th else ".")
+                                        + ("" if files else " Add a clip or screenshot in the post if you have one."),
+                                        ephemeral=True)
 
 
 class LogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qalog"):
     def __init__(self):
-        super().__init__(discord.ui.Button(label="Log a bug", style=discord.ButtonStyle.primary, emoji="🐞",
+        super().__init__(discord.ui.Button(label="Report a bug", style=discord.ButtonStyle.primary, emoji="🐞",
                                            custom_id="asbot:qalog"))
 
     @classmethod
@@ -262,7 +295,7 @@ class QA(commands.Cog):
     async def post_bug(self, bid: int, files=()) -> discord.Thread | None:
         r, forum = qa.get(bid), self.forum()
         if r is None or forum is None:
-            log.warning("qa bug %s: no #qa-bugs forum", bid)
+            log.warning("qa bug %s: no #bug-reports forum", bid)
             return None
         content = (f"{r['body']}\n\n-# Reported by <@{r['reporter_id']}> · from {source_text(r)}"
                    + (f" · [original post]({r['link']})" if r["link"] else ""))[:2000]
@@ -294,7 +327,7 @@ class QA(commands.Cog):
             log.warning("qa bug %s refresh: %s", bid, e)
 
     async def track_post(self, thread: discord.Thread) -> None:
-        """A tester made a post in #qa-bugs by hand: give it a number and a card."""
+        """A tester made a post in #bug-reports by hand: give it a number and a card."""
         await asyncio.sleep(1.5)   # the starter message lands just after the thread
         try:
             first = await thread.fetch_message(thread.id)
@@ -374,7 +407,7 @@ class QA(commands.Cog):
         if old and qa.get(old):
             return f"Already sent as {qa.code(old)}."
         if self.forum() is None:
-            return "The QA desk (#qa-bugs in Staff HQ) isn't set up."
+            return "The QA desk (#bug-reports in Staff HQ) isn't set up."
         first = (problem or "").strip().splitlines()[0] if (problem or "").strip() else "Player bug"
         body = problem + (f"\n**Details:** {extra}" if extra else "")
         r = qa.add(first[:90], body, reporter=t["user_id"], source="ticket", ticket_id=t["id"], by=by.id)
@@ -397,12 +430,14 @@ class QA(commands.Cog):
                 th = None
         try:
             if th is None:
-                made = await forum.create_thread(name="📌 How QA bugs work", view=guide_view(),
+                made = await forum.create_thread(name="📌 How to report a bug", view=guide_view(),
                                                  allowed_mentions=NONE)
                 th = made.thread
                 db.kv_set("qa_guide_thread", th.id)
             else:
                 await th.get_partial_message(th.id).edit(view=guide_view())
+                if th.name != "📌 How to report a bug":
+                    await th.edit(name="📌 How to report a bug")
             if not th.flags.pinned:
                 await th.edit(pinned=True)
         except discord.HTTPException as e:
@@ -467,7 +502,7 @@ class QA(commands.Cog):
     # ---------- commands (Staff HQ) ----------
     group = app_commands.Group(name="qa", description="QA bugs", default_permissions=discord.Permissions(administrator=True))
 
-    @group.command(name="import", description="Copy the open bugs from the old QA server into #qa-bugs (once)")
+    @group.command(name="import", description="Copy the open bugs from the old QA server into #bug-reports (once)")
     async def qa_import(self, interaction: discord.Interaction, go: bool = False):
         if not (hqmod.is_boss(interaction.user.id) or interaction.user.id in hqmod.devs()):
             return await interaction.response.send_message("Kian and Dalz only.", ephemeral=True)
@@ -486,7 +521,7 @@ class QA(commands.Cog):
             if await self.import_one(th):
                 done += 1
             await asyncio.sleep(1.2)
-        await interaction.followup.send(f"Copied {done} bugs into {self.forum().mention if self.forum() else '#qa-bugs'}.",
+        await interaction.followup.send(f"Copied {done} bugs into {self.forum().mention if self.forum() else '#bug-reports'}.",
                                         ephemeral=True)
 
 

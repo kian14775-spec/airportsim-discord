@@ -3,7 +3,7 @@
 Monday 06:00 UTC: one crew report per Supervisor (their crew's week: active days, Miles, open missions, leave,
 red flags) in the team's -leads channel, with "Add a note". Monday 18:00 (or sooner when every Supervisor in the
 team added a note): the Head's team report (team numbers + the Supervisors' notes + people with no Supervisor),
-"Add a note". Tuesday 06:00 (or sooner when every Head noted): the Director's Monday brief (DM + #management).
+"Add a note". Tuesday 06:00 (or sooner when every Head noted): the Director's Monday brief (DM + #leadership).
 All reports are about the week that just ended.
 """
 from __future__ import annotations

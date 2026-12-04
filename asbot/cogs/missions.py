@@ -116,7 +116,7 @@ class MediaButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:me
         if self.act == "submit":
             s = crew.get(interaction.user.id)
             if not (s and s.status == "active" and s.team == "media"):
-                return await interaction.response.send_message("The Media desk is for the Media Team.", ephemeral=True)
+                return await interaction.response.send_message("The Content desk is for the Content Team.", ephemeral=True)
             return await interaction.response.send_modal(SubmitModal(cog))
         r = ms.media(self.rid)
         if r is None or not cog.may_approve(interaction.user.id, r["user_id"]):
@@ -329,7 +329,7 @@ class Missions(commands.Cog):
 
     async def media_submit(self, user: discord.abc.User, link: str, note: str) -> str:
         if not is_on():
-            return "The Media desk opens on launch day."
+            return "The Content desk opens on launch day."
         rid, err = ms.submit(user.id, link, note)
         if err:
             return err
@@ -349,8 +349,8 @@ class Missions(commands.Cog):
             ms.set_media_post(rid, made.thread.id, made.message.id)
         except discord.HTTPException as e:
             log.warning("media %s post: %s", rid, e)
-            return "Saved, but I couldn't post it on the Media desk. Tell Kian."
-        return f"Sent to the Media desk ({made.thread.mention}). It counts as an active day already."
+            return "Saved, but I couldn't post it on the Content desk. Tell Kian."
+        return f"Sent to the Content desk ({made.thread.mention}). It counts as an active day already."
 
     async def media_decide(self, actor: discord.abc.User, rid: int, ok: bool, reason: str = "") -> str:
         r = ms.media(rid)
@@ -381,9 +381,9 @@ class Missions(commands.Cog):
         if ch is None:
             return False
         user = self.bot.get_user(r["user_id"])
-        who = user.display_name if user else "our Media Team"
+        who = user.display_name if user else "our Content Team"
         try:
-            msg = await ch.send(f"🎬 New from the Media Team ({who}):\n{r['link']}", allowed_mentions=NONE)
+            msg = await ch.send(f"🎬 New from the Content Team ({who}):\n{r['link']}", allowed_mentions=NONE)
             if isinstance(ch, discord.TextChannel) and ch.is_news():
                 try:
                     await msg.publish()
@@ -429,7 +429,7 @@ class Missions(commands.Cog):
         shipped = "\n".join(f"· [{line}]({url})" for _, line, url in logs[:8]) or "No dev-logs this week."
         ideas = ("\n".join(f"· Clip: {line}" for _, line, _ in logs[:3]) if logs else
                  "· Your best landing or takeoff\n· A 20-second tour of one job\n· Screenshot of the week")
-        parts = [cards.title(f"Media brief · week {week_no(week)}", "What shipped, and what to make this week."),
+        parts = [cards.title(f"Content brief · week {week_no(week)}", "What shipped, and what to make this week."),
                  cards.divider(), cards.section("What shipped", shipped), cards.section("What to clip", ideas)]
         if "media" in quiet:
             parts.append(cards.small("Last week was quiet, so the bar was 2 days instead of 3."))
@@ -443,7 +443,7 @@ class Missions(commands.Cog):
             return False
         old = db.kv_get("media_brief_thread")
         try:
-            made = await forum.create_thread(name=f"📌 Media brief · week {week_no(week)}", view=self.brief_view(week, logs, quiet),
+            made = await forum.create_thread(name=f"📌 Content brief · week {week_no(week)}", view=self.brief_view(week, logs, quiet),
                                              applied_tags=self.tags(forum, "Brief"), allowed_mentions=NONE)
         except discord.HTTPException as e:
             log.warning("media brief: %s", e)

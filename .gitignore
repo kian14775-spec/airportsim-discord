@@ -12,3 +12,5 @@ __pycache__/
 *.tmp
 .pytest_cache/
 /_local/
+/assets/banners/sign_*.png
+/assets/banners/board_*.png

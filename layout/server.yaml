@@ -27,7 +27,7 @@ roles:  # top to bottom. Existing roles are only referenced (name only = the bot
   - {key: trial_mod,    name: Trial Moderator}
   - {key: support_team, name: Support Team}
   - {key: qa_team,      name: QA Team, hoist: true}      # step 8: new teams (mirrored from Staff HQ seats)
-  - {key: media_team,   name: Media Team, hoist: true}
+  - {key: media_team,   name: Content Team, hoist: true, was: ["Media Team"]}
   - {key: pr_team,      name: Public Relations Team, was: [PR Team], external: true}   # departments (config/bot.yaml duty:)
   - {key: qa,           name: Quality Assurance, was: [QA], external: true}
   - {key: star_program, name: Star Program, external: true}   # creators, not staff

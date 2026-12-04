@@ -52,7 +52,7 @@ HELPER_ON = "🎧 **The Support Agent is talking to them. Don't reply yet** (or 
 DESK_OF = {"help": "help_desk", "livery": "help_desk", "other": "help_desk", "purchase": "help_desk",
            "bug": "help_desk", "report": "reports", "appeal": "appeals"}
 ISSUE_TOPICS = ("help", "livery", "bug", "purchase", "other")   # topics where a known issue can be the answer
-DESKS = {"help_desk": "Help desk", "reports": "Reports", "appeals": "Appeals"}
+DESKS = {"help_desk": "Tickets", "reports": "Player reports", "appeals": "Appeals"}
 RESOLUTIONS = {"solved_staff": "Solved by staff", "solved_answer": "Solved by an answer",
                "dev_fix": "Needs a dev fix", "duplicate": "Duplicate", "no_reply": "No reply", "spam": "Spam"}
 NO_CREDIT = {"solved_answer", "duplicate", "spam", "no_reply"}
@@ -947,28 +947,46 @@ class Tickets(commands.Cog):
         line = f"**{len(waiting)}** waiting · **{len(rows)}** open · **{len(points.on_duty_ids())}** on duty"
         if oldest:
             line += f" · oldest <t:{int(oldest)}:R>"
-        how = {"help_desk": "Help, purchase and other tickets. The member is in their DMs; you type in the post.",
-               "reports": "Reports about players and members. Check the proof, act, then close with what you did.",
-               "appeals": "Senior Support and up. Never handled by whoever gave the punishment."}[desk]
+        how = {"help_desk": "Players asking for help (game help, purchases, anything else). Every ticket is one post "
+                            "here. The player is in their DMs; you type in the post and the bot sends it.",
+               "reports": "Reports about players or members. Check the proof, act with a reason, then close with "
+                          "what you did.",
+               "appeals": "Players asking for a punishment to be lifted. Senior Support and up, and never the "
+                          "person who gave the punishment."}[desk]
+        who = {"help_desk": "Support Team (Trainees with their buddy) and the bosses.",
+               "reports": "Support Team and the bosses.", "appeals": "Senior Support and up, and the bosses."}[desk]
+        g = self.hq()
+        page = db.kv_get("hb:support")
+        more = f"The full guide: https://discord.com/channels/{g.id}/{page}" if (g and page) else ""
+        parts = [cards.title(f"How {DESKS[desk].lower()} work", how),
+                 cards.text(f"**Who uses it:** {who}")]
+        if not desks_live():
+            return cards.CardView(cards.container(
+                *parts, cards.divider(),
+                cards.text("**Tickets arrive here from launch day.** Until then players are helped in the main "
+                           "server, and this post shows how it will work."),
+                cards.small(more or "The full guide is in the handbook."), accent=ui.NEUTRAL))
         return cards.CardView(cards.container(
-            cards.title(DESKS[desk], how),
-            cards.text(line),
+            *parts, cards.text(line),
             cards.divider(),
             cards.row(QueueButton("next", desk), QueueButton("mine", desk), ticketlist.BrowseButton()),
             cards.small("Take next = the oldest ticket you're allowed to handle. Start a message with // for a "
-                        "staff-only note. Close now asks how it was solved."),
+                        "staff-only note. Close asks how it was solved." + (f" {more}" if more else "")),
             accent=ui.NEUTRAL))
 
     async def post_queues(self) -> None:
-        """One pinned card per HQ desk. Only once the desks are live, so HQ never shows a desk that isn't used."""
+        """One pinned "how this works" card per HQ desk. Before launch it explains the desk (no buttons) and is
+        only written once per start; from launch day it carries the live queue and the buttons."""
         g = self.hq()
-        if not desks_live():
+        live = desks_live()
+        if not live and getattr(self, "_queues_shown", False):
             return
+        self._queues_shown = not live
         for key in DESKS:
             f = channel(g, key) if g else None
             if isinstance(f, discord.ForumChannel):
                 try:
-                    await cards.forum_card(f"desk_{key}", f, f"How the {DESKS[key].lower()} works",
+                    await cards.forum_card(f"desk_{key}", f, f"📌 How {DESKS[key].lower()} work",
                                            self.queue_view(key))
                 except discord.HTTPException as e:
                     log.warning("desk card %s: %s", key, e)

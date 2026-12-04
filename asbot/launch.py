@@ -3,7 +3,7 @@
 Kian presses Launch in Staff HQ (/launch, asks twice). In one go:
   1. old staff: the old staff roles come off in main, Alumni goes on, one thank-you DM each
   2. the launch switches go on for good (core.LAUNCH_SWITCHES: HQ desks, Control Tower only, HQ door locked,
-     team roles only from HQ seats, main logs -> HQ #ops-log / #member-log, Missions + Media desk + Monday reports)
+     team roles only from HQ seats, main logs -> HQ #staff-actions / #chat-log, Missions + Media desk + Monday reports)
   3. the old staff channels in main move into a locked ARCHIVE (nothing is deleted); #creators-room moves to CREATE
   4. a hiring round opens for every team, the same minute
   5. the launch message goes in #announcements

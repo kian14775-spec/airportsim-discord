@@ -1,110 +1,110 @@
 {
   "cat:hq_start": {
-    "name": "START"
+    "name": "WELCOME"
   },
   "ch:start_here": {
-    "name": "start-here",
-    "topic": "The Handbook, the Crew Agreement and your crew ID. Start here."
+    "name": "👋・start-here",
+    "topic": "Your first 5 minutes: sign the Crew Agreement, read your team's page, open My Desk."
+  },
+  "ch:handbook": {
+    "name": "📘・handbook",
+    "topic": "Everything about working here, one page per post. Read-only."
   },
   "ch:crew_notices": {
-    "name": "crew-notices",
-    "topic": "Staff-wide news only: promotions, Staff of the Week, changes. The bot posts here."
+    "name": "📢・staff-news",
+    "topic": "Promotions, Staff of the Week and changes for everyone. Only the bot and Kian post here."
   },
   "cat:hq_crew": {
     "name": "CREW"
   },
   "ch:crew_room": {
-    "name": "crew-room",
-    "topic": "Talk to the crew. People only, the bot never posts here."
+    "name": "💬・crew-chat",
+    "topic": "Talk to the rest of the staff: questions, ideas, off-topic."
   },
   "ch:duty_board": {
-    "name": "duty-board",
-    "topic": "Sign on / off, My Desk, missions."
+    "name": "🛫・duty-board",
+    "topic": "Sign on when you work, open My Desk, see who's on."
   },
   "cat:hq_qa": {
-    "name": "QA"
-  },
-  "ch:test_sessions": {
-    "name": "test-sessions",
-    "topic": "Test session cards. Build notes are on each card."
+    "name": "QA TEAM"
   },
   "ch:qa_bugs": {
-    "name": "qa-bugs",
-    "topic": "Every bug is one post. The card on it says what to press."
+    "name": "🐞・bug-reports",
+    "topic": "Every bug is one post: report it, reproduce it, verify the fix."
+  },
+  "ch:test_sessions": {
+    "name": "🧪・test-sessions",
+    "topic": "Upcoming test sessions: join one, get reminders, test together."
   },
   "ch:qa_leads": {
-    "name": "qa-leads",
-    "topic": "QA Supervisors + Head of QA: approvals, check-ins, reports."
+    "name": "🔒・qa-supervisors",
+    "topic": "For QA Supervisors and the Head of QA: approvals, Monday reports, planning test sessions."
   },
   "cat:hq_support": {
-    "name": "SUPPORT"
+    "name": "SUPPORT TEAM"
   },
   "ch:help_desk": {
-    "name": "help-desk",
-    "topic": "Help, purchase and other tickets. Press Take next ticket on the pinned card."
+    "name": "🎫・tickets",
+    "topic": "Player help tickets (help, purchases, bugs): take the next one, reply through the bot."
   },
   "ch:reports": {
-    "name": "reports",
-    "topic": "Reports about players and members."
+    "name": "🚩・player-reports",
+    "topic": "Reports about players or members: check the proof, act, close."
   },
   "ch:appeals": {
-    "name": "appeals",
-    "topic": "Appeals. Senior Support and up. Never handled by whoever gave the punishment."
+    "name": "⚖️・appeals",
+    "topic": "Players asking for a punishment to be lifted. Senior Support and up, never the person who gave it."
   },
   "ch:support_leads": {
-    "name": "support-leads",
-    "topic": "Support Supervisors + Head of Support: approvals, check-ins, reports."
+    "name": "🔒・support-supervisors",
+    "topic": "For Support Supervisors and the Head of Support: approvals and Monday reports."
   },
   "cat:hq_media": {
-    "name": "MEDIA"
+    "name": "CONTENT TEAM"
   },
   "ch:media_desk": {
-    "name": "media-desk",
-    "topic": "The weekly brief is pinned. Submit clips and posts here."
+    "name": "🎬・content-desk",
+    "topic": "This week's brief and where you send your clips and posts."
   },
   "ch:media_leads": {
-    "name": "media-leads",
-    "topic": "Media Supervisors + Head of Media: approvals, check-ins, reports."
-  },
-  "cat:hq_dev": {
-    "name": "DEVELOPERS"
-  },
-  "ch:dev_desk": {
-    "name": "dev-desk",
-    "topic": "Kian + Dalz: the live board and your day."
-  },
-  "ch:dev_board": {
-    "name": "dev-board",
-    "topic": "One post per item. Searchable. The bot keeps it up to date."
-  },
-  "ch:livery_review": {
-    "name": "livery-review",
-    "topic": "Player liveries waiting for review. One card, the next one up."
+    "name": "🔒・content-supervisors",
+    "topic": "For Content Supervisors and the Head of Content: approvals and Monday reports."
   },
   "cat:hq_tower": {
     "name": "CONTROL TOWER"
   },
   "ch:control_tower": {
-    "name": "control-tower",
-    "topic": "One live card per incident. Claim it, contain it, resolve it."
+    "name": "🛰・control-tower",
+    "topic": "Live safety incidents in the main server (raids, hacked accounts, reports): claim, act, resolve."
   },
   "ch:ops_log": {
-    "name": "ops-log",
-    "topic": "What staff and the bot did. Read-only."
+    "name": "📜・staff-actions",
+    "topic": "A record of every action staff and the bot take, so anything can be checked later. Read-only."
   },
   "ch:member_log": {
-    "name": "member-log",
-    "topic": "Main server after launch: deleted and edited messages, joins, leaves. Read-only."
+    "name": "👁・chat-log",
+    "topic": "Deleted and edited messages, joins and leaves in the main server (from launch day). Read-only."
   },
   "cat:hq_mgmt": {
-    "name": "MANAGEMENT"
+    "name": "LEADERSHIP"
   },
   "ch:management": {
-    "name": "management",
-    "topic": "Heads, the Ops Manager and the Director."
+    "name": "🏛・leadership",
+    "topic": "Heads, the Ops Manager and the Director: plan and decide. The Monday brief lands here."
   },
   "ch:staff_files": {
-    "name": "staff-files",
-    "topic": "One private file per staff member. Heads open files through the bot."
+    "name": "🗂・staff-files",
+    "topic": "One private file per staff member: notes, warnings, history. Kian only."
+  },
+  "cat:hq_dev": {
+    "name": "DEVELOPERS"
+  },
+  "ch:dev_desk": {
+    "name": "🛠・dev-desk",
+    "topic": "Kian and Dalz's live board of everything waiting on the game."
+  },
+  "ch:dev_board": {
+    "name": "📋・dev-board",
+    "topic": "One post per dev item, searchable. The bot keeps each post up to date."
   }
 }

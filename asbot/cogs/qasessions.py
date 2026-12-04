@@ -5,7 +5,7 @@ Rules + table: asbot/qasessions.py. Bugs logged in a session are normal QA bug c
   Senior duty) and one card per
   session: time in everyone's own clock, the checklist, Join 3/8 / Leave / Cancel.
 - 24 h + 15 min before: a DM to everyone who joined. At the start: a thread on the card with **I'm here**,
-  **Log a bug**, **I tested the list**. At the end: a debrief in the thread + #qa-leads, Miles to the ones who earned it.
+  **Log a bug**, **I tested the list**. At the end: a debrief in the thread + #qa-supervisors, Miles to the ones who earned it.
 """
 from __future__ import annotations
 
@@ -61,14 +61,32 @@ def roll_view(r) -> cards.CardView:
         accent=ui.SLATE))
 
 
-def guide_view() -> cards.CardView:
+def upcoming() -> list:
+    qs.tables()
+    return db.q("SELECT * FROM qa_sessions WHERE state IN ('planned', 'live') ORDER BY start")
+
+
+def guide_view(rows=None) -> cards.CardView:
+    """#test-sessions: the upcoming sessions and how to join. Planning lives on My Desk and in #qa-supervisors."""
+    rows = upcoming() if rows is None else rows
+    gid = hq_id()
+
+    def line(r) -> str:
+        joined = len(qs.jl(r["joined"]))
+        live = "🟢 **Live now** · " if r["state"] == "live" else ""
+        link = f" · [open](https://discord.com/channels/{gid}/{r['channel_id']}/{r['msg_id']})" \
+            if (gid and r["channel_id"] and r["msg_id"]) else ""
+        return (f"{live}**{r['title']}** · <t:{int(r['start'])}:F> (<t:{int(r['start'])}:R>) · "
+                f"{joined}/{r['slots']} joined{link}")
+
     return cards.CardView(cards.container(
-        cards.title("Test sessions", "Planned testing together on the test build."),
-        cards.text("**Join** a session below. You get a DM 24 h and 15 min before.\nWhen it starts, a thread opens on "
-                   "the card: press **I'm here**, test the list, log bugs from the thread.\nMiles go to everyone on "
-                   "the roll call who logged a bug or finished the list."),
-        cards.small("Senior QA and up plan sessions."),
-        cards.row(PlanButton()), accent=ui.SLATE))
+        cards.title("Upcoming test sessions", "Testing together on the test build. Times show in your own time."),
+        cards.text("\n".join(line(r) for r in rows[:10]) if rows else "No sessions planned right now."),
+        cards.divider(),
+        cards.text("**Join** on a session's card. You get a DM 24 hours and 15 minutes before. When it starts, a thread "
+                   "opens on the card: press **I'm here**, test the list, and report bugs from the thread. Miles go "
+                   "to everyone on the roll call who reported a bug or finished the list."),
+        cards.small("Senior QA and up plan sessions from My Desk."), accent=ui.SLATE))
 
 
 def debrief_text(r, d: dict) -> str:
@@ -229,7 +247,15 @@ class QASessions(commands.Cog):
             log.warning("qa session %s post: %s", sid, e)
             return None
         qs.set_message(sid, room.id, msg.id)
+        await self.update_board()
         return msg
+
+    async def update_board(self) -> None:
+        room = self.room()
+        if room is None:
+            return
+        msg = await cards.post_card("qa_sessions", room, guide_view())
+        await cards.pin_quietly(msg)
 
     async def refresh(self, sid: int) -> None:
         r = qs.get(sid)
@@ -240,6 +266,7 @@ class QASessions(commands.Cog):
             await ch.get_partial_message(r["msg_id"]).edit(view=card_view(r), allowed_mentions=NONE)
         except discord.HTTPException as e:
             log.warning("qa session %s refresh: %s", sid, e)
+        await self.update_board()
 
     async def start(self, sid: int) -> None:
         r = qs.get(sid)
@@ -294,14 +321,7 @@ class QASessions(commands.Cog):
     @guarded
     async def loop(self):
         if not self.loop.current_loop:
-            room = self.room()
-            if room:
-                msg = await cards.post_card("qa_sessions", room, guide_view())
-                if msg and not msg.pinned:
-                    try:
-                        await msg.pin()
-                    except discord.HTTPException as e:
-                        log.warning("qa sessions guide pin: %s", e)
+            await self.update_board()
         for sid, act in qs.due(db.now()):
             r = qs.get(sid)
             if act == "r24":

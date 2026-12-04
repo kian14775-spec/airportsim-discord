@@ -20,7 +20,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, db, devboard as dv, ui
+from .. import cards, db, devboard as dv, hqart, hqguide, ui
 from ..core import channel, guarded
 from . import hq as hqmod
 
@@ -500,33 +500,31 @@ class DevDesk(commands.Cog):
     # ---------- the live board ----------
     def board_view(self) -> cards.CardView:
         b = dv.board(dev_ids())
-        c = b["counts"]
+
+        items = dv.open_items()      # ordered by priority, then oldest: each item is listed once
+        cols = {dv.STATUSES[s]: [hqart.DevCard(dv.code(r["id"]), r["title"], r["priority"])
+                                 for r in items if r["status"] == s] for s in dv.OPEN}
+        art = cards.art("board_dev", hqart.dev_board(cols))
 
         def line(r):
             th = f" <#{r['thread_id']}>" if r["thread_id"] else ""
-            return f"{dv.DOT[r['priority']]} {dv.code(r['id'])} {r['title'][:60]}{th}"
+            who = f" · {self.short_name(r['owner'])}" if r["owner"] else " · nobody yet"
+            return f"{dv.DOT[r['priority']]} **{dv.code(r['id'])}** {r['title'][:60]}{who}{th}"
 
-        parts = [cards.title("Dev Desk", f"**{c['new']}** new · **{c['planned']}** planned · **{c['doing']}** doing · "
-                                         f"**{c['ready']}** ready for the update"), cards.divider()]
-        if b["p1"]:
-            parts.append(cards.section("🔴 P1 now", "\n".join(line(r) for r in b["p1"][:6])))
-        if b["questions"]:
-            parts.append(cards.section("Questions waiting", "\n".join(line(r) for r in b["questions"][:5])))
-        for uid, rows in b["waiting"].items():
-            if rows:
-                parts.append(cards.section(f"On {self.short_name(uid)}", "\n".join(line(r) for r in rows[:6])))
-        if b["nobody"]:
-            parts.append(cards.section("Nobody's yet", "\n".join(line(r) for r in b["nobody"][:6])))
-        if b["ready"]:
-            parts.append(cards.section("Next update", "\n".join(line(r) for r in b["ready"][:8])))
-        if b["oldest"]:
-            parts.append(cards.small(f"Oldest open: {dv.code(b['oldest']['id'])}, {b['age_days']:.0f} days"))
-        if not dv.open_items():
+        g = self.hq()
+        parts = []
+        if items:
+            shown = items[:12]
+            parts.append(cards.section("Open items", "\n".join(line(r) for r in shown)
+                                       + (f"\n-# + {len(items) - 12} more in the dev board" if len(items) > 12 else "")))
+            if b["oldest"] and b["age_days"] >= 1:
+                parts.append(cards.small(f"Oldest open: {dv.code(b['oldest']['id'])}, {b['age_days']:.0f} days"))
+        else:
             parts.append(cards.text("Nothing open. Items arrive by themselves from tickets and Raise it, or press "
                                     "**Add item** (also `/dev add`)."))
-        parts += [cards.divider(), cards.row(BoardButton("add"), BoardButton("mine")),
-                  cards.small("P1 = DM straight away. Everything else is one line in your Your day DM.")]
-        return cards.CardView(cards.container(*parts, accent=ui.NEUTRAL))
+        parts += [cards.row(BoardButton("add"), BoardButton("mine")), cards.divider(),
+                  *hqguide.guide_section("dev_desk", g.id if g else None)]
+        return cards.CardView(cards.container(*parts, banner_name=art))
 
     def short_name(self, uid: int) -> str:
         u = self.bot.get_user(uid)
@@ -543,7 +541,8 @@ class DevDesk(commands.Cog):
         g = self.hq()
         desk = channel(g, "dev_desk") if g else None
         if desk:
-            await cards.post_card("dev_desk_board", desk, self.board_view())
+            view = self.board_view()
+            await cards.post_card("dev_desk_board", desk, view, banners=("board_dev",))
         self.dirty = False
 
     @tasks.loop(minutes=2)

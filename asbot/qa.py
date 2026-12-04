@@ -1,6 +1,6 @@
-"""QA bug cards (Staff HQ #qa-bugs, step 5a): the rules + the table. cogs/qa.py does the Discord side.
+"""QA bug cards (Staff HQ #bug-reports, step 5a): the rules + the table. cogs/qa.py does the Discord side.
 
-One bug = one post in #qa-bugs with a card that says what to press:
+One bug = one post in #bug-reports with a card that says what to press:
     New -> Reproduced (2 testers, never the reporter) -> With devs (Senior QA+ confirms + picks S1-S4;
     a Dev Desk item is made, P = S) -> Fixed (the dev marks the item Ready / Shipped) -> Verified (a tester
     who isn't the dev who fixed it) -> closed.

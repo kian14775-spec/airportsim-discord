@@ -15,7 +15,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, timeline, tower as tw, ui
+from .. import cards, crew, db, hqart, hqguide, timeline, tower as tw, ui
 from ..core import channel, guarded, is_staff, log, main_guild_id
 from . import hq as hqmod
 
@@ -507,15 +507,21 @@ class Tower(commands.Cog):
         ch = channel(g, "control_tower") if g else None
         if ch is None:
             return
-        head, duty, yl = self.status_text(now)
-        shown = f"{ch.id}|{head}|{duty}|{yl}"
+        head, duty, _ = self.status_text(now)
+        rows, y = tw.open_list(), tw.yesterday(now)
+        state = hqart.TowerState(open_by_sev={s: sum(1 for r in rows if r["sev"] == s) for s in (1, 2, 3)},
+                                 on_duty=len(tw.on_duty(crew.all_seats())), y_incidents=y["incidents"],
+                                 y_resolved=y["resolved"], y_tickets_in=y["tickets_in"],
+                                 y_tickets_closed=y["tickets_out"], y_bugs=y["bugs"], y_timeouts=y["noise"])
+        shown = f"{ch.id}|v2|{state}|{head}|{duty}"
         if db.kv_get("tower_status_shown") == shown and db.panel("tower_status"):
             return
+        art = cards.art("board_tower", hqart.tower_status(state))
         view = cards.CardView(cards.container(
-            cards.title("Control Tower", head), cards.text(duty), cards.divider(),
-            cards.section("Yesterday", yl),
-            cards.small("Updates by itself. One card per incident below: Claim it, act, Resolve. Press ? on a card.")))
-        msg = await cards.post_card("tower_status", ch, view)
+            *([cards.text(head)] if rows else []), cards.text(duty), cards.divider(),
+            *hqguide.guide_section("control_tower", g.id),
+            cards.small("Updates by itself. Press ? on an incident card for help."), banner_name=art))
+        msg = await cards.post_card("tower_status", ch, view, banners=(art,))
         db.kv_set("tower_status_shown", shown)
         await cards.pin_quietly(msg)
 
