@@ -122,7 +122,7 @@ class RpModal(discord.ui.Modal, title="Your airline / server"):
     async def on_submit(self, interaction: discord.Interaction):
         forum = channel(interaction.guild, "rp_servers")
         if not isinstance(forum, discord.ForumChannel):
-            return await interaction.response.send_message("rp-servers isn't set up yet.", ephemeral=True)
+            return await interaction.response.send_message("#private-servers isn't set up yet.", ephemeral=True)
         e = embed(self.name.value, self.about.value or None)
         e.add_field(name="How to join", value=self.join.value, inline=False)
         if self.fleet.value:
@@ -165,7 +165,7 @@ class Forums(commands.Cog):
 
     rp = app_commands.Group(name="rp", description="Your airline or private server post")
 
-    @rp.command(name="create", description="Make (or replace) your post in rp-servers")
+    @rp.command(name="create", description="Make (or replace) your post in #private-servers")
     @app_commands.choices(kind=[app_commands.Choice(name=k, value=k) for k in ("Airline", "Airport", "Cargo")])
     async def rp_create(self, interaction: discord.Interaction, kind: str, hiring: bool = False,
                         logo: discord.Attachment | None = None):

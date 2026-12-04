@@ -31,6 +31,7 @@ ping_roles:
   - {role: ping_devlogs,       label: Dev logs,      description: Changelogs, polls and sneak peeks}
   - {role: ping_polls,         label: Polls,         description: Vote on what comes next}
   - {role: ping_socials,       label: Socials,       description: New posts on our socials}
+  - {role: ping_hiring,        label: Hiring alerts, description: When staff hiring opens}
 
 # Platform menu (pick one)
 platform_roles:
@@ -263,7 +264,7 @@ creators:                   # creator pipeline (cogs/creators.py)
   live_cooldown_hours: 4    # Going live: once per this many hours
 
 bugs:                       # bug -> fix loop (cogs/bugs.py)
-  forum: feedback           # layout key of ideas-and-bugs
+  forum: feedback           # layout key of #ideas (was ideas-and-bugs)
   bug_tag: Bug
   confirmed_tag: Confirmed
   fixed_tag: Fixed
@@ -324,7 +325,7 @@ guide:                      # the staff guide (cogs/duty.py): pinned in #staff-c
   qa:
     title: QA and bugs
     body: |
-      Every post tagged **Bug** in #ideas-and-bugs gets a small QA card.
+      Every post tagged **Bug** in #ideas (staff set the tag) gets a small QA card.
       Test it in game, then press **I can reproduce** or **Can't reproduce**. Already reported? **Duplicate** and paste the link.
       The first confirm adds the **Confirmed** tag and tells the reporter. Devs press **Fixed next update**.
       When the game updates, the bot marks fixed bugs **Done** and tells everyone who reported or upvoted them. Your confirmed bugs give you points again when they're fixed.

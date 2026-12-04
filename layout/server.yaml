@@ -15,19 +15,25 @@
 
 roles:  # top to bottom. Existing roles are only referenced (name only = the bot never
         # changes their colour or permissions). Missing ones get created.
+  - {key: director,     name: Director}       # Kian (step 1): Administrator
   - {key: founder,      name: Founder}
   - {key: owner,        name: Owner}
   - {key: co_owner,     name: Co Owner}
   - {key: admin,        name: Admin, external: true}
   - {key: board,        name: Airport Board}
+  - {key: management,   name: Management, hoist: true}   # step 8: Heads + Ops Manager (mirrored from Staff HQ)
   - {key: developer,    name: Developer}
   - {key: moderator,    name: Server Moderator}
   - {key: trial_mod,    name: Trial Moderator}
   - {key: support_team, name: Support Team}
+  - {key: qa_team,      name: QA Team, hoist: true}      # step 8: new teams (mirrored from Staff HQ seats)
+  - {key: media_team,   name: Media Team, hoist: true}
   - {key: pr_team,      name: Public Relations Team, was: [PR Team], external: true}   # departments (config/bot.yaml duty:)
   - {key: qa,           name: Quality Assurance, was: [QA], external: true}
   - {key: star_program, name: Star Program, external: true}   # creators, not staff
   # (live order 2026-10-26: Admin sits under Co Owner; teams + perks sit here, between staff and Traveler)
+  - {key: on_duty,      name: On Duty, color: "#2ECC71"}   # step 8: given by Sign on in Staff HQ
+  - {key: alumni,       name: Alumni}          # step 8: former staff (a thank-you, no power)
   - {key: livery_winner,      name: Livery of the Month, color: "#F1C40F"}
   - {key: verified,     name: Traveler}          # given on verify (Bloxlink or the bot)
   - {key: plat_pc,      name: PC}
@@ -50,6 +56,10 @@ categories:
   - key: top
     top: true           # no section header: sits above everything
     channels:
+      - key: honeypot
+        name: dont-post-here
+        perms: trap
+        topic: "Don't post here. This channel catches hacked accounts: posting here removes you from the server."
       - key: welcome
         name: rules-and-verify
         was: [rules-and-verify, information, verify]
@@ -71,17 +81,17 @@ categories:
     channels:
       - {key: support, name: support, was: [support, support-center], topic: "Need help? Use the menu below."}
       - key: feedback
-        name: ideas-and-bugs
+        name: ideas
         was: [ideas-and-bugs, feedback, suggestions]
         type: forum
         perms: forum
         require_tag: true
-        topic: Ideas, bugs and UI suggestions. Vote on the ones you like.
-        tags: [Suggestion, Bug, UI, New*, Under review*, Confirmed*, Planned*, Fixed*, Done*]   # Confirmed = QA reproduced it, Fixed = in the next update   # * = only staff can set
+        topic: Ideas for the game. Vote on the ones you like. Found a bug? Report it privately in #support.
+        tags: [Suggestion, Bug*, UI, New*, Under review*, Confirmed*, Planned*, Fixed*, Done*]   # Confirmed = QA reproduced it, Fixed = in the next update   # * = only staff can set
 
   - key: community
-    name: ENGAGE
-    was: [TALK]
+    name: COMMUNITY
+    was: [TALK, ENGAGE]
     perms: members
     channels:
       # perms_extra = staff's hand-made member perms (no images in general, no reactions/polls/threads), kept on apply
@@ -114,11 +124,11 @@ categories:
         topic: Templates are in the pinned post. Share your liveries here.
         tags: [Template, Showcase, WIP]
       - key: rp_servers
-        name: rp-servers
+        name: private-servers
         was: [rp-servers, airlines]
         type: forum
         require_tag: true
-        topic: One post per airline or private server. Name, fleet, how to join.
+        topic: One post per private server or airline. Name, what you do, how to join.
         tags: [Airline, Airport, Cargo, Hiring]
 
   - key: staff
@@ -157,6 +167,9 @@ presets:
     "@everyone": {allow: [view_channel, read_message_history],
                   deny: [send_messages, add_reactions, create_public_threads, create_private_threads]}
     staff:       {allow: [send_messages]}
+  trap:             # honeypot: anyone can post, posting = softban (cogs/tower.py)
+    "@everyone": {allow: [view_channel, read_message_history, send_messages],
+                  deny: [add_reactions, attach_files, create_public_threads, create_private_threads, mention_everyone]}
   readonly:         # verified members read, staff post
     "@everyone": {deny: [view_channel]}
     verified:    {allow: [view_channel, read_message_history, add_reactions],

@@ -412,6 +412,28 @@ def test_guard_contain_opens_staff_nuke():
     assert ls.await_count == 2, "tower_only off: main #alerts still gets the card"
 
 
+def test_honeypot_warning_posted_once():
+    fresh()
+    bot = FakeBot()
+    bot.guilds[int(os.environ["GUILD_ID"])] = FakeGuild(int(os.environ["GUILD_ID"]))
+    cog = tower_cog(bot)
+    pot = NS(id=4321)
+    posted = []
+
+    async def post(name, ch, view):
+        posted.append(name)
+        db.set_panel(name, ch.id, 99)
+        return NS(id=99)
+
+    with mock.patch.object(tmod, "channel", return_value=pot), mock.patch.object(tmod.cards, "post_card", post), \
+            mock.patch.object(tmod.cards, "pin_quietly", new=mock.AsyncMock()):
+        run(cog.honeypot_card())
+        run(cog.honeypot_card())
+    assert posted == ["honeypot_warning"]
+    with mock.patch.object(tmod, "channel", return_value=None):
+        run(cog.honeypot_card())   # no channel yet: nothing happens
+
+
 def test_wiring():
     assert '"asbot.cogs.tower"' in (ROOT / "bot.py").read_text(encoding="utf-8")
     assert "@guarded" in (ROOT / "asbot/cogs/tower.py").read_text(encoding="utf-8")

@@ -460,6 +460,23 @@ class Tower(commands.Cog):
             await self.refresh(iid)
         if int(now // 60) % 5 == 0 or not db.kv_get("tower_status_shown"):
             await self.status_card(now)
+        await self.honeypot_card()
+
+    async def honeypot_card(self) -> None:
+        """The pinned warning in #dont-post-here (main). Posted once per channel; the listener ignores bot posts."""
+        g = self.main()
+        pot = channel(g, "honeypot") if g else None
+        if pot is None or (db.kv_get("honeypot_card_shown") == pot.id and db.panel("honeypot_warning")):
+            return
+        view = cards.CardView(cards.container(
+            cards.title("⚠️ Don't post here", "This channel catches hacked accounts and spam bots."),
+            cards.text("Anything posted here is deleted and the account is **removed from the server** right away. "
+                       "Real people can join again with the server link, but please don't test it."),
+            cards.small("Want to chat? Use #general. Need help? Use #support.")))
+        msg = await cards.post_card("honeypot_warning", pot, view)
+        if msg:
+            db.kv_set("honeypot_card_shown", pot.id)
+            await cards.pin_quietly(msg)
 
     @loop.before_loop
     async def _ready(self):

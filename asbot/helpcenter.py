@@ -121,7 +121,7 @@ def render(text: str, guild=None) -> str:
             c = channel(guild, key)
             if c is not None:
                 return c.mention
-        return "#" + {"feedback": "ideas-and-bugs"}.get(key, key)
+        return "#" + {"feedback": "ideas"}.get(key, key)
     return re.sub(r"\{#([a-z_]+)\}", ch, text).strip()
 
 
