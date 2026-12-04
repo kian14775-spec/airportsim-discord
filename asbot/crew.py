@@ -389,8 +389,20 @@ def need_days(team_quiet: bool = False) -> int:
     return 2 if team_quiet else 3
 
 
-def week_status(user_id: int, week: str, need: int = 3) -> str:
-    """green (need+ days) / amber (need-1) / red / leave (on leave most of that week)."""
+def quiet_week(team: str | None, week: str) -> bool:
+    """Set on Monday for the week that just ended (missions.mark_quiet): almost no work came in for that team."""
+    return bool(team) and bool(int(db.kv_get(f"quiet:{team}:{week}", 0) or 0))
+
+
+def need_for(user_id: int, week: str) -> int:
+    s = get(user_id)
+    return need_days(quiet_week(s.team if s else None, week))
+
+
+def week_status(user_id: int, week: str, need: int | None = None) -> str:
+    """green (need+ days) / amber (need-1) / red / leave (on leave most of that week). The bar is 3 days,
+    2 in a quiet week for that person's team."""
+    need = need if need is not None else need_for(user_id, week)
     a, b = week_bounds(week)
     if leave_days_in(user_id, a, b) >= 4:
         return "leave"

@@ -205,6 +205,7 @@ duty:                       # Staff Duty: points for real work, weekly board, ch
     social_post:    {pts: 2, week_cap: 6, label: Post shared in socials}
     event_hosted:   {pts: 6, label: Event hosted}
     manual:         {pts: 0, label: Credit from a lead}
+    mission:        {pts: 3, label: Mission done}
 
 pulse:                      # keeping the server alive (cogs/pulse.py)
   live_count: false         # Kian deleted #playing-now on 2026-11-16: off (needs a live_count channel in the layout)
@@ -358,7 +359,8 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   desks_live: false                      # true = new tickets go to the HQ desks (help-desk, reports, appeals) instead of #inbox
   tower_only: false                      # true = raids/anti-nuke/hacked cards go to HQ #control-tower only, not main #alerts
   logs_to_hq: false                      # true = main #alerts/#actions -> HQ #ops-log, #activity -> HQ #member-log
-  # (all 5 switches above also turn on for good when Kian presses Launch: core.LAUNCH_SWITCHES)
+  crew_work: false                       # true = Missions, the Media desk and the Monday reports run (step 10)
+  # (all 6 switches above also turn on for good when Kian presses Launch: core.LAUNCH_SWITCHES)
   # Launch day (asbot/launch.py + cogs/launch.py, step 8 part 3): /launch preview, /launch go in Staff HQ.
   launch:
     old_roles: [admin, board, moderator, trial_mod, support_team, pr_team, qa]   # come off old staff (seated people keep theirs)
@@ -383,6 +385,19 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   # Control Tower incidents (asbot/tower.py + cogs/tower.py, step 7)
   tower: {idle_min: 30, bans_per_hour: 5, freeze_hours: 24, reports_needed: 3, reports_per_hour: 5,
           report_timeout_hours: 24}
+  # Step 10 (asbot/missions.py + cogs/missions.py + cogs/reports.py). Runs once crew_work is on (launch).
+  missions:
+    claim_hours: 48          # a claim with no proof goes back on the board after this
+    max_claims: 2            # missions one person can hold at once
+    max_open_per_team: 8     # the board never gets longer than this
+    unanswered_hours: 6      # a ticket nobody answered for this long becomes a mission
+    verify_days: 3           # a Fixed bug nobody verified for this long becomes a mission
+    player_bug_hours: 24     # a player bug post nobody checked for this long becomes a mission
+    faq_days: 14             # radar problems this recent with no FAQ answer become a mission
+    clips_per_week: 3        # clip missions from the week's dev-logs
+    pts: {ticket: 3, faq: 4, player_bug: 2, repro: 3, verify: 3, clip: 5}
+    quiet_below: {support: 5, qa: 3, media: 1}   # less incoming work than this last week = quiet: bar 2 days, not 3
+  reports: {crew_hour: 6, team_hour: 18, brief_hour: 30}   # hours after Monday 00:00 UTC (30 = Tuesday 06:00)
   # QA bug cards in #qa-bugs (asbot/qa.py). The old QA server is read-only for the bot: /qa import copies its open bugs.
   qa: {repro_needed: 2, solo_confirm_hours: 48, cant_limit: 3, needs_info_days: 7,
        import_guild: 1559237080322678804, import_forum: bug-reports}

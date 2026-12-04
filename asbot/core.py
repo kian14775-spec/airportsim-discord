@@ -116,7 +116,7 @@ ALERT_HOURS = 24
 
 
 # Step 8 part 3: launch switches. Off in config until Kian presses Launch in Staff HQ; then on for good.
-LAUNCH_SWITCHES = ("desks_live", "tower_only", "lock_door", "mirror_enforce", "logs_to_hq")
+LAUNCH_SWITCHES = ("desks_live", "tower_only", "lock_door", "mirror_enforce", "logs_to_hq", "crew_work")
 HQ_LOGS = {"log_security": "ops_log", "log_mod": "ops_log", "log_messages": "member_log"}   # main log -> HQ channel
 
 

@@ -11,8 +11,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, exits, growth, idcard, points, training, ui
-from ..core import cfg, guarded, http, is_staff, role as role_by_key, channel as channel_by_key
+from .. import cards, crew, db, exits, growth, idcard, missions, points, training, ui
+from ..core import cfg, guarded, http, is_staff, switch, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
@@ -152,7 +152,8 @@ class DeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hqd
               "training": ("Training", discord.ButtonStyle.primary),
               "trainees": ("My trainees", discord.ButtonStyle.secondary),
               "resign": ("Resign", discord.ButtonStyle.danger),
-              "unresign": ("Cancel resignation", discord.ButtonStyle.success)}
+              "unresign": ("Cancel resignation", discord.ButtonStyle.success),
+              "missions": ("Missions", discord.ButtonStyle.primary)}
 
     def __init__(self, act: str):
         label, style = self.LABELS[act]
@@ -256,6 +257,11 @@ class Desk(commands.Cog):
                 from .exits import ResignModal
                 return await it.response.send_modal(ResignModal())
             return await it.response.send_message(await ex.cancel(u), ephemeral=True)
+        if act == "missions":
+            mc = it.client.get_cog("Missions")
+            if mc is None:
+                return await it.response.send_message("Missions are off right now.", ephemeral=True)
+            return await mc.show(it)
         if act in ("training", "trainees"):
             g = it.client.get_cog("Growth")
             if g is None:
@@ -294,11 +300,12 @@ class Desk(commands.Cog):
         boss = crew.manager(uid, seats, hqmod.director(), hqmod.founders())
         wk = crew.this_week(now)
         n = len(crew.active_days(uid, wk))
+        need = crew.need_for(uid, wk)
         marks = week_marks(uid, now)
         dots = " ".join({"work": "🟩", "leave": "🟦", "none": "⬜", "future": "▫️"}[m] for m in marks)
         month0 = datetime.fromtimestamp(now, timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         a, _ = crew.week_bounds(wk)
-        fields = [("This week", f"{dots}\n**{n} of 3** active days" + (" ✅" if n >= 3 else ""), False),
+        fields = [("This week", f"{dots}\n**{n} of {need}** active days" + (" ✅" if n >= need else ""), False),
                   ("Miles", f"{crew.miles(uid, a)} this week · {crew.miles(uid, month0.timestamp())} this month", True),
                   ("Streak", f"{crew.streak(uid, wk)} green week(s)", True)]
         waiting = []
@@ -314,6 +321,10 @@ class Desk(commands.Cog):
         pr = growth.waiting_promos(uid, seats, hqmod.is_boss(uid))
         if pr:
             waiting.append(f"{len(pr)} promotion card(s) to answer in your -leads channel")
+        if switch("crew_work"):
+            mine = missions.mine(uid)
+            if mine:
+                waiting.append(f"{len(mine)} mission(s) you claimed (Missions)")
         if crew.open_shift(uid):
             waiting.append("You're signed on")
         going = exits.pending(uid)
@@ -343,6 +354,8 @@ class Desk(commands.Cog):
             v.add_item(DeskButton("training"))
         if training.trainees_of(uid, crew.all_seats()):
             v.add_item(DeskButton("trainees"))
+        if switch("crew_work"):
+            v.add_item(DeskButton("missions"))
         s = crew.get(uid)
         if s and s.status == "active":
             v.add_item(DeskButton("unresign" if exits.pending(uid) else "resign"))
@@ -574,9 +587,17 @@ class Desk(commands.Cog):
             cards.divider(),
             cards.section(f"On duty now ({len(on)})", on_txt),
             cards.section("Coverage, last 4 weeks (UTC 00 → 23)", sq + (f"\nNobody usually on: {self._hours(red)}" if red else "")),
+            *([cards.section("Missions open", self._missions_line(teams))] if switch("crew_work") else []),
             cards.divider(),
             cards.row(DeskButton("open"), DeskButton("on"), DeskButton("off"), DeskButton("leave"), HelpButton("board")),
             cards.small("Everything that's yours is on My Desk. Only you can see it.")))
+
+    @staticmethod
+    def _missions_line(teams: dict[str, str]) -> str:
+        n = {t: missions.count_open(t) for t in teams}
+        if not any(n.values()):
+            return "None right now. The bot adds them when it finds a gap."
+        return " · ".join(f"{name} {n[t]}" for t, name in teams.items()) + " (My Desk → Missions)"
 
     @staticmethod
     def _hours(hours: list[int]) -> str:
