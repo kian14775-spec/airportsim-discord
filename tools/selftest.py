@@ -1,6 +1,6 @@
 """Live self-test against the real server (run while the bot runs; safe, staff-only side effects).
 
-Checks: who can see what (unverified vs verified vs staff), the bot's role height,
+Checks: who can see what (step 8: everyone vs staff; Traveler is a badge), the bot's role height,
 inbox ticket post + tag changes + close, party voice create/remove, panels present.
 The test ticket post and party channel are deleted again at the end.
 
@@ -74,23 +74,27 @@ async def run(client: discord.Client):
         if c is None:
             check(False, f"#{key} missing")
             continue
-        unv = perms_for(c, [unverified] if unverified else [])
+        # Step 8 front door: Discord's rules screen + Onboarding are the gate, so a plain member (no Traveler)
+        # sees every public channel; Traveler is only a "Roblox linked" badge.
+        anyone = perms_for(c, [])
         ver = perms_for(c, [traveler])
         stf = perms_for(c, [traveler, mod])
         if key == "welcome":
-            check(unv.view_channel and not unv.send_messages, "unverified can read #welcome, can't type")
+            check(anyone.view_channel and not anyone.send_messages, "everyone can read #welcome, can't type")
         elif key in public:
-            check(not unv.view_channel, f"unverified can't see #{c.name}")
-            check(ver.view_channel, f"verified can see #{c.name}")
+            check(anyone.view_channel, f"everyone can see #{c.name}")
         else:
-            check(not ver.view_channel and stf.view_channel, f"#{c.name} is staff-only")
+            check(not anyone.view_channel and not ver.view_channel and stf.view_channel, f"#{c.name} is staff-only")
     for key in ("announcements", "devlogs", "socials", "support"):
-        check(not perms_for(ch(key), [traveler]).send_messages, f"members can't post in #{ch(key).name}")
-    check(perms_for(ch("chat"), [traveler]).send_messages, "members can chat in #chat")
-    check(perms_for(ch("feedback"), [traveler]).send_messages, "members can make posts in #feedback")
+        check(not perms_for(ch(key), []).send_messages, f"members can't post in #{ch(key).name}")
+    check(perms_for(ch("chat"), []).send_messages, "members can chat in #chat")
+    check(perms_for(ch("feedback"), []).send_messages, "members can make posts in #feedback")
+    pot = ch("honeypot")
+    check(pot is not None and perms_for(pot, []).send_messages, "#dont-post-here exists and catches posts")
 
     me = g.me.top_role
-    for key in ("verified", "ping_announcements", "ping_devlogs", "ping_socials", "ping_polls"):
+    for key in ("verified", "ping_announcements", "ping_devlogs", "ping_socials", "ping_polls", "ping_hiring",
+                "plat_pc", "plat_mobile", "plat_console", "plat_vr"):
         r = g.get_role(state[f"role:{key}"])
         check(r < me, f"bot can give @{r.name}" + ("" if r < me else " -> MOVE THE BOT'S ROLE ABOVE IT"))
     if unverified:

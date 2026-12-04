@@ -1167,3 +1167,17 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
 - NOT tried live: no incident has happened yet. TODO step 8: honeypot channel in the main layout, flip
   `tower_only` at launch.
 - Next = step 8 (front door + main layout).
+
+## Step 8 part 1 + 2 live (2026-12-04, Kian "yes" to each): main layout + the new front door
+- Part 1 (3246430, 2eaa0df): roles QA Team, Media Team, Management, On Duty, Alumni, Hiring alerts; #dont-post-here
+  (layout key `honeypot`, preset `trap`, pinned warning card from cogs/tower.py); ENGAGE -> COMMUNITY, rp-servers ->
+  private-servers, ideas-and-bugs -> ideas (Bug tag staff-only). Hiring alerts in the pings menu.
+- Part 2 (c993374, 5304dbb): Discord's rules screen (member verification form, 8 rules from `welcome.rules`) +
+  Onboarding (2 questions: platform, pings incl. Hiring alerts; 10 default channels, never the honeypot) set by
+  `tools/front_door.py apply`; layout presets give @everyone what Traveler had (Traveler = "Roblox linked" badge);
+  #rules-and-verify stays for Link Roblox + menus until launch; welcome card "Link Roblox" (optional); verify-reminder
+  DM off (`pulse.verify_nudge_hours: 0`); party Lock locks @everyone. Backups backups/layout_2026-12-04_173224.json +
+  _174205.json. selftest updated to the new rule: 57/57.
+- Undo part 2 if ever needed: revert the presets in layout/server.yaml + apply, and switch Onboarding/rules off in
+  Server Settings.
+- Next = part 3 (/launch in HQ). Before: Kian seats the 3 Heads, approves the launch message.
