@@ -34,6 +34,18 @@ BANNERS = {
     "contest":  dict(shot=V + "02_Turkish_Airlines_Aerial.png", y0=150, title="CONTEST", sub2="LIVERY OF THE MONTH", align="left", ty=60, size=210, sunx=0.02),
     "inbox":    dict(shot=V + "01_Delta_Aerial.png", y0=100, title="INBOX", sub2="EVERY OPEN TICKET", align="right", ty=150, size=230),
 }
+# Staff HQ set (2026-12-04 v2): the hero shots, "STAFF HQ" bottom left. Run: python -I tools/make_banners.py --hq
+HQ_BANNERS = {
+    "welcome":  dict(shot=HERO + "h08_klm_nose_on.png", y0=230, title="WELCOME", sub2="START HERE", ty=40, size=220),
+    "handbook": dict(shot=HERO + "h03_united_bank.png", y0=200, title="HANDBOOK", sub2="EVERYTHING ABOUT WORKING HERE", align="left", ty=60, size=165, sunx=0.02),
+    "duty":     dict(shot=HERO + "h06_ryanair_touchdown.png", y0=150, title="ON DUTY", sub2="SIGN ON · MY DESK · MISSIONS", align="right", ty=34, size=190),
+    "qa":       dict(shot=HERO + "h04_american_aerial_island.png", y0=200, title="QA TEAM", sub2="FIND IT · PROVE IT · FIX IT", align="left", ty=380, size=150, sunx=0.02, front=True),
+    "support":  dict(shot=HERO + "h07_southwest_touchdown.png", y0=270, title="SUPPORT TEAM", sub2="EVERY PLAYER ANSWERED", align="left", ty=40, size=170),
+    "content":  dict(shot=HERO + "h02_turkish_aerial.png", y0=150, title="CONTENT TEAM", sub2="CLIPS · POSTS · TRAILERS", align="right", ty=390, size=130, front=True),
+    "tower":    dict(shot=HERO + "h01_delta_aerial.png", y0=100, title="CONTROL TOWER", sub2="INCIDENTS · LOGS", align="right", ty=60, size=110, front=True),
+    "leads":    dict(shot=HERO + "h05_ryanair_aerial.png", y0=150, title="LEADERSHIP", sub2="SUPERVISORS · HEADS · DIRECTOR", align="right", ty=390, size=140, front=True),
+    "dev":      dict(shot=HERO + "h09_delta_touchdown.png", y0=280, title="DEV DESK", sub2="KIAN + DALZ", align="left", ty=40, size=170),
+}
 DEFAULTS = dict(align="center", track=14, sub="AIRPORT SIMULATOR", subsize=40, sunx=0.99, suny=-0.10,
                 rays=0.55, g1=0.38, g2=0.10, t0=0.07, t1=0.16, shadow=0.42, margin=90)
 
@@ -103,6 +115,9 @@ def make(name, cfg):
     tgrad = np.clip((np.arange(H) - rows.min()) / max(rows.max() - rows.min(), 1), 0, 1)[:, None, None]
     tcol = np.array([1.0, 1.0, 1.0]) * (1 - tgrad) + np.array([0.93, 0.96, 1.0]) * tgrad
     tcol = tcol * 0.97 + sky * 0.03                                         # a breath of air
+    if K.get("front"):   # aerial shot (ground behind the jet, no sky to cut): title in front, darker air behind it
+        matte = np.zeros_like(matte)
+        img = img * (1 - blur(txt, 46)[..., None] * 0.9)
     base = img * (1 - blur(np.roll(txt, (6, 3), (0, 1)), 9)[..., None] * 0.28)   # soft drop shadow
     jet_sh = blur(np.roll(matte, (10, 6), (0, 1)), 12) * (1 - matte)        # the jet's shadow on the letters
     tcol = tcol * (1 - jet_sh[..., None] * K["shadow"])
@@ -182,6 +197,12 @@ def server_art(shot=HERO + "h05_ryanair_aerial.png"):
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1].startswith("--out="):
         OUT = Path(sys.argv.pop(1)[6:])
+    if len(sys.argv) > 1 and sys.argv[1] == "--hq":
+        sys.argv.pop(1)
+        OUT = OUT / "hq"
+        for n in sys.argv[1:] or HQ_BANNERS:
+            print("made", make(n, {**HQ_BANNERS[n], "sub": "STAFF HQ"}))
+        sys.exit()
     names = sys.argv[1:] or [*BANNERS, "server"]
     for n in names:
         print("made", server_art() if n == "server" else make(n, BANNERS[n]))
