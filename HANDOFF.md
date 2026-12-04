@@ -1,6 +1,12 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
+s28f (12-04): pitch v2.4 (version 1796390950-d68b) + plan doc "v2 part 6": SUPPORT REVAMPED. One bug path = private via Support
+(Help Center "Report a bug", dedupe vs known bugs); #ideas-and-bugs -> #ideas; Known issues list on the existing #support status card.
+Help Center replaces keyword instant answers (faq.ranked fires on ONE keyword -> wrong answers): member picks topic -> picks issue ->
+exact fix; free text only shows "Is it one of these?" when confident; examples + never-words matching, no AI; answers auto-pause <40%.
+Tickets end to end (queue place/wait, staff rank shown, scam shield, resolution codes, game-pass check, report history, appeals).
+Dev board fills itself (confirmed bugs, 3+ reports, exploits P1, Ask a dev, ideas past a vote line -> Accept/Decline).
 s28e (12-04): pitch v2.3 (version 1796390631-d419) + plan doc "v2 part 5" = FINAL self-check vs a fresh read-only audit.
 Requirement is now just "active 3 days a week" (staff said quotas are stupid / old system over complicated). Rank powers table,
 rank-up kit (private DM + My Desk, one line in #crew-notices), HQ trimmed to 19 channels (7-9 visible each), full mapping of

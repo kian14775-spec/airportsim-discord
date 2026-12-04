@@ -617,3 +617,85 @@ NEW: Director, Management, On Duty, Former staff, Alumni, Hiring alerts. Bloxlin
 Hub: every old channel -> ARCHIVE read-only 30 days, then removed; old roles (Chief Executive Officer, Airport Board [has
 Admin], Head of Moderation, Head of Quality Assurance, Moderator, Quality Assurance, Mentor/Mentee x4, Stage 2 Passed,
 Tester Of The Week, LOA, Leg) -> replaced by the 8 rank roles + Founder / Director / Management / Developer; 2FA for mods ON.
+
+---
+
+# v2 part 6 (same day): support revamped end to end, one bug path, an automated dev board
+Kian: the dev to-do board goes in HQ under a developers category; the bot should do almost everything (no manual adding);
+decide ONE bug path (bug forum vs tickets do the same job); revamp the whole support system like the staff system;
+instant answers are low quality (example: a member asked "can you label which part of the livery template is which?"
+and got "all templates are in the pinned post", because faq.ranked() fires on any single keyword hit).
+No AI that eats Railway (and no paid AI).
+
+## Decision: one path for bugs = private, through Support. Public forum = ideas only.
+- Today both #ideas-and-bugs (Bug tag) and tickets (bug topic) take bug reports -> duplicates, no follow-up questions
+  on forum posts, exploits posted publicly.
+- New: **Report a bug** lives in the Help Center (DM). The forum becomes **#ideas** (suggestions only).
+- Players still see bugs are known: the existing game status card in #support gets a **Known issues** list fed
+  automatically from the bug tracker: Investigating -> Being fixed -> Fixed in the next update (removed when shipped).
+  No new channel.
+- Dedupe in the form: "Is it one of these known bugs?" Yes = +1 on that bug and the member gets the "fixed" DM later
+  (replaces forum upvotes). No = a new bug card for QA.
+- Exploits: own option, private, straight onto the dev board as P1 (devs + Head of QA only).
+- Migration: open Bug posts in #ideas-and-bugs become bug cards automatically (reporter kept, so the fixed DM still
+  reaches them); the old posts get one closing note and are locked. Then the forum is renamed #ideas.
+
+## Help Center (replaces the keyword "instant answers")
+Principle: the member CHOOSES; the bot never guesses out loud.
+1. Entry: the Get help button in #support, /help anywhere, or just DM the bot. One flow for all three.
+2. "What's it about?": Game help · Liveries & creating · Purchase · Bug · Report someone · Appeal · Idea · Something else.
+   (Idea -> a button that opens #ideas; never a ticket.)
+3. "Which one is it?": a short list of the real top problems for that topic (4-8, curated, ordered by how often they come up)
+   + "Something else". Picking one shows THAT fix (steps + a picture where it helps) with That fixed it / Still not working.
+4. "Something else" -> one line in their own words -> the bot shows "Is it one of these?" (max 3) ONLY when it's confident,
+   else goes straight on. "None of these" is always there.
+5. Still not working -> the topic's short form (prefilled with what they already tried) -> ticket on the right desk.
+Matching (no AI, cheap CPU): every answer has a title, 5-10 example phrasings, "must include one of" word groups and
+"never if" words (e.g. the template-location answer never fires on "label / which part / colour"). Score = word + 2-word
+overlap with the examples, minus never-words; show only above a threshold AND a clear lead over the next match.
+Requests ("can you add / please make") are spotted and offered "post it as an idea" instead of a how-to.
+Learning loop: each answer counts shown / fixed / still broken. Under 40% fixed after 20 shows -> auto-paused + a card to
+the Head of Support. On close, staff can "Add this question to answer X" (a new example phrasing) or propose a new answer
+(Senior+ approves). The bot STOPS auto-answering once a ticket exists; inside tickets it only suggests replies to staff
+(a "Suggested replies" picker), the human chooses.
+Library: I write the first ~40 answers myself and check each against the game in Studio (read-only) - e.g. a labelled
+"which part is which" template guide (the picture guide already exists), jobs, pushback, private servers, purchases,
+controls per device, liveries step by step.
+
+## Tickets, end to end (inbox relay kept: member in DMs, staff in HQ desks)
+Member side:
+- Ticket card in DM: number, desk, "You're 2nd in line, usual wait ~20 min". If nobody is on duty: "Support is offline right
+  now, usually answered within X h" (from the coverage data). Buttons: Add info, Close.
+- Sees who helps them: "Mia · Senior Support" (staff only ever talk through the bot, so members can spot fakes).
+- One open ticket at a time ("you already have #0142 open: add to it / close it and start a new one").
+- Reply within 7 days after close = the same ticket reopens.
+- Safety filter: a message with a password or a .ROBLOSECURITY cookie is never relayed; the member gets a "never share this"
+  warning. Unknown links are shown to staff with a warning.
+Staff side (desk post card): status, priority (auto: exploit urgent, purchase normal, appeal low), SLA timer, claimed by,
+member profile (Roblox, account age, past tickets, strikes), what they already tried in the Help Center.
+Buttons: Claim · Reply (templates picker + Suggested replies) · Move · Ask a dev · Close. Internal notes with //.
+Close needs a **resolution**: Solved by staff · Solved by an answer · Needs a dev fix · Duplicate · No reply · Spam.
+Then the 1-5 rating. Resolutions feed the Monday report and the answer library.
+Per topic:
+- Purchase: if Roblox is linked, the bot checks game-pass ownership itself (public inventory check) and shows it on the card;
+  developer products can't be checked -> Ask a dev.
+- Report someone: Roblox username checked to exist, proof required; the card shows "N other reports about this player".
+- Appeal: started from the punishment DM (Appeal button, case prefilled), once per punishment, 30-day wait, never seen by
+  the staff member who acted, outcome by DM.
+- Spam: 3 "Spam" closes in 30 days -> Ticket Blacklisted role for 14 days automatically (role exists), appeal possible.
+Edge cases: bot restarts mid-ticket -> on start it reads the DM history since the last relayed message and relays what it
+missed; member leaves the server or blocks the bot -> ticket closes with a note; staff member leaves -> their tickets go back
+to the queue; file too big -> the bot asks for a link; rating <= 2 with a comment -> a Supervisor review card.
+Loopholes: "Solved by an answer" gives no Miles; early closes need a resolution and a reopen cancels the credit;
+DM flood -> rate limit; staff can't DM members about tickets outside the bot (everything is logged).
+
+## Dev board, automated (HQ DEVELOPMENT category: #dev-desk board card + dev-board forum)
+Items appear by themselves, nobody adds them by hand (except /dev add notes):
+- a bug card reaches Confirmed (QA) -> item; or 3+ different players report the same bug -> item marked "Unconfirmed, N reports"
+  (so nothing waits on QA during the fresh-start gap); exploit reports -> P1 at once;
+- Ask a dev from a ticket -> Question item (answer is relayed into the ticket);
+- an idea in #ideas passes a vote line -> shows in an "Ideas to review" list on the board card; Accept = item (Planned),
+  Decline = reason posted on the idea + tag, both by button.
+Status moves by itself where it can: Ready -> Shipped on game update (DMs, Known issues cleanup, QA verify cards,
+changelog draft). Card look: one neutral card, one coloured dot for priority, no rainbow, nothing extra.
+Known issues on the #support status card mirror the board (Investigating / Being fixed / Fixed next update).
