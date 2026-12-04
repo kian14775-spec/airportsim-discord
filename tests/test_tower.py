@@ -382,10 +382,10 @@ def test_guard_tower_switch():
     gc = guard_cog(bot)
     assert run(gc.tower("raid", None, None, "x", "y")) is False, "no Tower cog: the old #alerts path"
     bot.cogs["Tower"] = FakeTower()
-    hq = dict(gmod.cfg().get("hq") or {})
-    with mock.patch.object(gmod, "cfg", return_value={"hq": {**hq, "tower_only": False}}):
+
+    with mock.patch.object(gmod, "switch", return_value=False):
         assert run(gc.tower("raid", None, None, "x", "y")) is False
-    with mock.patch.object(gmod, "cfg", return_value={"hq": {**hq, "tower_only": True}}):
+    with mock.patch.object(gmod, "switch", return_value=True):
         assert run(gc.tower("raid", None, None, "x", "y")) is True
     assert len(bot.cogs["Tower"].raised) == 2
 

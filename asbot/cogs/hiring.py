@@ -418,7 +418,7 @@ class Hiring(commands.Cog):
         db.kv_set(HIRING_CH, None)
 
     # ---- opening ----
-    async def open(self, actor: discord.abc.User, team: str, seats_n: int, days: int) -> str:
+    async def open(self, actor: discord.abc.User, team: str, seats_n: int, days: int, announce: bool = True) -> str:
         if not self.runs(actor.id, team):
             return "Hiring rounds are opened by the team's Head, the Ops Manager or Kian."
         err, rid = hr.open_round(team, seats_n, days, actor.id, db.now())
@@ -436,7 +436,7 @@ class Hiring(commands.Cog):
             hr.set_round(rid, post_msg=msg.id)
         except discord.HTTPException as e:
             log.warning("hiring card %s: %s", rid, e)
-        if hset().get("announce", True):
+        if announce and hset().get("announce", True):
             ann = channel(self.main(), "announcements")
             if ann:
                 try:

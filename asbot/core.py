@@ -115,8 +115,35 @@ LOG_CHANNELS = {"Security": "log_security",
 ALERT_HOURS = 24
 
 
+# Step 8 part 3: launch switches. Off in config until Kian presses Launch in Staff HQ; then on for good.
+LAUNCH_SWITCHES = ("desks_live", "tower_only", "lock_door", "mirror_enforce", "logs_to_hq")
+HQ_LOGS = {"log_security": "ops_log", "log_mod": "ops_log", "log_messages": "member_log"}   # main log -> HQ channel
+
+
+def launched() -> bool:
+    from . import db
+    return bool(db.kv_get("hq:launched"))
+
+
+def switch(name: str) -> bool:
+    """A launch switch: on in config/bot.yaml `hq:`, or on for good once Launch was pressed."""
+    return bool((cfg().get("hq") or {}).get(name)) or (name in LAUNCH_SWITCHES and launched())
+
+
+def hq_guild_of(guild: discord.Guild) -> discord.Guild | None:
+    """Staff HQ, found through the same connection as `guild` (no bot object needed here)."""
+    gid = (cfg().get("hq") or {}).get("guild_id")
+    getter = getattr(getattr(guild, "_state", None), "_get_guild", None)
+    return getter(int(gid)) if gid and getter else None
+
+
 def log_channel(guild: discord.Guild, kind: str) -> discord.TextChannel | None:
-    ch = channel(guild, LOG_CHANNELS.get(kind, "log_mod"))
+    key = LOG_CHANNELS.get(kind, "log_mod")
+    if guild is not None and guild.id == main_guild_id() and switch("logs_to_hq"):
+        hq = hq_guild_of(guild)       # after launch the main server's logs live in Staff HQ
+        ch = channel(hq, HQ_LOGS[key]) if hq else None
+        return ch if isinstance(ch, discord.TextChannel) else None
+    ch = channel(guild, key)
     return ch if isinstance(ch, discord.TextChannel) else None
 
 

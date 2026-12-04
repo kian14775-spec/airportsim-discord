@@ -66,7 +66,8 @@ def hq_conf() -> dict:
 
 
 def desks_live() -> bool:
-    return bool(hq_conf().get("desks_live"))
+    from ..core import switch
+    return switch("desks_live")
 
 
 def staff_title(uid: int) -> str:

@@ -12,7 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import crew, db, ui
-from ..core import cfg, guarded, log_staff, role as role_by_key, channel as channel_by_key
+from ..core import cfg, guarded, log_staff, role as role_by_key, channel as channel_by_key, switch
 
 log = logging.getLogger(__name__)
 
@@ -573,7 +573,7 @@ class HQ(commands.Cog):
                 db.run("UPDATE crew SET gone_since=? WHERE user_id=?", now, s.user_id)
             elif now - row["gone_since"] > 24 * 3600:
                 await self.remove_seat(self.bot.user.id, s.user_id, "left Staff HQ (24 h)", auto=True)
-        if conf().get("mirror_enforce"):
+        if switch("mirror_enforce"):
             await self.enforce_mirror()
 
     @loop.before_loop
@@ -613,7 +613,7 @@ class HQ(commands.Cog):
             await self.sync_roles(member.id, s)
             await self.sync_access()
             return
-        if not conf().get("lock_door") or is_boss(member.id) or member.id in devs():
+        if not switch("lock_door") or is_boss(member.id) or member.id in devs():
             return
         await self.dm(member.id, embed=ui.card("Staff HQ is for hired staff", "You joined Staff HQ without a seat, "
                                                "so you were removed. Hiring rounds are posted in the main server.",

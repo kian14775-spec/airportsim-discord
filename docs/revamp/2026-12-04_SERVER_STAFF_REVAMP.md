@@ -1181,3 +1181,22 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
 - Undo part 2 if ever needed: revert the presets in layout/server.yaml + apply, and switch Onboarding/rules off in
   Server Settings.
 - Next = part 3 (/launch in HQ). Before: Kian seats the 3 Heads, approves the launch message.
+
+## Step 8 part 3 built (2026-12-04): /launch in Staff HQ - pushed, NOT pressed
+- `/launch preview` (changes nothing) and `/launch go` (Launch -> "Yes, launch now"), Kian + Founders only.
+  Blocked until: Head of QA, Support and Media seated, launch message + thank-you DM written (config `hq.launch`), no
+  round already open.
+- Steps, each saved when done (pressing again finishes only what's left): 1 old staff (roles `hq.launch.old_roles`)
+  off, Alumni on, thank-you DM (seated people + Kian/Founders/devs kept; list saved in kv) · 2 `hq:launched` = the 5
+  launch switches on for good (`core.switch`: desks_live, tower_only, lock_door, mirror_enforce, logs_to_hq) ·
+  3 STAFF + LOGS channels + #bot-cmds into a locked ARCHIVE (Director/Founder can read), #creators-room into CREATE ·
+  4 hiring rounds qa 4 / support 4 / media 2 seats, 7 days, no per-round announcement · 5 the launch message in
+  #announcements (Announcements ping, {now_hiring} link, published). Summary in HQ #ops-log.
+- After launch: main logs go to HQ (#alerts + #actions -> #ops-log, #activity -> new HQ #member-log); the #alerts
+  status card stops (the Control Tower card replaces it); the old staff form says "we hire in rounds".
+- #rules-and-verify stays (Discord's required rules channel; Link Roblox + menus live there).
+- AFTER KIAN PRESSES IT (Claude, same day): drop the STAFF + LOGS categories from layout/server.yaml (creators_room
+  into CREATE), `layout.py preview` must show no moves; rename Star Program -> Partner Creator; old hub channels
+  -> archive after the round (plan "Fresh start" 5).
+- Files: asbot/launch.py, asbot/cogs/launch.py, core.py (switch, launched, HQ log routing), guard/hq/tickets/staffapps
+  switch reads, hiring.open(announce=), layout/hq.yaml member_log, tests/test_launch.py (8 tests).

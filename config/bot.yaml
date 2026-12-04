@@ -357,6 +357,29 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   lock_door: false                       # true = anyone joining HQ who wasn't hired is removed
   desks_live: false                      # true = new tickets go to the HQ desks (help-desk, reports, appeals) instead of #inbox
   tower_only: false                      # true = raids/anti-nuke/hacked cards go to HQ #control-tower only, not main #alerts
+  logs_to_hq: false                      # true = main #alerts/#actions -> HQ #ops-log, #activity -> HQ #member-log
+  # (all 5 switches above also turn on for good when Kian presses Launch: core.LAUNCH_SWITCHES)
+  # Launch day (asbot/launch.py + cogs/launch.py, step 8 part 3): /launch preview, /launch go in Staff HQ.
+  launch:
+    old_roles: [admin, board, moderator, trial_mod, support_team, pr_team, qa]   # come off old staff (seated people keep theirs)
+    seats: {qa: 4, support: 4, media: 2}   # the first hiring round per team
+    days: 7
+    # {now_hiring} = a link to #now-hiring. KIAN APPROVES THESE WORDS BEFORE LAUNCH.
+    message: |
+      ## A new staff team for Airport Simulator ✈️
+      We rebuilt how staff works: clear ranks, training with a buddy, and a fair way up for everyone.
+
+      To keep it fair, **every staff seat is open again**, also for the people who were staff until today. Thank you to everyone who helped so far: you kept this community going.
+
+      **Hiring is open now** for QA, Support and Media in {now_hiring}. The form is 2 short pages. Staff is volunteer work: no Robux, no items.
+
+      Not interested in staff? Nothing changes for you.
+    thanks: |
+      Thank you for your time on the Airport Simulator staff team.
+
+      Today we switched to a new staff system, so every old staff role was reset, yours too. It isn't a firing: everyone starts from the same fair place.
+
+      You now have the **Alumni** role as a thank-you. Want to stay on staff? Hiring is open right now in #now-hiring in the main server, and you can mention your past work in your answers.
   # Control Tower incidents (asbot/tower.py + cogs/tower.py, step 7)
   tower: {idle_min: 30, bans_per_hour: 5, freeze_hours: 24, reports_needed: 3, reports_per_hour: 5,
           report_timeout_hours: 24}

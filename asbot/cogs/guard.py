@@ -33,7 +33,7 @@ from discord.ext import commands, tasks
 
 from .. import cards, crew, db, timeline, tower as tw, ui
 from ..core import (ALERT_HOURS, cfg, channel, guarded, is_staff, known_guild, log, log_card, log_channel,
-                    log_staff, role, role_named)
+                    log_staff, role, role_named, switch)
 
 A = discord.AuditLogAction
 DANGER = ("administrator", "manage_guild", "manage_roles", "manage_channels", "manage_webhooks",
@@ -241,7 +241,7 @@ class Guard(commands.Cog):
         sec = log_channel(g, "Security") if g else None
         if not sec:
             return
-        if g._safety_alerts_channel_id != sec.id:
+        if sec.guild.id == g.id and g._safety_alerts_channel_id != sec.id:   # (after launch #alerts is in HQ)
             try:   # Discord's own raid / DM-spam alerts land next to ours
                 await g.edit(safety_alerts_channel=sec, reason="Security alerts -> #alerts")
             except discord.HTTPException as e:
@@ -261,7 +261,7 @@ class Guard(commands.Cog):
     async def update_status(self, g: discord.Guild):
         """Edits only when the words change, so a quiet day makes no requests."""
         sec = log_channel(g, "Security")
-        if not sec:
+        if not sec or sec.guild.id != g.id:   # after launch: the Control Tower status card replaces this one
             return
         now = time.time()
         recent = [a for a in db.kv_get("alerts:recent", []) if now - a[0] < ALERT_HOURS * 3600]
@@ -666,7 +666,7 @@ class Guard(commands.Cog):
         except Exception as e:  # noqa: BLE001  stopping the attack comes first, the card second
             log.warning("tower %s: %s", kind, e)
             return False
-        return bool((cfg().get("hq") or {}).get("tower_only"))
+        return switch("tower_only")
 
 
 async def setup(bot):

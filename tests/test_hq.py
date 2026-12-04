@@ -119,7 +119,7 @@ def test_raise_routing():
 
 def test_layout_files_per_server():
     hq = model.load(ROOT / "layout" / "hq.yaml")
-    assert len(hq.roles) == 12 and sum(len(c.channels) for c in hq.categories) == 20
+    assert len(hq.roles) == 12 and sum(len(c.channels) for c in hq.categories) == 21
     names = {ch.name for c in hq.categories for ch in c.channels}
     assert {"crew-notices", "qa-leads", "support-leads", "media-leads", "dev-desk", "livery-review", "ops-log"} <= names
     assert sync.layout_file(1515668090619428917) == sync.HQ_LAYOUT_FILE

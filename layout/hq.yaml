@@ -104,6 +104,7 @@ categories:
     channels:
       - {key: control_tower, name: control-tower, topic: "One live card per incident. Claim it, contain it, resolve it."}
       - {key: ops_log,       name: ops-log, perms: opslog, topic: "What staff and the bot did. Read-only."}
+      - {key: member_log,    name: member-log, perms: tower, topic: "Main server after launch: deleted and edited messages, joins, leaves. Read-only."}
 
   - key: hq_mgmt
     name: MANAGEMENT

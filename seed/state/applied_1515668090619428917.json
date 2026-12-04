@@ -92,6 +92,10 @@
     "name": "ops-log",
     "topic": "What staff and the bot did. Read-only."
   },
+  "ch:member_log": {
+    "name": "member-log",
+    "topic": "Main server after launch: deleted and edited messages, joins, leaves. Read-only."
+  },
   "cat:hq_mgmt": {
     "name": "MANAGEMENT"
   },
