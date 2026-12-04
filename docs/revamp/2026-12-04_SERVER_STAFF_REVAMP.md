@@ -1200,3 +1200,31 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
   -> archive after the round (plan "Fresh start" 5).
 - Files: asbot/launch.py, asbot/cogs/launch.py, core.py (switch, launched, HQ log routing), guard/hq/tickets/staffapps
   switch reads, hiring.open(announce=), layout/hq.yaml member_log, tests/test_launch.py (8 tests).
+
+## Step 10 built (2026-12-04): Missions, Media desk, quiet weeks, Monday reports - pushed (8c35099), waits for Launch
+All of it sits behind the new launch switch `hq.crew_work` (in core.LAUNCH_SWITCHES, so Launch turns it on for good).
+- **Missions** (asbot/missions.py + cogs/missions.py): every 15 min the bot turns real gaps into missions: tickets nobody
+  answered for 6 h (support), QA bugs with 1 repro + Fixed bugs nobody verified for 3 days (qa), player bug posts nobody
+  checked for 24 h (qa), radar problems (3+ tickets, last 14 days) with no FAQ answer (support), up to 3 "Clip: ..." jobs
+  from the week's #dev-logs (media). Max 8 open per team; a gap makes a mission once (key never reused); an unclaimed one
+  closes when its gap is gone; clips last 7 days. My Desk -> **Missions** (claim, send proof, give back), "Waiting for you"
+  shows your claims, the duty board shows "Missions open: QA n · Support n · Media n". Claim = 48 h lock, 2 at a time, same
+  team only, never your own bug. Proof -> card in the team's -leads channel pinging their manager; anyone above them in
+  the chain approves (never themselves) -> Miles (rule `mission`, per-kind pts in config `hq.missions.pts`) + an active day
+  for them and the checker; Send it back = reason by DM + a fresh 48 h. No proof in 48 h = back on the board + friendly DM.
+- **Media desk** (forum media-desk): Monday 06:00 UTC a new pinned "Media brief · week N" post (what shipped = the week's
+  dev-logs with links, what to clip, Submit a clip or post button); the old brief is unpinned + archived. Submit = link +
+  one line -> a post tagged Submitted pinging their Supervisor; sending it counts as an active day at once. Approve + post
+  -> Miles (YouTube/TikTok = video 6, else social_post 2) + the link posted in main #socials (published) + tag Posted;
+  Not this one -> reason by DM, post archived.
+- **Quiet weeks**: Monday, for the week that ended: incoming work per team (support = tickets, qa = QA bugs + player bug
+  posts, media = dev-logs) under `hq.missions.quiet_below` {support 5, qa 3, media 1} -> that team's bar for that week is
+  2 days instead of 3 (crew.week_status / need_for; My Desk shows "n of 2").
+- **Monday reports** (asbot/reports.py + cogs/reports.py): 06:00 UTC one crew report per Supervisor with crew (each person:
+  🟩/🟨/🟥/🟦, days n/need, Miles, missions open; red flags incl. "N red weeks in a row") in the team's -leads with Add a
+  note; the Head's team report (numbers, missions done/open, quiet flag, every Supervisor's report + note, people with no
+  Supervisor) when all notes are in or at 18:00; the Director's Monday brief (each team + Head's note, coverage gaps) when
+  every Head noted or Tuesday 06:00 -> #management + DM to Kian. Nothing for the launch week itself.
+- Tests: tests/test_missions.py 14 ok; all 20 suites ok; pyflakes clean; 36 cogs load offline.
+- Not tried live (switch off until Launch). After Launch: watch the first missions appear on the duty board, the first
+  brief in media-desk on Monday 06:00 UTC, the first crew reports the Monday after launch week.
