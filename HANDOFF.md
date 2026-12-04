@@ -1,6 +1,11 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
+s28d (12-04): pitch v2.2 (version 1796390372-f42d) + plan doc "v2 part 4": who-does-what table per team/rank;
+FRESH START = all current staff reapply (Kian's call): build+test with only Kian/Dalz in HQ -> private Heads round -> launch day
+(thank-you msg, old staff roles removed, Former staff role, big round opens the same minute) -> blind review, Founding crew stamp.
+DEV DESK for Kian + Dalz (no dedicated devs): HQ DEVELOPMENT category, dev items DEV-123 (only confirmed bugs, Ask-a-dev, approved ideas,
+/dev add notes), I'll take it, P1 instant DM else daily digest, Monday update planner, update day -> Shipped + DMs + changelog draft.
 s28c (12-04): pitch updated (version 1796390223-5f50). Ranks are now ONE ladder in every team: Trainee > Junior > Senior >
 Supervisor > Head (Kian rejected Test Pilot / Agent / Producer). "Community" team renamed Support. Tickets sorted into team desks in HQ
 (help-desk, reports, appeals, bug topic = QA bug card, creator = media-leads, staff reports = private to their Head) + "Take next ticket";

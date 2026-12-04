@@ -466,3 +466,69 @@ Member side stays the same (DM the bot, pick a topic, short form, instant answer
 - Member gets "the developers are on it". Normal requests: one daily digest to devs, no pings. Urgent (data loss, exploit): ping now.
 - Trainees need a buddy co-sign to send one. Reminder to the dev desk after 48 h.
 - Loopholes added: cherry-picking easy tickets (Take next + rescue bonus); dev spam (form, FAQ check, merge, digest).
+
+---
+
+# v2 part 4 (same day): duties, fresh start, a dev desk for Kian + Dalz
+Kian: the core staff systems are agreed. Next: exactly which team does which duty; current staff all REAPPLY
+(fresh start, everyone removed when the new system launches); and a better way to get things to the devs.
+There is no dedicated dev, only Kian and Dalz, and they want their own log so bug reports don't get lost across tickets.
+
+## Who does what (duty -> team -> lowest rank)
+| Duty | Team | Rank |
+|---|---|---|
+| Join test sessions, tick focus items, log bugs | QA | Trainee (buddy) |
+| Reproduce bugs, verify fixes, player bug cards, Ask the reporter | QA | Junior |
+| Set severity, host a test session, send a bug to the dev board | QA | Senior |
+| Schedule sessions, spot-check confirms | QA | Supervisor |
+| Help desk tickets, purchase tickets, reports, bot chat flags (SEV-3) | Support | Junior (Trainee co-signed) |
+| Appeals, SEV-1/2 claims, save fixes to the FAQ | Support | Senior |
+| Clips, socials drafts, Update Party (with Support) | Media | Junior |
+| Post on official accounts, creator / partnership requests | Media | Supervisor |
+| Weekly brief edits, Crew Spotlight | Media | Head |
+| Hiring rounds, promotions to Senior, staff files | every team | Head |
+| Rules, handbook, Heads, Supervisor promotions, exam season | Director | Kian |
+| Dev board, updates, changelog, answers to dev items | Devs | Kian + Dalz |
+| Policing chat, routing, timers, reminders, Miles, reports | the bot | automatic |
+Channels: #announcements = Director + devs; #dev-logs = devs (draft made by the bot); #socials = Media.
+
+## Fresh start: everyone reapplies
+1. Build + test everything with only Kian (and Dalz) inside HQ. Nothing changes for current staff until launch.
+2. Heads first: a private round (current staff + anyone Kian invites) for Head of QA / Support / Media. Kian picks.
+   The Heads go through the systems before anyone else (they review the big round).
+3. Launch day, one go:
+   - A thank-you message to the current staff, the bot removes every old staff role in main + old servers,
+     and old staff get a **Former staff** role (a thank-you, no power).
+   - The big round opens for all 3 teams (#now-hiring appears, Hiring alerts ping, announcement).
+   - Old staff apply like everyone else. The blind review keeps it fair; good past work can be mentioned in the answers.
+     Anyone rehired gets a **Founding crew** stamp on their ID.
+4. The gap (about 7-10 days until hires finish training basics): the bot autopilot polices chat, instant answers handle
+   easy tickets, Kian + the Heads take the rest. Round length 7 days, decisions 3 days after close for this first round.
+5. After the round: the old STAFF HUB is rebuilt as HQ (or replaced), the QA server closes, the old #inbox is archived.
+Watch out: removing everyone at once can upset people -> the message thanks them, explains why (a new system, everyone
+gets the same fair chance), and the round opens the SAME minute so it doesn't feel like a firing.
+
+## Dev Desk (for Kian + Dalz) - replaces "Ask a dev" cards in a staff channel
+Goal: devs see only things worth their time, all in one list, nothing forgotten, quick from a phone.
+- HQ category **DEVELOPMENT** (devs; Heads can read): `#dev-desk` (one live board card + the daily digest) and
+  `dev-board` (forum: one post per item).
+- **Dev item** = one post: ID (DEV-123), type (Bug, Purchase fix, Question, Idea, Exploit), priority P1-P4,
+  status (New -> Planned -> Doing -> Ready for update -> Shipped, or Won't fix), owner (Kian / Dalz / nobody yet),
+  "reported by N players", links to the tickets / bug card / idea post, evidence.
+- What can become an item (the noise filter):
+  - QA bugs only after Reproduced + Confirmed (Senior+ presses Send to devs). Severity S1-S4 -> P1-P4.
+  - Ask a dev from a ticket (form first, FAQ check, same requests merged into one item with a counter).
+  - Ideas from #ideas-and-bugs that a Head approves (top votes).
+  - Devs' own notes: `/dev add` from anywhere (even the phone): title + optional note -> item. This is the "I'll forget" fix.
+- Devs act on the card: **I'll take it** (owner, so Kian and Dalz never do the same thing twice), Planned, Doing,
+  Ready for update, Answer (Question items: the answer goes back into the ticket + optional Save to FAQ), Won't fix (reason).
+- Notifications: P1 (exploit, data loss, game-breaking) = instant DM to both devs. Everything else = one daily digest DM
+  at the time each dev picks ("3 new, 1 question waiting 2 days, 2 ready"). No pings in channels.
+- `#dev-desk` board card (live): counts per status, P1 list, "Next update" list, "Waiting on Kian / on Dalz", oldest open item.
+  `/dev mine` = a private list of your items.
+- Update day: when the game updates (already detected), every "Ready for update" item becomes Shipped, the reporters +
+  upvoters get the existing "fixed / shipped" DM, QA gets "verify these" cards, and the bot writes a **changelog draft**
+  from the shipped items, opened in the existing /announce composer for #dev-logs. Devs edit and post with one press.
+- Monday: an "Update planner" card suggests what to plan for Saturday (by priority + player count).
+- Exploit items are private (devs + Head of QA only).
+- Old `#dev-queue` / `#dev-desk` in the QA category is replaced by this category.
