@@ -35,14 +35,27 @@ CREATE TABLE IF NOT EXISTS raises (id INTEGER PRIMARY KEY AUTOINCREMENT, from_id
     msgs TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS day_prefs (user_id INTEGER PRIMARY KEY, hhmm TEXT, off INTEGER NOT NULL DEFAULT 0,
     last_day TEXT);
+CREATE TABLE IF NOT EXISTS hq_work (ref TEXT PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS hq_shifts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, start REAL NOT NULL,
+    last_action REAL NOT NULL, end_at REAL, asked REAL);
+CREATE TABLE IF NOT EXISTS hq_leave (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, start TEXT NOT NULL,
+    end_day TEXT NOT NULL, category TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, decided_by INTEGER,
+    welcomed INTEGER NOT NULL DEFAULT 0, msg TEXT);
 """
+MIGRATIONS = ["ALTER TABLE crew ADD COLUMN agreed REAL"]
 _ready = False
 
 
 def tables() -> None:
     global _ready
     if not _ready:
-        db.conn().executescript(SCHEMA)
+        c = db.conn()
+        c.executescript(SCHEMA)
+        for sql in MIGRATIONS:
+            try:
+                c.execute(sql)
+            except Exception:  # noqa: BLE001  (column already there)
+                pass
         _ready = True
 
 
@@ -293,3 +306,203 @@ def jload(text: str | None) -> list:
         return json.loads(text or "[]")
     except ValueError:
         return []
+
+
+# ---- the one requirement: active 3 days a week ----
+# A day counts when the person did one real piece of work: any Miles from real work (chat never counts),
+# or an HQ action (handled a raise, approved leave, changed a seat...). Weeks are ISO weeks, Monday UTC.
+
+NOT_WORK = {"chat_day", "manual"}
+
+
+def work(user_id: int, kind: str, ref: str, at: float | None = None) -> None:
+    """Record one HQ action (idempotent by ref)."""
+    tables()
+    db.run("INSERT OR IGNORE INTO hq_work(ref, user_id, kind, at) VALUES(?,?,?,?)", ref, user_id, kind, at or db.now())
+    touch_shift(user_id, at or db.now())
+
+
+def _day(ts: float) -> str:
+    import datetime as dt
+    return dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%d")
+
+
+def week_bounds(week: str) -> tuple[float, float]:
+    import datetime as dt
+    y, w = week.split("-W")
+    start = dt.datetime.fromisocalendar(int(y), int(w), 1).replace(tzinfo=dt.timezone.utc).timestamp()
+    return start, start + 7 * 86400
+
+
+def this_week(ts: float | None = None) -> str:
+    import datetime as dt
+    d = dt.datetime.fromtimestamp(ts if ts is not None else db.now(), dt.timezone.utc).isocalendar()
+    return f"{d[0]}-W{d[1]:02d}"
+
+
+def active_days(user_id: int, week: str) -> list[str]:
+    """The days (YYYY-MM-DD, UTC) in that week with real work."""
+    tables()
+    a, b = week_bounds(week)
+    days = {_day(r["at"]) for r in db.q("SELECT at FROM hq_work WHERE user_id=? AND at>=? AND at<?", user_id, a, b)}
+    try:
+        days |= {_day(r["at"]) for r in db.q(
+            "SELECT at FROM duty_points WHERE user_id=? AND at>=? AND at<? AND pts>0 AND kind NOT IN ('chat_day','manual')",
+            user_id, a, b)}
+    except Exception:  # noqa: BLE001  (no ledger yet)
+        pass
+    return sorted(days)
+
+
+def miles(user_id: int, since: float, until: float | None = None) -> int:
+    try:
+        r = db.one("SELECT COALESCE(SUM(pts),0) s FROM duty_points WHERE user_id=? AND at>=? AND at<?",
+                   user_id, since, until or db.now() + 1)
+        return int(r["s"])
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def need_days(team_quiet: bool = False) -> int:
+    return 2 if team_quiet else 3
+
+
+def week_status(user_id: int, week: str, need: int = 3) -> str:
+    """green (need+ days) / amber (need-1) / red / leave (on leave most of that week)."""
+    a, b = week_bounds(week)
+    if leave_days_in(user_id, a, b) >= 4:
+        return "leave"
+    n = len(active_days(user_id, week))
+    return "green" if n >= need else "amber" if n == need - 1 else "red"
+
+
+def prev_weeks(week: str, n: int) -> list[str]:
+    a, _ = week_bounds(week)
+    return [this_week(a - 7 * 86400 * i) for i in range(1, n + 1)]
+
+
+def streak(user_id: int, upto: str | None = None, since: float = 0) -> int:
+    """Green weeks in a row before this one (leave weeks are skipped, they don't break it)."""
+    n = 0
+    for wk in prev_weeks(upto or this_week(), 52):
+        if week_bounds(wk)[1] <= since:
+            break
+        st = week_status(user_id, wk)
+        if st == "leave":
+            continue
+        if st != "green":
+            break
+        n += 1
+    return n
+
+
+# ---- leave ----
+# Up to 14 days = approved at once. 15-30 = the Supervisor (or the next level up). Over 30 = Kian.
+# No back-dating. 3+ leaves in 60 days = flagged to the approver.
+
+CATEGORIES = {"school": "School / exams", "holiday": "Holiday", "personal": "Personal", "other": "Other"}
+
+
+def leave_check(start: str, end: str, today: str) -> tuple[str | None, int]:
+    """(problem or None, length in days). Dates are YYYY-MM-DD."""
+    import datetime as dt
+    try:
+        a, b, t = (dt.date.fromisoformat(x) for x in (start, end, today))
+    except ValueError:
+        return "Write dates like 2026-12-20.", 0
+    if a < t:
+        return "Leave can't start in the past.", 0
+    if b < a:
+        return "The last day is before the first day.", 0
+    days = (b - a).days + 1
+    if days > 120:
+        return "Leave over 120 days: talk to your Head instead (that's more like stepping back).", days
+    if (a - t).days > 60:
+        return "You can book leave up to 60 days ahead.", days
+    return None, days
+
+
+def leave_approver(days: int) -> str:
+    return "auto" if days <= 14 else "supervisor" if days <= 30 else "director"
+
+
+def leaves_recent(user_id: int, now: float, window_days: int = 60) -> int:
+    tables()
+    return db.one("SELECT COUNT(*) n FROM hq_leave WHERE user_id=? AND created>=? AND status IN ('approved','pending')",
+                  user_id, now - window_days * 86400)["n"]
+
+
+def on_leave_now(user_id: int, today: str) -> dict | None:
+    tables()
+    r = db.one("SELECT * FROM hq_leave WHERE user_id=? AND status='approved' AND start<=? AND end_day>=? "
+               "ORDER BY id DESC LIMIT 1", user_id, today, today)
+    return dict(r) if r else None
+
+
+def leave_days_in(user_id: int, a: float, b: float) -> int:
+    tables()
+    n = 0
+    for r in db.q("SELECT start, end_day FROM hq_leave WHERE user_id=? AND status='approved'", user_id):
+        d = a
+        while d < b:
+            if r["start"] <= _day(d) <= r["end_day"]:
+                n += 1
+            d += 86400
+    return n
+
+
+# ---- shifts (Sign on / Sign off) ----
+IDLE_ASK_MIN, IDLE_GRACE_MIN, SHIFT_CAP_H = 45, 10, 4
+
+
+def open_shift(user_id: int):
+    tables()
+    return db.one("SELECT * FROM hq_shifts WHERE user_id=? AND end_at IS NULL", user_id)
+
+
+def sign_on(user_id: int, now: float) -> bool:
+    if open_shift(user_id):
+        return False
+    db.run("INSERT INTO hq_shifts(user_id, start, last_action) VALUES(?,?,?)", user_id, now, now)
+    return True
+
+
+def sign_off(user_id: int, end_at: float | None = None) -> float | None:
+    """Closes the open shift. Returns its length in hours (None if there was none)."""
+    s = open_shift(user_id)
+    if not s:
+        return None
+    end = min(end_at or db.now(), s["start"] + SHIFT_CAP_H * 3600)
+    end = max(end, s["start"])
+    db.run("UPDATE hq_shifts SET end_at=? WHERE id=?", end, s["id"])
+    return (end - s["start"]) / 3600
+
+
+def touch_shift(user_id: int, now: float) -> None:
+    tables()
+    db.run("UPDATE hq_shifts SET last_action=?, asked=NULL WHERE user_id=? AND end_at IS NULL", now, user_id)
+
+
+def coverage(since: float, until: float) -> list[int]:
+    """How many distinct people were signed on in each UTC hour (0-23), over the period."""
+    tables()
+    seen: list[set] = [set() for _ in range(24)]
+    import datetime as dt
+    for r in db.q("SELECT user_id, start, COALESCE(end_at, last_action) e FROM hq_shifts WHERE start<? AND "
+                  "COALESCE(end_at, last_action)>?", until, since):
+        t = max(r["start"], since)
+        while t < min(r["e"], until):
+            seen[dt.datetime.fromtimestamp(t, dt.timezone.utc).hour].add(r["user_id"])
+            t += 1800
+    return [len(x) for x in seen]
+
+
+def agreed(user_id: int) -> bool:
+    tables()
+    r = db.one("SELECT agreed FROM crew WHERE user_id=?", user_id)
+    return bool(r and r["agreed"])
+
+
+def set_agreed(user_id: int) -> None:
+    tables()
+    db.run("UPDATE crew SET agreed=? WHERE user_id=?", db.now(), user_id)

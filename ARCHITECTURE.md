@@ -16,7 +16,8 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `asbot/paths.py` | Where data lives (`DATA`, layout `STATE`) + the boot-time seed merge |
 | `asbot/db.py` | SQLite on the volume (links, tickets, panels, applications...) |
 | `asbot/panels.py` | Bot-owned messages that are posted once and edited in place |
-| `asbot/crew.py` | Staff HQ seats + chain of command (pure rules): titles, who reports to whom, who may change a seat, Raise it routing |
+| `asbot/crew.py` | Staff HQ seats + chain of command (pure rules): titles, who reports to whom, who may change a seat, Raise it routing; active days (real work only, never chat), Miles, green-week streak, leave rules (<=14 days auto, <=30 Supervisor, more = Kian), shifts (4 h cap, Still on? after 45 min idle), hourly coverage |
+| `asbot/idcard.py` | Crew ID card picture (Pillow, drawn on demand): name, AS-number, title, team stripe, local time, reports to, this week, streak, Staff of the Week count, stamps |
 | `asbot/points.py` | Staff Duty ledger: `award(member, kind, ref)` (idempotent, daily/weekly caps), ISO weeks, departments, breaks, on duty |
 | `asbot/transcripts.py` | Closed-ticket history + the private viewer |
 | `asbot/ticketlist.py` | The paged ticket browser (Open / Closed tabs) |
@@ -58,6 +59,7 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `creators.py` | #creators-room card; YouTube RSS (no key) -> new game videos in #socials with credit + PR points; monthly top creators |
 | `admin.py` | /layout preview / apply (admins), in the main server and Staff HQ |
 | `hq.py` | Staff HQ only: /seat set·remove·info·timezone, /org, /raise (Raise it, 48 h auto-escalation), /day (Your day DM), role mirror HQ seat -> HQ roles + main team role, member access to rank-only channels, left-HQ check, launch switches `hq.mirror_enforce` / `hq.lock_door` |
+| `desk.py` | Staff HQ only: My Desk (private card: week, Miles, leave, help), Sign on / off (+ main On Duty role), Still on? DMs, Take leave + approvals, /id crew card, /desk, Handbook + Crew Agreement gate, ? help buttons, pinned cards in #start-here / #crew-notices / #duty-board (live coverage). Also the global `/staffcheck` (is this person real staff?) |
 | `health.py` | Watchdog restart, error replies |
 
 ## Commands

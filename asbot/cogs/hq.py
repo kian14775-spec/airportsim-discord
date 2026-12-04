@@ -206,7 +206,9 @@ class HQ(commands.Cog):
     async def sync_roles(self, uid: int, s: crew.Seat | None) -> None:
         """HQ: team role + rank role (+ Management for Head / Ops). Main: the team role + Management.
         Only the roles this feature owns are touched."""
-        active = s is not None and s.status == "active"
+        seated = s is not None and s.status == "active"
+        active = seated and crew.agreed(uid)          # roles only after the Crew Agreement
+        await self.sync_start(uid, seated and not active)
         want_hq = set()
         if active:
             if s.team:
@@ -251,6 +253,27 @@ class HQ(commands.Cog):
         except discord.HTTPException as e:
             log.warning("hq roles %s in %s: %s", uid, guild.name, e)
 
+    async def sync_start(self, uid: int, waiting: bool) -> None:
+        """A new hire sees only #start-here until they press I agree (a member overwrite, removed after)."""
+        g = self.hq()
+        ch = channel_by_key(g, "start_here") if g else None
+        if ch is None:
+            return
+        mine = set(db.kv_get("hq_start_wait", []))
+        try:
+            if waiting and uid not in mine:
+                m = g.get_member(uid)
+                if m:
+                    await ch.set_permissions(m, overwrite=discord.PermissionOverwrite(
+                        view_channel=True, read_message_history=True, send_messages=False), reason="new hire: Crew Agreement")
+                    mine.add(uid)
+            elif not waiting and uid in mine:
+                await ch.set_permissions(g.get_member(uid) or discord.Object(uid), overwrite=None, reason="agreed")
+                mine.discard(uid)
+        except discord.HTTPException as e:
+            log.warning("hq start access %s: %s", uid, e)
+        db.kv_set("hq_start_wait", sorted(mine))
+
     async def sync_access(self) -> None:
         """Rank-only channels (the -leads channels, appeals): one member overwrite per person who
         qualifies. Only overwrites the bot made itself are ever removed."""
@@ -263,7 +286,7 @@ class HQ(commands.Cog):
             if ch is None:
                 continue
             need = crew.LEVEL[rule.get("min_rank", "supervisor")]
-            want = {s.user_id for s in seats.values() if s.status == "active" and (
+            want = {s.user_id for s in seats.values() if s.status == "active" and crew.agreed(s.user_id) and (
                 s.rank == "ops" or (s.team == rule.get("team") and s.level >= need))}
             mine = set(db.kv_get(f"hq_access:{key}", []))
             for uid in want - mine:
@@ -338,11 +361,20 @@ class HQ(commands.Cog):
             ch = channel_by_key(self.hq(), "crew_notices") if self.hq() else None
             if ch:
                 await ch.send(f"🎉 {member.mention} is now **{now}**", allowed_mentions=discord.AllowedMentions.none())
+        crew.work(actor.id, "seat", f"seat:{member.id}:{db.now()}")
         if up:
-            await self.dm(member.id, embed=ui.card(
-                f"You're now {now}", ui.kv(("Staff number", crew.staff_no_text(s.staff_no)),
-                                           ("You report to", f"<@{boss}>" if boss else "Kian")),
-                tone="good"))
+            desk = self.bot.get_cog("Desk")
+            if before is None or before.status != "active":
+                if not crew.agreed(member.id):
+                    await self.dm(member.id, embed=ui.card(
+                        f"Welcome to Staff HQ, {now} ✈", "Open **#start-here**, read the Crew Agreement and press "
+                        "**I agree**. Then your team's channels open and training starts on My Desk.",
+                        fields=[("Staff number", crew.staff_no_text(s.staff_no), True),
+                                ("You report to", f"<@{boss}>" if boss else "Kian", True)], tone="good"))
+                elif desk:
+                    await self.dm(member.id, embed=desk.rank_kit(s, seats))
+            elif desk:
+                await self.dm(member.id, embed=desk.rank_kit(s, seats))
         await self.hq_log(f"Seat: <@{member.id}> {was} -> **{now}** by <@{actor.id}>"
                           + (f" · {reason}" if reason else ""))
         return f"<@{member.id}> is now **{now}** ({crew.staff_no_text(s.staff_no)}), reporting to " + \
@@ -479,6 +511,7 @@ class HQ(commands.Cog):
             return "Someone already handled this one."
         r = db.one("SELECT * FROM raises WHERE id=?", rid)
         seats = crew.all_seats()
+        crew.work(by.id, "raise_handled", f"raise:{rid}:handled")
         await self.close_cards(r, f"Handled by {who(by.id, seats)}")
         sent = await self.dm(r["from_id"], embed=ui.card(f"Answer to what you raised (#{rid})", answer or "-",
                                                          fields=[("From", who(by.id, seats), False)], tone="good"))

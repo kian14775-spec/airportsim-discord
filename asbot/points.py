@@ -113,7 +113,7 @@ def award(member: discord.abc.User, kind: str, ref: str, *, pts: int | None = No
           by_id: int | None = None, at: float | None = None, dept: str | None = None) -> int:
     """Give points for one piece of work. `ref` makes it idempotent (same ref = counted once).
     Only department members score. Daily/weekly caps from the rule. Returns the points actually given."""
-    d = dept or dept_of(member)
+    d = dept or dept_of(member) or _seat_team(member.id)
     if not d or not settings().get("enabled", True):
         return 0
     r = rule(kind)
@@ -138,7 +138,16 @@ def award(member: discord.abc.User, kind: str, ref: str, *, pts: int | None = No
                          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)", member.id, d, kind, p, ref, at, wk, note, by_id):
         return 0                                    # same ref already counted
     touch()
+    from . import crew
+    crew.touch_shift(member.id, at)                 # real work keeps a Sign on shift alive
     return p
+
+
+def _seat_team(user_id: int) -> str | None:
+    """Staff HQ crew score too (their main team roles are new, not the old department roles)."""
+    from . import crew
+    s = crew.get(user_id)
+    return (s.team or "management") if s and s.status == "active" else None
 
 
 def revoke(ref: str) -> bool:

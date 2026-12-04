@@ -953,3 +953,19 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
   Rank-only channels (-leads, appeals) by member overwrite; only the bot's own overwrites are ever removed.
 - Launch switches (off now): hq.mirror_enforce (main team roles only via HQ), hq.lock_door (unhired joiners removed).
 - Apply needs: Community ON in the hub (forums), hub Airport Board loses Administrator (else 5 old leads see HQ early).
+
+## Step 3 built (2026-12-04): My Desk, Sign on/off, leave, crew ID, Handbook - tested, not deployed
+- My Desk = a private card (button in #start-here / #duty-board, or /desk): this week's active days (3 = green, 2 = amber),
+  Miles this month, streak, leave, buttons for Sign on/off, Take leave, Crew ID, Raise it, time zone, Handbook.
+- Active day = a day with real work (handled raise, confirmed bug, closed ticket, ...). Chat never counts. No quotas, no prizes.
+- Sign on: max 4 h, then auto sign-off. 45 min with no action -> "Still on?" DM; no answer in 10 min (or DMs closed) -> signed off
+  at the last real action. Not allowed while on leave. Gives the main On Duty role once it exists (step 8).
+- Leave: up to 14 days approved at once; 15-30 days -> their manager (card in the team -leads channel); over 30 -> Kian (DM).
+  Never approve your own, only the chain above. No back-dating, max 120 days, max 60 days ahead. 3+ leaves in 90 days = flag to manager.
+  "I'm back" ends it early. Sign-off happens automatically when leave starts.
+- Crew ID: picture drawn by the bot (no AI, no cost): name, AS-number, title, team stripe, local time, reports to, this week,
+  streak, Staff of the Week count, stamps. Others see it only if they are up the chain or bosses.
+- /staffcheck (main + HQ): anyone can check if a person is real staff; answer always says "staff never ask for passwords".
+- Crew Agreement: a new seat sees only #start-here until they press Agree; then roles + channels open.
+- Duty board in #duty-board: who is on now + 4-week coverage by hour, so gaps show without anyone counting.
+- Not built: Sign in with Roblox (needs Kian to register the app). Headshots use the existing bio-code link.
