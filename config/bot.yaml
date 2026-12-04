@@ -448,13 +448,13 @@ hq_text:                    # every text staff read in Staff HQ (cogs/desk.py): 
   
         **Staff of the Week** is picked by the bot every Monday (most checked work compared with your own team) and posted in #crew-notices.
   
-        **Promotions:** Trainee → Junior after training + 2 green weeks. Junior → Senior after 6 green weeks out of 8, top half of your team''s Miles in 3 of them, no warning in 60 days. Supervisor seats open when needed.'
+        **Promotions:** Trainee → Junior after training (5 checks with your buddy, on My Desk → Training) + 2 green weeks. Junior → Senior after 6 green weeks out of 8, top half of your team''s Miles in 3 of them, no warning in 60 days. Supervisor seats open when needed.'
     rules:
       label: Rules + leaving
       emoji: 📜
       body: 'Everything in the **Crew Agreement** applies. Discipline steps: **Note** (private) → **Warning** (in your file) → **Final** → **Removal**. You can always appeal to the person one level above whoever acted.
   
-        **Leaving:** you can leave any time, no approval needed. Removed staff wait 6 months to apply again.
+        **Leaving:** press **Resign** on My Desk (last day within 14 days, no approval needed). Changed your mind? **Cancel resignation** before the last day. Back within 90 days? **/rejoin**: the Head approves, no new application. Removed staff wait 6 months to apply again.
   
         **Kids'' privacy:** we only ask your time zone. No real names, ages or countries.'
   help:

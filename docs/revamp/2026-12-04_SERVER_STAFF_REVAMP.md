@@ -1080,3 +1080,21 @@ MemoryStore sorted-map read, user-restrictions r/w, group membership write) past
 - Not in (on purpose, simple first): Trainee co-sign limits on tickets (desks aren't live yet; revisit at launch),
   the Senior → Supervisor "seat open" list.
 - Next = 6c resign / rejoin (My Desk → Resign, Alumni, /rejoin within 90 days), then 6d hiring rounds.
+
+## Step 6c built (2026-12-04): resign + rejoin - pushed with Kian's standing OK
+- **My Desk → Resign**: last day in 0-14 days (0 = now), optional reason (managers only), Alumni yes/no, then an
+  "Are you sure?" screen. No approval. Their manager gets an FYI DM with **Talk first?** (sends the person a kind
+  "quick chat?" DM). **Cancel resignation** on My Desk until the last day. The day after the last day the seat ends
+  through the normal removal (roles in both servers, training stops, raises move up); reason saved as "Resigned".
+- Alumni: the choice is saved (kv `alumni:<id>`); the main-server role is given only if a layout role `alumni`
+  exists. TODO step 8: add the Alumni role to layout/server.yaml (Part 9 merged "Former staff" into it).
+- **/rejoin** (works anywhere): only after a resign or leaving HQ (24 h rule), within 90 days, not after a removal.
+  Card in the team's -leads channel + DM to the Head (Supervisor+ seats: Kian). **Welcome back** = same team + rank
+  via /seat set, no application, no training, a one-use 7-day HQ invite if they're not in HQ. **Not this time** = a
+  kind DM ("apply in a future hiring round").
+- Handbook "Rules + leaving" and "Miles + promotions" pages updated.
+- Not in yet: the Roblox test group rank removal (needs the Open Cloud key, step 9); claimed tickets back to the queue
+  (desks aren't live; at launch); optional goodbye post (left out: simple first).
+- Files: asbot/exits.py, asbot/cogs/exits.py, cogs/desk.py buttons + waiting line, tests/test_exits.py (10 tests).
+- Next = 6d hiring rounds (/hiring open, #now-hiring in main, eligibility, 2-page form, blind review in -leads,
+  shortlist, interview thread, decisions in 7 days, invite + HQ guard, 90-day delete).

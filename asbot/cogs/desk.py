@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, growth, idcard, points, training, ui
+from .. import cards, crew, db, exits, growth, idcard, points, training, ui
 from ..core import cfg, guarded, http, is_staff, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
 
@@ -150,7 +150,9 @@ class DeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hqd
               "still": ("Yes, still on", discord.ButtonStyle.success), "stop": ("Sign me off", discord.ButtonStyle.secondary),
               "agree": ("I agree", discord.ButtonStyle.success),
               "training": ("Training", discord.ButtonStyle.primary),
-              "trainees": ("My trainees", discord.ButtonStyle.secondary)}
+              "trainees": ("My trainees", discord.ButtonStyle.secondary),
+              "resign": ("Resign", discord.ButtonStyle.danger),
+              "unresign": ("Cancel resignation", discord.ButtonStyle.success)}
 
     def __init__(self, act: str):
         label, style = self.LABELS[act]
@@ -246,6 +248,14 @@ class Desk(commands.Cog):
                                                   ephemeral=True)
         if act == "open":
             return await it.response.send_message(embed=self.desk_card(u), view=self.desk_view(u), ephemeral=True)
+        if act in ("resign", "unresign"):
+            ex = it.client.get_cog("Exits")
+            if not seated or ex is None:
+                return await it.response.send_message("Only staff with a seat can resign.", ephemeral=True)
+            if act == "resign":
+                from .exits import ResignModal
+                return await it.response.send_modal(ResignModal())
+            return await it.response.send_message(await ex.cancel(u), ephemeral=True)
         if act in ("training", "trainees"):
             g = it.client.get_cog("Growth")
             if g is None:
@@ -306,6 +316,9 @@ class Desk(commands.Cog):
             waiting.append(f"{len(pr)} promotion card(s) to answer in your -leads channel")
         if crew.open_shift(uid):
             waiting.append("You're signed on")
+        going = exits.pending(uid)
+        if going:
+            waiting.append(f"You resigned: last day {going['last_day']} (Cancel resignation below)")
         fields.append(("Waiting for you", "\n".join(waiting) or "Nothing right now", False))
         lv = crew.on_leave_now(uid, today(now))
         nxt = db.one("SELECT * FROM hq_leave WHERE user_id=? AND status IN ('approved','pending') AND start>? "
@@ -330,6 +343,9 @@ class Desk(commands.Cog):
             v.add_item(DeskButton("training"))
         if training.trainees_of(uid, crew.all_seats()):
             v.add_item(DeskButton("trainees"))
+        s = crew.get(uid)
+        if s and s.status == "active":
+            v.add_item(DeskButton("unresign" if exits.pending(uid) else "resign"))
         v.add_item(HelpButton("desk"))
         return v
 
