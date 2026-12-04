@@ -1,7 +1,7 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
-**NOW (s28q, 2026-12-04): STEP 5a QA bug cards BUILT + TESTED, committed locally, NOT PUSHED (waiting on Kian's OK; push = deploy).**
+**NOW (s28q, 2026-12-04): STEP 5a QA bug cards LIVE (Kian OK'd, pushed 8dd7e53, deploy SUCCESS 17:56 +02). Verified: online in 3 servers, no errors, selftest 61/61, /qa registered in HQ, pinned 'How QA bugs work' post with Log a bug in #qa-bugs. WAITING ON KIAN: run `/qa import` then `/qa import go:True` in HQ (only Kian/Dalz can).**
 - Bot is in the old QA server "AS | Quality Assurance" (1559237080322678804) READ-ONLY (Kian added it; the profile "Add App" button only adds commands, the invite link with scope=bot worked). Audit: docs/revamp/qa_server_audit_2026-12-04.md, raw dump backups/qa_audit_2026-12-04/.
 - What 5a is: plan doc "Step 5a built". asbot/qa.py + asbot/cogs/qa.py (+ devdesk.changed hook, tickets "Send to QA", core.known_guild gates in guard/stats/verify, config hq.qa). tests/test_qa.py 12 ok, all 13 suites ok, pyflakes clean.
 - AFTER PUSH: check #qa-bugs in HQ has the pinned "How QA bugs work" post; Kian runs `/qa import` in HQ (preview, expect ~25) then `/qa import go:True`; check a few copied posts (pictures, reporter, old link); selftest.
@@ -221,3 +221,4 @@ left alone; encode hand-made perms with `external: true` roles + per-channel `pe
 - 2026-12-04 s28p: step 4c Help Center built + tested (46 answers, topic lists, Is it one of these?, ideas card, action buttons, auto-pause, livery topic). Committed, not pushed.
 - 2026-12-04 s28p: Help Center pushed with Kian's OK (a57da33), deploy ok, selftest 61/61, live #support card verified via REST.
 - 2026-12-04 s28q: bot added read-only to the old QA server, audited (25 open bugs); step 5a QA bug cards built + tested (12 tests). Committed, not pushed.
+- 2026-12-04 s28q: step 5a pushed with Kian's OK (8dd7e53), deploy ok, selftest 61/61, guide post + /qa verified live.
