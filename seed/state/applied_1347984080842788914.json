@@ -1,4 +1,8 @@
 {
+  "ch:honeypot": {
+    "name": "dont-post-here",
+    "topic": "Don't post here. This channel catches hacked accounts: posting here removes you from the server."
+  },
   "ch:welcome": {
     "name": "rules-and-verify",
     "topic": "Rules, verify and your roles. Start here."
@@ -26,11 +30,11 @@
     "topic": "Need help? Use the menu below."
   },
   "ch:feedback": {
-    "name": "ideas-and-bugs",
-    "topic": "Ideas, bugs and UI suggestions. Vote on the ones you like."
+    "name": "ideas",
+    "topic": "Ideas for the game. Vote on the ones you like. Found a bug? Report it privately in"
   },
   "cat:community": {
-    "name": "ENGAGE"
+    "name": "COMMUNITY"
   },
   "ch:chat": {
     "name": "general",
@@ -52,8 +56,8 @@
     "topic": "Templates are in the pinned post. Share your liveries here."
   },
   "ch:rp_servers": {
-    "name": "rp-servers",
-    "topic": "One post per airline or private server. Name, fleet, how to join."
+    "name": "private-servers",
+    "topic": "One post per private server or airline. Name, what you do, how to join."
   },
   "cat:staff": {
     "name": "STAFF"
