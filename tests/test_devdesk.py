@@ -1,0 +1,197 @@
+"""Offline tests for the Dev Desk (asbot/devboard.py + cogs/devdesk.py) and its links: Ask a dev on a ticket,
+the dev Raise it, answers back into tickets, update day, Known issues, the Your day line, the password filter.
+Nothing connects to Discord: python tests/test_devdesk.py"""
+import asyncio
+import os
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("ASBOT_DATA", tempfile.mkdtemp())
+os.environ.setdefault("GUILD_ID", "1347984080842788914")
+
+import discord  # noqa: E402
+from discord.ext import commands  # noqa: E402
+
+from asbot import db, devboard as dv  # noqa: E402
+from asbot.cogs import devdesk as ddmod, news, tickets as tk  # noqa: E402
+
+KIAN, DALZ = 1324764902451314698, 1085493941853503539
+
+
+def fresh():
+    dv.tables()
+    db.run("DELETE FROM dev_items")
+    db.run("DELETE FROM tickets")
+    db.run("DELETE FROM kv")
+    db.run("DELETE FROM sqlite_sequence WHERE name IN ('dev_items', 'tickets')")
+
+
+def make_cog():
+    with mock.patch.object(ddmod.DevDesk, "__init__", lambda self, bot: None):
+        c = ddmod.DevDesk(None)
+    c.bot = NS(get_cog=lambda n: None, get_user=lambda u: None, get_channel=lambda i: None)
+    c.dirty, c.sent = False, []
+
+    async def dm(uid, **kw):
+        c.sent.append((uid, kw))
+        return NS(id=1)
+    c.dm = dm
+    c.hq = lambda: None
+    return c
+
+
+def test_same_request_and_merge():
+    fresh()
+    assert dv.same_request("Trolley won't attach to the plane", "the trolley wont attach to plane")
+    assert not dv.same_request("Trolley won't attach", "Gamepass missing after purchase")
+    a, m1 = dv.add("bug", "Trolley won't attach to the plane", "x", reporter=5, ticket_id=1)
+    b, m2 = dv.add("bug", "the trolley wont attach to plane", reporter=6, ticket_id=2)
+    assert not m1 and m2 and a["id"] == b["id"] and b["reports"] == 2
+    assert dv.jl(b["tickets"]) == [1, 2] and dv.jl(b["reporters"]) == [5, 6]
+    c, m3 = dv.add("question", "Trolley won't attach to the plane")      # other kind = its own item
+    assert not m3 and c["id"] != a["id"]
+    n1, _ = dv.add("note", "Check pushback")
+    n2, m4 = dv.add("note", "Check pushback")                            # notes never merge
+    assert not m4 and n1["id"] != n2["id"]
+    dv.set_status(a["id"], "shipped", None)
+    d, m5 = dv.add("bug", "Trolley won't attach to the plane")           # shipped = closed, a new one starts
+    assert not m5 and d["id"] != a["id"]
+
+
+def test_priorities_public_and_known_issues():
+    fresh()
+    ex, _ = dv.add("exploit", "Fly through walls")
+    bug, _ = dv.add("bug", "Lights stay on")
+    q, _ = dv.add("question", "When is the next update")
+    assert ex["priority"] == 1 and not ex["public"] and bug["public"] and not q["public"]
+    assert dv.known_issues() == ["Lights stay on · Investigating"]
+    dv.set_status(bug["id"], "doing", KIAN)
+    assert dv.known_issues() == ["Lights stay on · Being fixed"]
+    dv.set_status(bug["id"], "ready", KIAN)
+    assert dv.known_issues() == ["Lights stay on · Fixed in the next update"]
+    with mock.patch.object(news, "status", lambda: {"state": "ok", "issues": ["Servers slow"], "next_update": None}):
+        assert news.all_issues() == ["Servers slow", "Lights stay on · Fixed in the next update"]
+    shipped = dv.ship_ready()
+    assert [r["id"] for r in shipped] == [bug["id"]] and dv.known_issues() == []
+    assert "Fixed: Lights stay on" in dv.changelog(shipped)
+
+
+def test_board_and_digest():
+    fresh()
+    dv.add("exploit", "Fly through walls")
+    q, _ = dv.add("question", "Can trolleys be red")
+    b, _ = dv.add("bug", "Lights stay on")
+    dv.take(b["id"], KIAN)
+    dv.set_status(b["id"], "doing", KIAN)
+    bd = dv.board([KIAN, DALZ])
+    assert len(bd["p1"]) == 1 and len(bd["questions"]) == 1 and [r["id"] for r in bd["waiting"][KIAN]] == [b["id"]]
+    line = dv.digest(KIAN)
+    assert line.startswith("🔴 1 P1") and "1 on you" in line and "question" in line
+    dv.answer(q["id"], "Yes, next update", KIAN)
+    assert dv.get(q["id"])["status"] == "shipped" and "question" not in dv.digest(KIAN)
+
+
+def test_cog_p1_alert_and_raise():
+    fresh()
+    c = make_cog()
+
+    async def run():
+        r, merged = await c.new_item("exploit", "Infinite money", "steps", by=KIAN)
+        assert not merged and r["priority"] == 1
+        assert {u for u, _ in c.sent} == {KIAN, DALZ} and "P1" in c.sent[0][1]["embed"].title
+        c.sent.clear()
+        msg = await c.from_raise(NS(id=77), "Can we add a red trolley?\nplayers keep asking", None)
+        assert "DEV-2" in msg and not c.sent
+        msg2 = await c.from_raise(NS(id=78), "can we add a red trolley", None)
+        assert "already" in msg2 and dv.get(2)["reports"] == 2
+        assert ddmod.is_dev(KIAN) and ddmod.is_dev(DALZ) and not ddmod.is_dev(1009220413466882160)
+    asyncio.run(run())
+
+
+def test_ask_from_ticket_and_answer_back():
+    fresh()
+    c = make_cog()
+    tid = db.run("INSERT INTO tickets(user_id, topic, status, created, thread_id) VALUES(55,'help','open',?,900)",
+                 db.now())
+    tk.set_card(tid, problem="my gamepass is gone", profile={"roblox": {"id": 9, "name": "pilot"}})
+    sent, notes = [], []
+    thread = NS(send=mock.AsyncMock(side_effect=lambda **k: notes.append(k)))
+    tcog = NS(send_to_user=mock.AsyncMock(side_effect=lambda t, e, **k: sent.append(e) or True),
+              refresh=mock.AsyncMock(), fetch_thread=mock.AsyncMock(return_value=thread))
+    c.bot.get_cog = lambda n: tcog if n == "Tickets" else None
+
+    async def run():
+        msg = await c.ask_from_ticket(tid, "purchase", "Gamepass missing after buying", "rejoined twice",
+                                      "my gamepass is gone", NS(id=3, mention="<@3>"))
+        assert msg.startswith("Sent as DEV-1") and db.kv_get(f"ticket_dev:{tid}") == 1
+        item = dv.get(1)
+        assert "pilot" in item["body"] and "rejoined twice" in item["body"] and dv.jl(item["reporters"]) == [55]
+        assert "developers" in sent[-1].title.lower()
+        dev = NS(id=KIAN, display_name="Kian", display_avatar=NS(url="http://x"))
+        n = await c.send_answer(1, dev, "Rejoin, it's fixed now")
+        assert n == 1 and sent[-1].author.name == "Kian · Developer" and notes
+        db.run("UPDATE tickets SET status='closed' WHERE id=?", tid)
+        await c.send_answer(1, dev, "Second answer")
+        assert sent[-1].title == f"About ticket {tid:04d}"
+    asyncio.run(run())
+
+
+def test_update_day_ships_and_tells_reporters_once():
+    fresh()
+    c = make_cog()
+    a, _ = dv.add("bug", "Lights stay on", reporter=55)
+    b, _ = dv.add("bug", "Door won't open", reporter=55)
+    q, _ = dv.add("idea", "Red trolley", reporter=56)
+    for r in (a, b, q):
+        dv.set_status(r["id"], "ready", KIAN)
+    asyncio.run(c.on_game_updated("old", "new"))
+    assert all(dv.get(r["id"])["status"] == "shipped" for r in (a, b, q))
+    assert [u for u, _ in c.sent] == [55]                       # one DM per reporter; ideas don't DM
+    draft = db.kv_get("dev_changelog:1")
+    assert "Red trolley" in draft["body"] and "Fixed: Door won't open" in draft["body"]
+
+
+def test_item_card_buttons():
+    fresh()
+    q, _ = dv.add("question", "Can trolleys be red")
+    v = ddmod.item_view(dv.get(q["id"]))
+    ids = [getattr(ch, "custom_id", None) for ch in v.walk_children()]
+    assert f"asbot:dv:answer:{q['id']}" in ids and f"asbot:dvp:{q['id']}" in ids
+    dv.take(q["id"], KIAN)
+    ids = [getattr(ch, "custom_id", None) for ch in ddmod.item_view(dv.get(q["id"])).walk_children()]
+    assert f"asbot:dv:take:{q['id']}" not in ids
+    dv.set_status(q["id"], "wontfix", KIAN, "not possible")
+    ids = [getattr(ch, "custom_id", None) for ch in ddmod.item_view(dv.get(q["id"])).walk_children()]
+    assert ids.count(f"asbot:dv:reopen:{q['id']}") == 1 and f"asbot:dv:ready:{q['id']}" not in ids
+
+
+def test_password_filter():
+    for t, want in [("my password is wrong", False), ("password is not working", False), ("I forgot my password", False),
+                    ("my password is Plane2024", True), ("password: hunter22", True), ("pw=abcd1234", True),
+                    ("_|WARNING:-DO-NOT-SHARE-THIS.--Sharing this will allow", True)]:
+        assert tk.has_secret(t) == want, t
+
+
+def test_dev_commands_in_main_and_hq_only():
+    async def run():
+        bot = commands.Bot(command_prefix="!", intents=discord.Intents.default())
+        bot.guild_id = 1347984080842788914
+        await bot.load_extension("asbot.cogs.devdesk")
+        for gid in (1515668090619428917, 1347984080842788914):
+            assert "dev" in {x.name for x in bot.tree.get_commands(guild=discord.Object(gid))}
+        assert "dev" not in {x.name for x in bot.tree.get_commands()}
+        for cog in list(bot.cogs):
+            await bot.remove_cog(cog)
+    asyncio.run(run())
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)

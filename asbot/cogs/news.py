@@ -19,14 +19,26 @@ def status() -> dict:
     return db.kv_get("status", {"state": "ok", "issues": [], "next_update": None})
 
 
+def all_issues() -> list[str]:
+    """Known issues players see: the ones staff typed (/staff) + public bugs on the Dev Desk (auto)."""
+    from .. import devboard
+    try:
+        auto = devboard.known_issues()
+    except Exception:  # noqa: BLE001 - a Dev Desk problem must never break the support card
+        auto = []
+    return status().get("issues", []) + [i for i in auto if i not in status().get("issues", [])]
+
+
 class AnnounceModal(discord.ui.Modal, title="New announcement"):
     head = discord.ui.TextInput(label="Title", max_length=200)
     body = discord.ui.TextInput(label="Message", style=discord.TextStyle.paragraph, max_length=4000)
     image = discord.ui.TextInput(label="Image link (optional)", required=False, max_length=500)
 
-    def __init__(self, target: discord.TextChannel, ping: discord.Role | None):
+    def __init__(self, target: discord.TextChannel, ping: discord.Role | None, title: str = "", body: str = ""):
         super().__init__()
         self.target, self.ping = target, ping
+        self.head.default = title[:200] or None
+        self.body.default = body[:4000] or None
 
     async def on_submit(self, interaction: discord.Interaction):
         e = embed(self.head.value, self.body.value)
@@ -128,8 +140,9 @@ class News(commands.Cog):
         bits.append(f"usual reply ~{eta_minutes()} min")
         bits.append(f"next update: {s.get('next_update') or 'not announced'}")
         body = "  ·  ".join(bits)
-        if s["issues"]:
-            body += "\nKnown issues: " + " · ".join(s["issues"])
+        issues = all_issues()
+        if issues:
+            body += "\nKnown issues: " + " · ".join(issues)
         accent = None if s["state"] == "ok" else colour   # grey when all is fine, colour only for problems
         await cards.post_card("support", channel(self.guild, "support"), SupportCard(body, accent),
                               banners=("support",))

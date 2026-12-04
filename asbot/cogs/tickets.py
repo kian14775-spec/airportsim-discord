@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 
 import discord
 from discord import app_commands
@@ -68,6 +69,25 @@ def drop_ticket(tid: int) -> None:
     db.run("DELETE FROM kv WHERE key IN (?, ?, ?)", f"tbot:{tid}", f"tcard:{tid}", f"ticket_roblox:{tid}")
 
 
+COOKIE = re.compile(r"_\|WARNING:-DO-NOT-SHARE-THIS|\.ROBLOSECURITY", re.IGNORECASE)
+PW_GIVEN = re.compile(r"\b(?:password|passcode|pw)\s*[:=]\s*\S{4,}", re.IGNORECASE)
+PW_IS = re.compile(r"\bpassword\s+is\s+(\S+)", re.IGNORECASE)
+
+
+def has_secret(text: str) -> bool:
+    """A password or a Roblox login cookie. Never relayed: the member gets a warning instead.
+    "my password is wrong / not working" is normal talk; "my password is Plane2024" is not."""
+    if not text:
+        return False
+    if COOKIE.search(text) or PW_GIVEN.search(text):
+        return True
+    for m in PW_IS.finditer(text):
+        w = m.group(1).strip(".,!?\"'")
+        if len(w) >= 6 and any(c.isdigit() for c in w) and any(c.isalpha() for c in w):
+            return True
+    return False
+
+
 def is_command(text: str) -> bool:
     """`?close`, `?claim` ... are staff commands (asbot/cogs/staffcmds.py), never relayed to the member."""
     from .staffcmds import COMMANDS
@@ -76,9 +96,10 @@ def is_command(text: str) -> bool:
 
 def known_issue(text: str) -> str | None:
     """A known issue from the support card (/staff -> Known issues) that the member's text talks about."""
-    from .news import status
+    from .news import all_issues
     words = {faq.stem(w) for w in faq.WORD.findall(text.lower())}
-    for issue in status().get("issues", []):
+    for issue in all_issues():
+        issue = issue.split(" · ")[0]
         keys = {faq.stem(w) for w in faq.WORD.findall(issue.lower()) if len(w) > 3 and w not in STOPWORDS
                 and w not in ("issue", "issues", "problem", "problems")}
         if keys and len(keys & words) >= min(2, len(keys)):
@@ -286,7 +307,7 @@ def link_copy(src: discord.Message, copy: discord.Message, tid: int, side: str) 
 
 # ---------- persistent controls (survive restarts) ----------
 class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t:(?P<action>[a-z]+):(?P<id>\d+)"):
-    LABELS = {"claim": ("Claim", discord.ButtonStyle.primary), "dev": ("Send to dev team", discord.ButtonStyle.secondary),
+    LABELS = {"claim": ("Claim", discord.ButtonStyle.primary), "dev": ("Ask a dev", discord.ButtonStyle.secondary),
               "close": ("Ask to close", discord.ButtonStyle.success), "force": ("Close now", discord.ButtonStyle.danger),
               "unban": ("Unban in game", discord.ButtonStyle.success),
               "uclose": ("Close my ticket", discord.ButtonStyle.secondary),
@@ -345,12 +366,9 @@ class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
             await log_staff(cog.guild, f"Ticket {t['id']:04d} claimed by {member.mention}", kind="Tickets",
                             event="ticket_claimed")
         elif self.action == "dev":
-            db.kv_set(f"ticket_dev:{t['id']}", True)
-            dev = role_named(cog.guild, cfg().get("dev_role_name", "Developer"))
-            await interaction.response.send_message(
-                f"{dev.mention if dev else 'Dev team'}: {member.display_name} needs you on this one.",
-                allowed_mentions=discord.AllowedMentions(roles=True))
-            await cog.refresh(t["id"])
+            from .devdesk import AskDevModal
+            d = card_data(t["id"])
+            await interaction.response.send_modal(AskDevModal(t["id"], f"{d.get('problem', '')} {d.get('extra', '')}"))
         elif self.action == "close":
             await interaction.response.send_message("Asked the member if it's solved. It closes when they "
                                                     "confirm, or by itself in 24 hours.")
@@ -753,7 +771,7 @@ class Tickets(commands.Cog):
             cards.section("Quick commands", "`?close` · `?ask` · `?claim` · `?urgent` · `?takeover` · `?r hello` · "
                                             "`?history` · `?delete` (spam) · `?tickets` · `?t 142` · `?help` for all"),
             cards.section("Buttons", "**Claim** · **Ask to close** (the member confirms) · **Close now** · "
-                                     "**Send to dev team** · **Take over** · **Save fix as answer** · priority"),
+                                     "**Ask a dev** (Dev Desk; the answer lands here) · **Take over** · **Save fix as answer** · priority"),
             cards.divider(),
             cards.section("Title dots", "🎧 Support Agent on it · 🟢 new · 🔵 claimed · 🟡 waiting on member · "
                                         "⏳ asked to close · 🔴 urgent"),
@@ -1159,6 +1177,14 @@ class Tickets(commands.Cog):
         thread = await self.fetch_thread(t["thread_id"])
         if not thread:
             return await msg.channel.send("Your ticket can't be reached right now. Try again in a minute.")
+        if has_secret(msg.content):
+            await msg.channel.send(embed=embed("Not sent: that looks like a password or login",
+                                               "Never share your password or your Roblox login (cookie) with anyone, "
+                                               "staff included. Staff will never ask for it. If you already shared it "
+                                               "somewhere, change your Roblox password now.", tone="bad"))
+            await thread.send("🔒 The member sent something that looked like a password or login. It was **not** "
+                              "relayed and they were warned.")
+            return
         if thread.archived:
             await thread.edit(archived=False)
         e = embed(description=msg.content[:4000] or "*(attachment)*", colour=discord.Colour(AMBER))

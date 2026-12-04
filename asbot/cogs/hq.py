@@ -78,6 +78,10 @@ class RaiseModal(discord.ui.Modal, title="Raise it"):
         self.cog, self.kind = cog, kind
 
     async def on_submit(self, interaction: discord.Interaction):
+        dd = interaction.client.get_cog("DevDesk")
+        if self.kind == "dev" and dd is not None:   # a game change is a Dev Desk item, not a raise
+            msg = await dd.from_raise(interaction.user, str(self.what), str(self.link) or None)
+            return await interaction.response.send_message(msg, ephemeral=True)
         rid, sent_to = await self.cog.new_raise(interaction.user, self.kind, str(self.what), str(self.link) or None)
         if not sent_to:
             return await interaction.response.send_message(
@@ -628,8 +632,11 @@ class HQ(commands.Cog):
                 fields.append(("Company", " · ".join(counts) + f"\n{ops}", False))
         elif mine:
             fields.append(("Waiting on you", f"{len(mine)} raised to you", False))
-        if uid in devs() and dev:
-            fields.append(("Dev Desk", f"{len(dev)} open game-change item(s)", False))
+        if uid in devs():
+            from .. import devboard
+            line = devboard.digest(uid)
+            if line or dev:
+                fields.append(("Dev Desk", line or f"{len(dev)} open game-change item(s)", False))
         if not fields:
             return None
         return ui.card(f"☀ Your day · {datetime.now(timezone.utc):%a %d %b}", None, fields=fields, tone="brand")
