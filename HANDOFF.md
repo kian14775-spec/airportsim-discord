@@ -1,6 +1,14 @@
 # Airport Simulator Discord bot - HANDOFF
 
 ## RESUME HERE (2026-12-04, s28)
+s28b (12-04): PITCH V2 published (same artifact link, version 1796388360-1a5b), still PLAN ONLY. Plan doc has a "v2" + "v2 part 2" section:
+chain of command (Founders > Director=Kian > Ops Manager > Heads QA/Community/Media > Supervisors > Senior > Staff > Trainee),
+titles (Test Pilot / Community Agent / Media Producer), My Desk, crew ID card (PIL badge), Sign on/off + idle check, Miles + status,
+quiet-week mode + missions, leave, hiring rounds (/hiring open -> temp #now-hiring, blind review in <team>-leads, interview thread),
+flight training with a buddy, promotions, resign/rejoin, QA sessions + bug states S1-S4, Control Tower incidents, 20 loopholes, 19 what-ifs.
+Kian rules: keep announcements / dev-logs / socials separate; staff systems must be SIMPLE (3 things to learn, help where it is used).
+NEXT: wait for his "go" + answers to the Your-calls cards, then build in the order of work (safety fixes first). Build nothing before.
+
 s28 (12-04): SERVER + STAFF REVAMP = PLAN ONLY, nothing changed on Discord. Full audit + 8 pitches:
 docs/revamp/2026-12-04_SERVER_STAFF_REVAMP.md. Kian's mini page: artifact "AS Discord Revamp Pitch"
 (https://claude.ai/artifact/AoGVqB4nmEDsvSn94qiFVx, source Claude Coding/Discord Server Revamp/pitch_2026-12-04.html).
@@ -159,4 +167,5 @@ left alone; encode hand-made perms with `external: true` roles + per-channel `pe
 - 2026-11-16 s26d: staff area tidy LIVE: #stats = 2 updating cards (report menu, no daily posts), #leads = Leads desk card, #mod-room deleted (empty, backup), staff order + topics applied from PC, 26 old report posts removed (backup). selftest 61/61.
 - 2026-11-16 s26e: FIX 'How this works' not responding: discord.py 2.7 Select refuses custom_id=None (GuidePick private copy) -> crashed every guide page; fixed + test builds every page_view; checked live. Guide wording: board says done (no bar).
 - 2026-12-04 s27: livery templates LIVE path: 10 official kits in assets/liveries (checked vs the game's custom-livery layouts in Studio, read-only), Livery templates post = 5-step tutorial + picker + zip, /help picker, FAQ fix, bot posts excluded from stars/contest. 09e5f6c.
+- 2026-12-04 s28b: pitch v2 (hierarchy, hiring, training, crew ID, QA, what-ifs) published; plan doc v2. Nothing applied.
 - 2026-12-04 s28: read-only audit of both servers + revamp plan (docs/revamp/2026-12-04_SERVER_STAFF_REVAMP.md) + pitch artifact. Nothing applied.

@@ -163,3 +163,259 @@ export transcripts to the bot DB, then delete.
 - Roblox link optional (recommended) or still required?
 - OK to prune inactive roleless members 30 days after the new front door?
 - Invite the bot to the QA server so it can be audited/migrated?
+
+---
+
+# v2 (2026-12-04, s28b): Kian's notes on the pitch, folded in
+
+Kian: "go, as long as it passes your check". Changes he asked for:
+- Corporate chain of command. Kian = top of the Discord side; Dalz + owners = Founders, focus on dev.
+- Professional, on-subject role names. A face/ID card per staff member.
+- Main layout keeps **announcements, dev-logs, socials** as 3 channels (no merged "updates").
+- Creative incident cards, staff monitoring (time zones, activity), shifts / clock in-out, points,
+  weekly requirements that aren't boring, a plan for quiet weeks, the QA side (test sessions, QA cards).
+- No loopholes, nothing half done. Easy pitch for his final go. Build NOTHING before that go.
+
+## v2.1 Chain of command (theme: the server runs like an airline)
+| Grade | Seat | Who | Power |
+|---|---|---|---|
+| F | Founder | Dalz + game owners | Game + dev. Administrator. Not tracked. |
+| 7 | Director of Operations | Kian | Top of the Discord side. Administrator. Hires/fires Heads, owns rules + handbook. |
+| 6 | Operations Manager | 0-1 deputy (optional) | Covers when Kian is away. No Administrator. |
+| 5 | Head of QA / Head of Community / Head of Media | 1 each | Run a department, approve promotions to Senior, staff files. |
+| 4 | Supervisor (per dept) | 1 per 3-6 staff | Runs a crew: sessions, check-ins, approvals. |
+| 3 | Senior | | Mentors trainees, can host/confirm. |
+| 2 | Staff | | The core rank. |
+| 1 | Trainee (14 days) | | Buddy + checklist. |
+Developers keep their own role outside the ladder (press Fixed, see the dev queue, not tracked).
+
+Titles per department (grade 1 -> 5):
+- QA: Cadet Tester -> Test Pilot -> Senior Test Pilot -> QA Supervisor -> Head of QA
+- Community (support + safety merged): Trainee Agent -> Community Agent -> Senior Agent -> Community Supervisor -> Head of Community
+- Media: Trainee Producer -> Media Producer -> Senior Producer -> Media Supervisor -> Head of Media
+- Partner Creators (Star Program, own channels) = members with perks, NOT staff, no targets.
+
+Escalation path: Staff -> Supervisor -> Head -> Ops Manager -> Director -> Founders (only game/money).
+Appeals always go one level ABOVE the person who acted, never back to them.
+
+Roles: full ranks live in HQ. Main shows only: Founder, Director, Management, QA Team, Community Team,
+Media Team, On Duty (hoisted, bot-only), Partner Creator, Booster, VIP, Livery of the Month, ping roles.
+HQ rank -> main team role mirrored by the bot (one place to hire/fire). Administrator: Founders + Director.
+Staff get NO ban perms in main: mod actions are bot buttons, rate-limited (5 bans/h per person -> freeze + SEV-1).
+Server setting: 2FA required for moderation.
+Migration: everyone keeps their seat (moderator/trial_mod/support_team -> Community, qa -> QA,
+pr_team -> Media, star program -> Partner Creator). Kian assigns Heads/Supervisors.
+
+## v2.2 Crew ID card
+- PNG made by the bot (PIL), airport crew-badge look, department colour band.
+- Shows: photo (Roblox headshot if linked, else avatar), name, staff no. AS-0042, title + department,
+  home time zone + live local time, since, status tier, 7-day strip (on / off / leave), up to 4 stamps (badges).
+- /id @staff in HQ (full). In main: /staff @user = slim public card (name, team, title) so members can
+  check that someone really is staff (stops impersonation scams).
+- Private: time zone only. No real names, ages, countries required (many staff are kids).
+- Who sees stats: yourself, your Supervisor, your Head, the Director.
+
+## v2.3 Shifts: Sign on / Sign off (builds on the existing Go on duty button)
+- Duty board button or /signon. Gives the On Duty role in main (members see who's working now).
+- New tickets / incidents ping on-duty staff first.
+- Idle check: no action for 45 min -> "Still on?" DM button; no answer in 10 min -> auto sign-off,
+  shift trimmed back to the last action. Shift cap 4 h, then re-confirm.
+- Hours never earn Miles on their own. They feed coverage: the 24 h heatmap of who is usually on.
+- Red hours (nobody usually on) are shown on the board; signing on in a red hour + doing work = "Night Owl" bonus.
+- No fixed rota (volunteers, school). Supervisors can post an optional rota if a team wants one.
+
+## v2.4 Miles + status (points renamed)
+- Same rules as today's duty points (already capped), renamed Miles.
+- Monthly status from Miles: Blue / Silver / Gold / Platinum. Shown on the ID card.
+- Perks: card colour + stamp; Gold+ early test builds / sneak peeks; Platinum = Crew of the Month
+  shortlist + shout-out in #announcements; status kept for the next month.
+- Manual credit: reason required, max 10 Miles per giver per week, shown in the weekly report.
+
+## v2.5 Weekly flight plan (requirements that aren't boring)
+- Tiny weekly floor per grade (start: Trainee = checklist, Staff 8, Senior 12, Supervisor = 1 crew check-in + 1 session/brief).
+- Quiet-week mode: if the work that existed this week (tickets, bug posts, incidents) is below a line,
+  the week is auto-marked Quiet -> floors halve and the Missions board fills up.
+- Missions board: claimable jobs with Miles, most made by the bot from real gaps:
+  unanswered #support posts > 6 h, bugs with 1 repro, untagged bug posts, FAQ answers missing,
+  "clip the new update", "test the A320 doors on mobile". Claim lock 48 h, proof needed, approved one level up.
+- Team goal bar per department (e.g. QA: 30 confirmed bugs this month) -> everyone in the team gets a bonus stamp.
+- Streak = on-time performance %: weeks green in a row. Exam season switch (Director): whole team floors -50% for a set window.
+
+## v2.6 Leave, inactivity, lifecycle
+- Leave button: dates + category (school/exams, holiday, personal, other). No back-dating.
+  <=14 days auto-approved, 15-30 Supervisor, >30 Director. 3+ leaves in 60 days -> flagged to Supervisor.
+  Floors pause; card shows "On leave until"; welcome-back DM on the day.
+- Inactivity: 1 red week -> friendly DM; 2 -> Supervisor check-in card; 3 -> Head gets Keep / Final notice /
+  Move to Alumni. The bot never removes anyone by itself.
+- Lifecycle: Apply (dept form) -> Head/Supervisor Accept -> Trainee 14 days (buddy, handbook, 5-question DM quiz,
+  shadow 2 sessions/tickets) -> promotion card when checklist done + 2 green weeks -> Staff -> Senior (Head approves)
+  -> Supervisor (Director approves). Discipline: Note -> Warning -> Final -> Removal, in the staff file, appeal one level up.
+  Resign button -> Alumni role (fast return within 90 days). On exit the bot removes every staff role in both servers
+  + the Roblox test group rank.
+
+## v2.7 QA (in HQ)
+- Test session card: build, time (Discord timestamp = local time for everyone), slots "Join 3/8", focus checklist.
+  Reminders 24 h + 15 min. At start a thread opens with a roll-call button. Log bug button -> form.
+  End: debrief card to #dev-queue. Attendance Miles only with roll call + (>=1 item ticked or >=1 bug logged).
+- QA bug card states: New -> Reproduced (2 testers, never the reporter) -> Confirmed (Senior+ sets severity)
+  -> With devs -> Fixed (dev) -> Verified on the next build (another tester) -> Closed.
+  Can't reproduce x3 -> Needs info -> auto-closed after 7 days. Duplicate merges into the original.
+- Severity: S1 game-breaking / exploit / data loss (pings devs now, private), S2 major feature broken,
+  S3 minor, S4 cosmetic. Exploits never go in public channels.
+- Player bug posts in #ideas-and-bugs (bugs.py today) feed the same pipeline.
+- #dev-queue: one pinned card, top bugs by severity x repro count, devs press Fixed.
+- Supervisor spot-checks 1 in 10 confirmations; a wrong confirm takes the Miles back.
+- Test place access through a Roblox group rank, removed automatically on exit. Leaking a build = removal.
+
+## v2.8 Community + Media
+- Tickets: first-reply target 2 h, escalation to Supervisor at 4 h. Miles only if the member replied
+  (not self-made, not 1-message tickets). Close -> member rates 1-5 -> quality score on the card.
+  "Ask the devs" button -> answer saved to the FAQ.
+- Media: Monday brief made from the week's dev-logs ("what to clip"). Submit form (link, platform) ->
+  Supervisor approves -> Miles + post in #socials.
+
+## v2.9 Control Tower (incidents)
+- #control-tower in HQ, one live card per incident, SEV-1..4, colour band, timeline
+  Detected -> Contained (bot) -> Claimed -> Resolved, saved evidence, buttons Claim / Undo / Ban / Escalate / Resolve (note).
+- SEV-1 (raid, nuke, hacked staff) pages Director + Heads + On Duty. SEV-2 scam wave / hacked member.
+  SEV-3 user report. SEV-4 noise (folded into the daily report).
+- Claim lock; idle 30 min after claim -> back to the queue. Only the claimer or a Supervisor+ resolves.
+- Daily Ops report card 00:00 UTC: incidents, tickets, bugs, red hours.
+- Honeypot (dont-post-here) + report button + 3-reporter auto-hide, as in v1.
+
+## v2.10 Layouts
+Main (11, +now-hiring while a round is open): dont-post-here | AIRPORT SIMULATOR: announcements, dev-logs, socials | COMMUNITY: general, media, lounge |
+CREATE: liveries, airlines | HELP: support, ideas-and-bugs.
+HQ: START (start-here, crew-notices) | CREW (crew-room, duty-board, missions, leave) |
+QUALITY ASSURANCE (test-sessions, qa-bugs, dev-queue, builds) | COMMUNITY (tickets, reports, appeals) |
+MEDIA (media-brief, media-submissions) | CONTROL TOWER (control-tower, ops-log) |
+MANAGEMENT (management, staff-files, applications) | ARCHIVE.
+
+## v2.11 Loophole check (each one has a fix in the design above)
+chat farming (cap) · empty tickets (member reply + rating) · fake repro (2 testers, not reporter, spot-check, clawback) ·
+AFK sign-on (idle check, active minutes, 4 h cap, hours earn no Miles) · leave dodging (no back-date, approvals, flag) ·
+claim-and-sit (48 h / 30 min locks) · self-approval (always one level up) · friend approvals (approver on card, weekly audit sample) ·
+hacked staff (no ban perms, rate limit -> freeze, 2FA) · build leaks (group rank auto-removed) · staff impersonation (/staff check) ·
+quiet server (quiet-week mode) · bot down (AutoMod backup, Miles rebuilt from logs) · manual-credit abuse (reason, cap, report) ·
+unfair bans (reason + evidence, appeal one level up) · kids' privacy (time zone only) · ex-staff access (exit removes everything).
+
+## v2.12 Order of work (each step: tests + Kian checks before deploy)
+1. Safety fixes in main (Administrator, "*", mod perms, junk roles, dead tickets) - 1 session
+2. Staff HQ server + ranks + role mirror + migration - 2 sessions
+3. ID card + sign on/off + Miles/status + leave + lifecycle - 2 sessions
+4. QA: sessions, bug pipeline, dev queue (needs the bot in the QA server first to move its stuff) - 2 sessions
+5. Control Tower: honeypot, incident cards, tickets SLA - 1-2 sessions
+6. Front door (rules screening, onboarding, Roblox sign-in) + 12-channel main - 1-2 sessions
+7. Missions board + Media brief + team goals - 1 session
+
+---
+
+# v2 part 2 (same day): Kian's extra notes, folded in
+He asked: not overcomplicated, no "how does this work?", nothing cluttered; tutorials in fitting places;
+hiring via a command that makes a temporary channel in main; applications through the bot; who reads them and when;
+training / mentees (my call); promotions (my call); resigning; member activity; every situation and loophole thought through.
+
+## S. Simple by design (the rules every system follows)
+- A staff member learns 3 things: 1) Sign on when you work. 2) Handle the cards that ping you (the card says what to press).
+  3) Keep your weekly bar green. Everything else (Miles, status, stamps, quiet weeks, missions made by the bot) is automatic.
+- One home: **My Desk** (/desk, also a button on the duty board): your ID card, week bar, your open cards, missions,
+  and the buttons Sign on/off, Take leave, Help, Resign. Replaces "My week".
+- You only see your own team: HQ categories are per department, so a staff member sees about 10 channels, not 25.
+- Same button language everywhere: green = do it, grey = other choice, red = danger, "?" = how this works (3 lines, private).
+- Cut for simplicity: team goal bar, on-time %, Night Owl as a separate rule (now just a stamp). Exam season stays,
+  but only the Director touches it; staff just see "floors halved this week".
+
+## T. Help lives where you use it
+- #start-here: the Handbook = one card with a topic menu (Getting started, Sign on, Cards, Miles, Leave, Promotions, Resign, Rules).
+- Every working channel: one pinned "How this channel works" card at the top, max 3 steps.
+- Every card: a "?" button with a 3-line private explanation of that card.
+- Trainees: the training checklist IS the tutorial (learn by doing real work with a buddy).
+- Can't find it? Ask in #crew-room; a Head answers and adds it to the Handbook (same loop as "Ask the devs").
+- Members: the hiring card has "Is this for me?"; #support has "How to get help" on top.
+
+## U. Hiring
+1. Open: Heads (own team) and the Director run `/hiring open` (team, seats, close date max 14 days).
+2. The bot creates ONE channel `#now-hiring` at the top of the AIRPORT SIMULATOR category (read-only for members),
+   posts the team's card (what the job is, what you get, requirements, seats, closes <timestamp>, Apply, Is this for me?),
+   pings the opt-in "Hiring alerts" role once, adds one line to #announcements.
+   Two teams hiring = two cards in the same channel. When every round is closed, the channel deletes itself.
+3. Apply button: instant eligibility check: 14+ days in the server, Discord account 90+ days, Roblox linked,
+   no strike in 60 days, one application per round, 30-day wait after a "not this time". A fail says exactly why and when.
+4. The form: 2 short pop-up pages (max 5 questions each, Discord limit) in the server, so closed DMs never block anyone.
+   DMs are used for the receipt and updates; `/application` shows the status anywhere if DMs are closed.
+   The form no longer asks exact age (privacy); Discord's own 13+ rule applies.
+5. Where it goes: HQ #applications forum, one post per applicant, visible to that team's Supervisors + Head + Director only.
+   Round 1 is BLIND: answers + facts (account age, active days, strikes), name hidden as "Applicant #12".
+   Reviewers vote Yes / Maybe / No (No needs a one-line reason). "I know them" = step aside.
+6. After close: the bot ranks by votes; the Head picks a shortlist (max 2x seats); names revealed.
+7. Interview: the bot opens a private thread under #support (applicant + interviewer), 3 scenario questions from the team's bank,
+   48 h window. QA's includes "spot the bug in this clip".
+8. Decision: the Head presses Hire / Not this time. Supervisor+ seats need the Director. The Director gets an FYI card for every hire.
+9. Everyone hears back (no ghosting): decisions due 7 days after close; daily reminder to the Head; day 10 goes to the Director.
+   Not hired = kind DM + optional one-line feedback + the date they can apply again.
+10. Hired = welcome DM + single-use HQ invite. HQ guard: anyone joining HQ who isn't on the hired list is kicked.
+11. Privacy: applications deleted 90 days after the round. Cap 150 applications per round (closes early, says so).
+
+## V. Training (Flight training, my call: yes, light, no separate training team)
+- On HQ join: Trainee rank + team; the bot assigns a **Buddy**: a Senior in the same team, closest time zone, max 2 trainees each.
+- 5 checks on My Desk (14 days): 1) set up your ID (time zone, Roblox) 2) read your team's 3 guide cards ("Got it")
+  3) shadow 2 real tasks with your buddy 4) do 3 real tasks solo, buddy checks them 5) 10-min sign-off chat with the Supervisor.
+- Trainee limits: can't resolve SEV-1/2 alone; first 3 tickets / confirms are co-signed by the buddy.
+- One 7-day extension; not done after that = "not continuing" card to the Supervisor (kind DM, can reapply later).
+- Buddy gets Miles + the Mentor stamp when the trainee graduates. Buddy silent 3 days = trainee reassigned automatically.
+
+## W. Promotions
+- Trainee -> Staff: automatic card when the 5 checks are done + 2 green weeks; the Supervisor presses Promote.
+- Staff -> Senior: suggested card at 6 green weeks + Gold status once; the Supervisor recommends, the Head approves.
+- Senior -> Supervisor: only when a seat is open: internal opening in #crew-notices, short form, Head + Director decide.
+- Head: the Director picks. Ops Manager: the Director picks.
+- On promotion: roles in both servers, new ID card, congrats post in #crew-notices. /org shows every seat (filled / vacant).
+- Demotion only through the discipline ladder, by one level up, with a reason.
+
+## X. Resigning and exits
+- My Desk -> Resign: last day (today or a date within 14 days), optional reason, "Stay as Alumni?", confirm screen.
+  No approval needed (volunteers can always leave). The Supervisor gets an FYI with a "Talk first?" button.
+- Last day: every staff role removed in both servers + the Roblox test group rank, open claims handed back to the queue,
+  ID marked "Former crew", Alumni role in main if wanted, optional goodbye post.
+- Back within 90 days: /rejoin -> the Head approves -> same rank, no application, no training.
+- Leaving HQ without resigning = resign after a 24 h grace period.
+- Removal (fired): Head or Director via the staff file; no Alumni role; can't apply for 6 months.
+- Supervisor/Head leaves: seat shows Vacant, the Director is pinged, their crew goes to the next level up until filled.
+
+## Y. Members stay active (main)
+- Kept: daily question, shot of the week, polls, Livery of the Month, "your bug was fixed" DMs.
+- New: **Update Party** on update days: the announcement + a 1-hour in-game meetup hosted by Community/Media staff (event Miles).
+- **Crew Spotlight** once a month in #announcements (Crew of the Month) so members see staff as real people.
+- Fewer channels = every channel looks alive. Hiring alerts are an opt-in role, so being staff is something members aim for.
+
+## Z. What if... (every situation, one answer)
+| Situation | What happens |
+|---|---|
+| Applicant's DMs are closed | Form is in the server; /application shows status |
+| HQ invite gets shared | Anyone not on the hired list is kicked from HQ |
+| Alt account applies | Account + server age, Roblox link required; same Roblox = same person |
+| Reviewer knows the applicant | Blind round 1 + "I know them" step-aside |
+| Head never reviews | Daily reminders, day 10 -> Director |
+| Member reports a staff member | Goes to that person's Head, never to them. About a Head -> Director. About the Director -> Founders |
+| Two staff argue | Supervisor, then Head, noted in the staff file |
+| Staff account hacked | SEV-1: staff roles stripped at once, frozen; restored after the owner proves 2FA is on |
+| Buddy goes quiet | Trainee reassigned after 3 days |
+| Head goes quiet | Director gets a card; their team goes to the Ops Manager / Director meanwhile |
+| Director away | Ops Manager acts; if empty, Founders; SEV-1 still pages the Heads |
+| Raid at 4 am, nobody on | Bot contains it alone (pause joins, kick, save evidence) and pages |
+| Bot offline | Rules Screening + AutoMod still protect; buttons work again when it's back; Miles rebuilt from logs |
+| Staff leaves HQ without resigning | Treated as a resign after 24 h |
+| Promotion due while on leave | Waits until they're back |
+| No hiring right now | No hiring channel exists; members can turn on Hiring alerts |
+| Same person applies to two teams | One application per round; pick the team |
+| 500 people apply | Eligibility filter + cap 150, round closes early and says so |
+| Test build leaked | Removal + test group rank removed + Founders told |
+
+## Fix after self-check: where approvals and applications live
+- Forum/channel permissions are per channel, so "only that team sees it" needs one private channel per team:
+  `qa-leads`, `community-leads`, `media-leads` (Supervisors + Heads of that team + Director). Applications are
+  threads there; every approval card (leave >14 d, mission proof, promotion, check-in) lands there too.
+  Rule for Supervisors: "if it needs your OK, it's in your -leads channel".
+- The separate #leave and #applications channels are dropped (leave is a My Desk button).
+- HQ categories per department are visible only to that department (+ Management), so each staff member sees ~10 channels.
+- `#now-hiring` sits in main's AIRPORT SIMULATOR category only while a round is open.
