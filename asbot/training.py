@@ -19,8 +19,11 @@ CHECKS = {"id": "Set up your ID: time zone + Roblox linked",
           "guide": "Read your team guide and press Got it",
           "shadow": "Shadow {n} real tasks with your buddy",
           "solo": "Do {n} tasks alone, your buddy checks them",
+          "steps": "Your team's own steps ({n}), your buddy ticks them",
+          "quiz": "Pass your team's quiz ({n}%)",
           "signoff": "10-minute sign-off chat with your Supervisor"}
-SHORT = {"id": "ID set up", "guide": "team guide", "shadow": "shadowing", "solo": "solo tasks", "signoff": "sign-off"}
+SHORT = {"id": "ID set up", "guide": "team guide", "shadow": "shadowing", "solo": "solo tasks", "steps": "team steps",
+         "quiz": "team quiz", "signoff": "sign-off"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS hq_training (user_id INTEGER PRIMARY KEY, team TEXT NOT NULL, buddy_id INTEGER,
@@ -28,13 +31,23 @@ CREATE TABLE IF NOT EXISTS hq_training (user_id INTEGER PRIMARY KEY, team TEXT N
     shadow TEXT NOT NULL DEFAULT '[]', solo TEXT NOT NULL DEFAULT '[]', signoff REAL, signoff_by INTEGER,
     state TEXT NOT NULL DEFAULT 'on', late_sent INTEGER NOT NULL DEFAULT 0, ended REAL);
 """
+# v4 Team Settings: the team's plan is copied in when training starts (a Head's change never moves the goalposts
+# for someone already training): plan = {days, shadow, solo, steps:[{text}], quiz:{questions, pass}}
+MIGRATIONS = ["ALTER TABLE hq_training ADD COLUMN plan TEXT", "ALTER TABLE hq_training ADD COLUMN ticks TEXT",
+              "ALTER TABLE hq_training ADD COLUMN quiz REAL"]
 _ready = False
 
 
 def tables() -> None:
     global _ready
     if not _ready:
-        db.conn().executescript(SCHEMA)
+        c = db.conn()
+        c.executescript(SCHEMA)
+        for sql in MIGRATIONS:
+            try:
+                c.execute(sql)
+            except Exception:  # noqa: BLE001  (already there)
+                pass
         _ready = True
 
 
@@ -42,6 +55,36 @@ def settings() -> dict:
     from .core import cfg
     t = (cfg().get("hq") or {}).get("training") or {}
     return {"days": 14, "extend_days": 7, "shadow": 2, "solo": 3, "buddy_max": 2, "buddy_quiet_days": 3, **t}
+
+
+def plan_of(r) -> dict:
+    try:
+        return json.loads(r["plan"] or "{}") if "plan" in r.keys() else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def settings_for(r) -> dict:
+    """The rules for this one trainee: the bot's defaults, then their team's plan as it was when they started."""
+    p = plan_of(r)
+    return {**settings(), **{k: int(p[k]) for k in ("days", "shadow", "solo") if k in p}}
+
+
+def steps_of(r) -> list[str]:
+    return [st.get("text", "") for st in (plan_of(r).get("steps") or [])]
+
+
+def quiz_of(r) -> dict:
+    q = plan_of(r).get("quiz") or {}
+    return q if q.get("questions") else {}
+
+
+def team_plan(team: str) -> dict:
+    from . import teamset
+    t = teamset.get(team, "training")
+    q = teamset.get(team, "quiz")
+    return {"days": t["days"], "shadow": t["shadow"], "solo": t["solo"], "steps": t.get("steps") or [],
+            "quiz": q if q.get("questions") else {}}
 
 
 def jl(v) -> list:
@@ -99,8 +142,11 @@ def start(uid: int, team: str, buddy: int | None, now: float | None = None) -> N
     """A new Trainee seat: training starts (again, if they were a trainee before)."""
     tables()
     now = now or db.now()
-    db.run("INSERT OR REPLACE INTO hq_training(user_id, team, buddy_id, buddy_at, start, due) VALUES(?,?,?,?,?,?)",
-           uid, team, buddy, now if buddy else None, now, now + settings()["days"] * 86400)
+    plan = team_plan(team)
+    days = int(plan.get("days") or settings()["days"])
+    db.run("INSERT OR REPLACE INTO hq_training(user_id, team, buddy_id, buddy_at, start, due, plan, ticks, quiz) "
+           "VALUES(?,?,?,?,?,?,?,?,NULL)", uid, team, buddy, now if buddy else None, now, now + days * 86400,
+           json.dumps(plan), "[]")
 
 
 def set_buddy(uid: int, buddy: int | None, now: float | None = None) -> None:
@@ -118,21 +164,69 @@ def id_done(uid: int) -> bool:
     return linked and bool(db.kv_get(f"tz_set:{uid}"))
 
 
+def ticks_of(r) -> list[int]:
+    return jl(r["ticks"]) if "ticks" in r.keys() else []
+
+
 def status(r) -> dict[str, bool]:
-    st = settings()
-    return {"id": id_done(r["user_id"]), "guide": bool(r["guide"]), "shadow": len(jl(r["shadow"])) >= st["shadow"],
-            "solo": len(jl(r["solo"])) >= st["solo"], "signoff": bool(r["signoff"])}
+    """The checks for this trainee (5, plus the team's own steps / quiz when the team has them)."""
+    st = settings_for(r)
+    out = {"id": id_done(r["user_id"]), "guide": bool(r["guide"]), "shadow": len(jl(r["shadow"])) >= st["shadow"],
+           "solo": len(jl(r["solo"])) >= st["solo"]}
+    steps = steps_of(r)
+    if steps:
+        out["steps"] = len(set(ticks_of(r))) >= len(steps)
+    q = quiz_of(r)
+    if q:
+        out["quiz"] = r["quiz"] is not None and r["quiz"] >= int(q.get("pass", 80))
+    out["signoff"] = bool(r["signoff"])
+    return out
 
 
 def lines(r) -> list[str]:
-    st, s = settings(), status(r)
+    st, s = settings_for(r), status(r)
+    st = {**st, "steps": len(steps_of(r)), "quiz": int(quiz_of(r).get("pass", 80))}
     out = []
-    for k, text in CHECKS.items():
+    for k in s:
         n = st.get(k, 0)
-        have = len(jl(r[k])) if k in ("shadow", "solo") else None
+        have = len(jl(r[k])) if k in ("shadow", "solo") else len(set(ticks_of(r))) if k == "steps" else None
         extra = f" ({have}/{n})" if have is not None and not s[k] else ""
-        out.append(f"{'✓' if s[k] else '○'} {text.format(n=n)}{extra}")
+        out.append(f"{'✓' if s[k] else '○'} {CHECKS[k].format(n=n)}{extra}")
+    if "steps" in s:
+        done = set(ticks_of(r))
+        out += [f"   {'✓' if i in done else '·'} {t}" for i, t in enumerate(steps_of(r))]
     return out
+
+
+def tick_step(uid: int, idx: int, by: int) -> str | None:
+    r = get(uid)
+    if r is None or r["state"] != "on":
+        return "They aren't in training."
+    if not 0 <= idx < len(steps_of(r)):
+        return "That step isn't there."
+    t = ticks_of(r)
+    if idx in t:
+        return "Already ticked."
+    _set(uid, ticks=t + [idx])
+    return None
+
+
+def quiz_score(r, answers: list[int]) -> int:
+    qs = quiz_of(r).get("questions") or []
+    if not qs:
+        return 0
+    right = sum(1 for q, a in zip(qs, answers) if int(q.get("a", 0)) == a)
+    return round(100 * right / len(qs))
+
+
+def save_quiz(uid: int, score: int) -> bool:
+    """Keeps the best try. True = passed."""
+    r = get(uid)
+    if r is None:
+        return False
+    best = max(score, r["quiz"] or 0)
+    _set(uid, quiz=best)
+    return best >= int(quiz_of(r).get("pass", 80))
 
 
 def mark_guide(uid: int) -> bool:
@@ -149,7 +243,7 @@ def add_task(uid: int, kind: str, by: int) -> str | None:
     if r is None or r["state"] != "on":
         return "They aren't in training."
     lst = jl(r[kind])
-    need = settings()[kind]
+    need = settings_for(r)[kind]
     if len(lst) >= need:
         return "That check is already done."
     _set(uid, **{kind: lst + [[by, db.now()]]})
@@ -161,7 +255,7 @@ def sign_off(uid: int, by: int) -> str | None:
     if r is None or r["state"] != "on":
         return "They aren't in training."
     s = status(r)
-    left = [k for k in ("id", "guide", "shadow", "solo") if not s[k]]
+    left = [k for k in s if k != "signoff" and not s[k]]
     if left:
         return "First the other checks: " + ", ".join(SHORT[k] for k in left) + "."
     _set(uid, signoff=db.now(), signoff_by=by)

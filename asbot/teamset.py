@@ -224,6 +224,8 @@ def words(text: str) -> int:
 
 
 def validate(key: str, v) -> str | None:
+    if v is None:
+        return None if key in ("hiring", "chapter", "welcome", "quiz") else "Nothing to save."
     if key == "training":
         for k, lim in (("days", "training_days"), ("shadow", "shadow"), ("solo", "solo")):
             lo, hi = bounds(lim)
@@ -388,6 +390,18 @@ def targets_for(uid: int, week: str) -> dict[str, int]:
     if "sessions" in t and team and not session_week(team, week):
         t.pop("sessions")
     return t
+
+
+START_WEEK = "2026-W50"   # Team Settings + chat goals count from Monday 2026-12-07 (older weeks = 3 days only)
+
+
+def applies(week: str) -> bool:
+    return week >= (db.kv_get("teamset_start", START_WEEK) or START_WEEK)
+
+
+def short_count(uid: int, week: str) -> int:
+    """How many targets other than active days were missed that week."""
+    return sum(1 for k, _l, have, need in progress(uid, week) if k != "active_days" and have < need)
 
 
 def progress(uid: int, week: str) -> list[tuple[str, str, int, int]]:

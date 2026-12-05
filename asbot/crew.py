@@ -412,19 +412,27 @@ def quiet_week(team: str | None, week: str) -> bool:
 
 
 def need_for(user_id: int, week: str) -> int:
+    from . import teamset   # v4: the team's own "active days" from the week Team Settings start
+    if teamset.applies(week):
+        return int(teamset.targets_for(user_id, week).get("active_days", 3))
     s = get(user_id)
     return need_days(quiet_week(s.team if s else None, week))
 
 
 def week_status(user_id: int, week: str, need: int | None = None) -> str:
-    """green (need+ days) / amber (need-1) / red / leave (on leave most of that week). The bar is 3 days,
-    2 in a quiet week for that person's team."""
+    """green (every target) / amber (one day short, or one other target short) / red / leave (on leave most of
+    that week). From the v4 start week the targets are the team's (Team Settings: days, chats, tickets...);
+    before it, 3 days (2 in a quiet week)."""
+    from . import teamset
+    short = teamset.short_count(user_id, week) if need is None and teamset.applies(week) else 0
     need = need if need is not None else need_for(user_id, week)
     a, b = week_bounds(week)
     if leave_days_in(user_id, a, b) >= 4:
         return "leave"
     n = len(active_days(user_id, week))
-    return "green" if n >= need else "amber" if n == need - 1 else "red"
+    if n >= need and short == 0:
+        return "green"
+    return "amber" if (n == need - 1 and short == 0) or (n >= need and short == 1) else "red"
 
 
 def prev_weeks(week: str, n: int) -> list[str]:

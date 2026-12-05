@@ -35,6 +35,19 @@ def local_time(tz_min: int, now: float | None = None) -> str:
     return f"{t:%H:%M} ({crew.tz_text(tz_min)})"
 
 
+def week_goals(uid: int, wk: str, n: int, need: int) -> str:
+    """v4: every goal the team set (Team Settings), each ticked when met. Before v4: active days only."""
+    from .. import teamset
+    if not teamset.applies(wk):
+        return f"**{n} of {need}** active days" + (" · done" if n >= need else "")
+    out = []
+    for k, label, have, want in teamset.progress(uid, wk):
+        if k == "active_days":
+            have = n
+        out.append(f"{'✓' if have >= want else '○'} {label} **{min(have, want)}/{want}**")
+    return " · ".join(out) if out else f"**{n} of {need}** active days"
+
+
 def week_marks(uid: int, now: float | None = None) -> list[str]:
     """Monday..Sunday of this week: work / leave / none / future."""
     now = now or db.now()
@@ -398,8 +411,8 @@ class Desk(commands.Cog):
             who += [crew.staff_no_text(s.staff_no), f"your time {local_time(s.tz_min, now)}"]
         who.append(f"reports to <@{boss}>" if boss else "reports to the Founders")
         parts = [cards.title("My Desk", " · ".join(who)), cards.divider(),
-                 cards.section("This week", f"`{dots}`\n**{n} of {need}** active days" + (" · done" if n >= need else "")
-                               + f" · {crew.miles(uid, a)} Miles this week ({crew.miles(uid, month0.timestamp())} this "
+                 cards.section("This week", f"`{dots}`\n" + week_goals(uid, wk, n, need)
+                               + f"\n{crew.miles(uid, a)} Miles this week ({crew.miles(uid, month0.timestamp())} this "
                                f"month) · streak {crew.streak(uid, wk)}")]
         if seated:
             parts.append(cards.section("Your job", job_text(s)))

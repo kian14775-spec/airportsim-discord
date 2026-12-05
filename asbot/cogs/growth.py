@@ -67,7 +67,7 @@ def train_card(r, for_trainee: bool) -> discord.Embed:
                        False))
     if r["state"] == "done":
         body += "\n\n**Training done.** Junior comes after 2 green weeks."
-    return ui.card(f"Training · {who} · {n}/5", body, fields=fields, tone="good" if r["state"] == "done" else "brand")
+    return ui.card(f"Training · {who} · {n}/{len(st)}", body, fields=fields, tone="good" if r["state"] == "done" else "brand")
 
 
 def train_view(r, for_trainee: bool) -> discord.ui.View:
@@ -79,7 +79,11 @@ def train_view(r, for_trainee: bool) -> discord.ui.View:
     if for_trainee:
         if not st["guide"]:
             v.add_item(TrainButton("guide", uid))
+        if st.get("quiz") is False:
+            v.add_item(TrainButton("quiz", uid))
         return v
+    if st.get("steps") is False:
+        v.add_item(TrainButton("step", uid))
     if not st["shadow"]:
         v.add_item(TrainButton("shadow", uid))
     if not st["solo"]:
@@ -103,11 +107,13 @@ def guide_card(team: str | None) -> discord.Embed:
 
 
 class TrainButton(discord.ui.DynamicItem[discord.ui.Button],
-                  template=r"asbot:train:(?P<act>guide|got|shadow|solo|sign|end):(?P<uid>\d+)"):
+                  template=r"asbot:train:(?P<act>guide|got|shadow|solo|step|quiz|sign|end):(?P<uid>\d+)"):
     LABELS = {"guide": ("Read my team guide", discord.ButtonStyle.primary),
               "got": ("Got it", discord.ButtonStyle.success),
               "shadow": ("They shadowed a task", discord.ButtonStyle.secondary),
               "solo": ("I checked a solo task", discord.ButtonStyle.secondary),
+              "step": ("Tick a team step", discord.ButtonStyle.secondary),
+              "quiz": ("Take the team quiz", discord.ButtonStyle.primary),
               "sign": ("Sign-off chat done", discord.ButtonStyle.success),
               "end": ("End training", discord.ButtonStyle.danger)}
 
@@ -123,6 +129,61 @@ class TrainButton(discord.ui.DynamicItem[discord.ui.Button],
     async def callback(self, interaction: discord.Interaction):
         cog: Growth = interaction.client.get_cog("Growth")
         await cog.train_press(interaction, self.act, self.uid)
+
+
+class StepSelect(discord.ui.Select):
+    """The buddy ticks one of the team's own training steps (Team Settings)."""
+    def __init__(self, uid: int, left: list[tuple[int, str]]):
+        super().__init__(placeholder="Pick the step", options=[
+            discord.SelectOption(label=t[:100] or f"Step {i + 1}", value=str(i)) for i, t in left[:25]])
+        self.uid = uid
+
+    async def callback(self, interaction: discord.Interaction):
+        r = tr.get(self.uid)
+        if r is None or not may_check(interaction.user.id, r, crew.all_seats()):
+            return await interaction.response.edit_message(content="Only their buddy, Supervisor or Head.", view=None)
+        err = tr.tick_step(self.uid, int(self.values[0]), interaction.user.id)
+        if not err:
+            crew.work(interaction.user.id, "buddy", f"train:{self.uid}:step:{self.values[0]}")
+        await interaction.response.edit_message(content=err or "Ticked.", view=None)
+        if not err:
+            cog: Growth = interaction.client.get_cog("Growth")
+            if cog:
+                await cog.after_check(self.uid)
+
+
+def quiz_page(uid: int, q: dict, answers: list[int]) -> dict:
+    """One question at a time; the answers so far ride in the button ids (nothing kept in memory)."""
+    qs = q.get("questions") or []
+    i = len(answers)
+    item = qs[i]
+    v = discord.ui.View(timeout=900)
+    for n, opt in enumerate(item.get("opts") or []):
+        b = discord.ui.Button(label=str(opt)[:80], style=discord.ButtonStyle.secondary)
+        b.callback = _quiz_cb(uid, q, answers + [n])
+        v.add_item(b)
+    return {"content": f"**Team quiz · {i + 1} of {len(qs)}**\n{item.get('q', '')}", "view": v}
+
+
+def _quiz_cb(uid: int, q: dict, answers: list[int]):
+    async def cb(interaction: discord.Interaction):
+        qs = q.get("questions") or []
+        if len(answers) < len(qs):
+            return await interaction.response.edit_message(**quiz_page(uid, q, answers))
+        r = tr.get(uid)
+        score = tr.quiz_score(r, answers) if r else 0
+        passed = tr.save_quiz(uid, score) if r else False
+        need = int(q.get("pass", 80))
+        text = (f"**{score}%. Passed.**" if passed else
+                f"**{score}%.** You need {need}%. Read the team chapter again, then try once more.")
+        if passed:
+            crew.work(uid, "training", f"train:{uid}:quiz")
+        await interaction.response.edit_message(content=text, view=None)
+        if passed:
+            cog: Growth = interaction.client.get_cog("Growth")
+            if cog:
+                await cog.after_check(uid)
+    return cb
 
 
 # ---------- promotion cards ----------
@@ -304,9 +365,27 @@ class Growth(commands.Cog):
             if err:
                 return await it.response.send_message(err, ephemeral=True)
             crew.work(actor, "buddy", f"train:{uid}:{act}:{db.now()}")
-            n = sum(tr.status(tr.get(uid)).values())
-            await it.response.send_message(f"Saved. {n}/5 checks done.", ephemeral=True)
+            st = tr.status(tr.get(uid))
+            await it.response.send_message(f"Saved. {sum(st.values())}/{len(st)} checks done.", ephemeral=True)
             return await self.after_check(uid)
+        if act == "step":
+            if not may_check(actor, r, seats):
+                return await it.response.send_message("Only their buddy (or Supervisor / Head) can tick steps.",
+                                                       ephemeral=True)
+            done = set(tr.ticks_of(r))
+            left = [(i, t) for i, t in enumerate(tr.steps_of(r)) if i not in done]
+            if not left:
+                return await it.response.send_message("All team steps are ticked.", ephemeral=True)
+            v = discord.ui.View(timeout=300)
+            v.add_item(StepSelect(uid, left))
+            return await it.response.send_message("Which step did they do?", view=v, ephemeral=True)
+        if act == "quiz":
+            if actor != uid:
+                return await it.response.send_message("That's for the trainee.", ephemeral=True)
+            q = tr.quiz_of(r)
+            if not q:
+                return await it.response.send_message("Your team has no quiz.", ephemeral=True)
+            return await it.response.send_message(**quiz_page(uid, q, []), ephemeral=True)
         if not may_sign(actor, r, seats):
             return await it.response.send_message("Only their Supervisor or Head can press this.", ephemeral=True)
         if act == "sign":
@@ -333,7 +412,7 @@ class Growth(commands.Cog):
         if not tr.finish_if_done(uid):
             return
         r = tr.get(uid)
-        await self.dm(uid, embed=ui.card("Training done", "All 5 checks are done. After 2 green weeks your "
+        await self.dm(uid, embed=ui.card("Training done", "All checks are done. After 2 green weeks your "
                                          "Supervisor gets a card to make you a Junior.", tone="good"))
         b = r["buddy_id"]
         if b and b != uid:

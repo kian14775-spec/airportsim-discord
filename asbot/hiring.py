@@ -59,8 +59,13 @@ def settings() -> dict:
 def text(team: str) -> dict:
     """Job card, questions and interview questions for a team (config hq.hiring.teams)."""
     from .core import cfg
+    from . import teamset
     h = (cfg().get("hq") or {}).get("hiring") or {}
-    return {"page1": h.get("page1") or [], **((h.get("teams") or {}).get(team) or {})}
+    out = {"page1": h.get("page1") or [], **((h.get("teams") or {}).get(team) or {})}
+    own = teamset.get(team, "hiring") if team in teamset.TEAMS else None   # v4: the Head's own page-2 questions
+    if own and own.get("questions"):
+        out["questions"] = own["questions"][:5]
+    return out
 
 
 # ---------- rounds ----------

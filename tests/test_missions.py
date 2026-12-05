@@ -45,6 +45,7 @@ def fresh():
     for t in ("crew", "seat_log", "kv", "hq_work", "hq_missions", "hq_media", "hq_reports", "tickets", "qa_bugs",
               "bugs", "incidents", "duty_points", "hq_leave"):
         db.run(f"DELETE FROM {t}")
+    db.kv_set("teamset_start", "2099-W01")   # days-only week rules here; team targets: tests/test_teamset.py
     seat(HEAD, "support", "head")
     seat(SUP, "support", "supervisor")
     seat(SUP2, "support", "supervisor")
