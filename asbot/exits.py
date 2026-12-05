@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS hq_rejoins (id INTEGER PRIMARY KEY AUTOINCREMENT, use
     created REAL NOT NULL, decided REAL);
 """
 _ready = False
-SELF_LEFT = ("Resigned", "left Staff HQ (24 h)")   # removal reasons that allow /rejoin
+SELF_LEFT = ("Resigned", "left Staff HQ (24 h)", "Moved to Alumni")   # removal reasons that allow /rejoin
 
 
 def tables() -> None:

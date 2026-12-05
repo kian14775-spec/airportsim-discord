@@ -14,7 +14,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import (cards, crew, db, exits, growth, handbook, hqguide, idcard, missions, names, opsart, opsdata, points,
-               staffprofile, training, ui)
+               quiet, staffprofile, training, ui)
 from ..core import cfg, guarded, http, is_staff, switch, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
 
@@ -422,6 +422,8 @@ class Desk(commands.Cog):
             mine = missions.mine(uid)
             if mine:
                 waiting.append(f"{len(mine)} mission(s) you claimed (Missions)")
+            for q_uid, d in quiet.quiet_for_manager(uid, now):
+                waiting.append(f"Check in with <@{q_uid}>: quiet for {d} days (a kind message, offer leave)")
         sh = crew.open_shift(uid)
         if sh:
             waiting.append("You're signed on" + (" (by your work; it ends 20 min after your last action)"
