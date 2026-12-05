@@ -14,7 +14,7 @@ from ..core import cfg, channel, embed, is_staff, log_staff, role, role_named
 
 from ..ui import BAD as RED, GOOD as GREEN, WAIT as AMBER
 
-LEADERS = ("founder", "owner", "co_owner", "board")   # layout role keys that may accept/deny, next to admins
+LEADERS = ("founder", "owner", "board")   # layout role keys that may accept/deny, next to admins
 
 
 def positions() -> dict[str, list[str]]:

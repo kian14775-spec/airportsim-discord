@@ -15,42 +15,42 @@
 
 roles:  # top to bottom. Existing roles are only referenced (name only = the bot never
         # changes their colour or permissions). Missing ones get created.
+  # Staff HQ v3 (2026-12-05): Co Owner, Trial Moderator, Leg, ARFF Commissioner and Unverified were deleted (Kian's
+  # yes). Owner + Airport Board wait for Kian: deleting them would take powers away (see tools/hq_v3_roles.py).
+  # Order set by tools/hq_v3_roles.py (the layout never moves roles).
   - {key: director,     name: Director}       # Kian (step 1): Administrator
   - {key: founder,      name: Founder}
   - {key: owner,        name: Owner}
-  - {key: co_owner,     name: Co Owner}
-  - {key: admin,        name: Admin, external: true}
+  - {key: admin,        name: Admin, external: true}   # old staff: replaced by seats at launch
   - {key: board,        name: Airport Board}
   - {key: management,   name: Management, hoist: true}   # step 8: Heads + Ops Manager (mirrored from Staff HQ)
   - {key: developer,    name: Developer}
   - {key: moderator,    name: Server Moderator}
-  - {key: trial_mod,    name: Trial Moderator}
   - {key: support_team, name: Support Team}
-  - {key: qa_team,      name: QA Team, hoist: true}      # step 8: new teams (mirrored from Staff HQ seats)
-  - {key: media_team,   name: Content Team, hoist: true, was: ["Media Team"]}
   - {key: pr_team,      name: Public Relations Team, was: [PR Team], external: true}   # departments (config/bot.yaml duty:)
   - {key: qa,           name: Quality Assurance, was: [QA], external: true}
-  - {key: star_program, name: Star Program, external: true}   # creators, not staff
-  # (live order 2026-10-26: Admin sits under Co Owner; teams + perks sit here, between staff and Traveler)
+  - {key: qa_team,      name: QA Team, hoist: true}      # step 8: new teams (mirrored from Staff HQ seats)
+  - {key: media_team,   name: Content Team, hoist: true, was: ["Media Team"]}
   - {key: on_duty,      name: On Duty, color: "#2ECC71"}   # step 8: given by Sign on in Staff HQ
-  - {key: alumni,       name: Alumni}          # step 8: former staff (a thank-you, no power)
+  - {key: star_program, name: Partner Creator, was: [Star Program], external: true}   # creators, not staff
   - {key: livery_winner,      name: Livery of the Month, color: "#F1C40F"}
+  - {key: alumni,       name: Alumni}          # step 8: former staff (a thank-you, no power)
   - {key: verified,     name: Traveler}          # given on verify (Bloxlink or the bot)
+  - {key: ping_announcements, name: Announcements, was: ["| Announcements |"]}   # renamed by hand 2026-11 (plain names)
+  - {key: ping_devlogs,       name: Dev logs,      was: [Development, "| Development |"]}
+  - {key: ping_socials,       name: Socials,       was: [Social Media, "| Social Media |"]}
+  - {key: ping_polls,         name: Polls,         was: ["| Polls |"]}
+  - {key: ping_hiring,        name: Hiring alerts}   # step 6d: pinged once when a hiring round opens (pings menu: step 8)
   - {key: plat_pc,      name: PC}
   - {key: plat_mobile,  name: Mobile}
   - {key: plat_console, name: Console}
   - {key: plat_vr,      name: VR}
-  - {key: ping_announcements, name: Announcements, was: ["| Announcements |"]}   # renamed by hand 2026-11 (plain names)
-  - {key: ping_devlogs,       name: Development,   was: ["| Development |"]}
-  - {key: ping_socials,       name: Social Media,  was: ["| Social Media |"]}
-  - {key: ping_polls,         name: Polls,         was: ["| Polls |"]}
-  - {key: ping_hiring,        name: Hiring alerts}   # step 6d: pinged once when a hiring round opens (pings menu: step 8)
 
 # Role groups usable in presets like a single role.
 groups:
-  staff: [founder, owner, co_owner, board, developer, moderator, trial_mod, support_team]
-  team:  [founder, owner, co_owner, board, developer, moderator, trial_mod, support_team, pr_team, qa]   # every department
-  leads: [founder, owner, co_owner, admin, board]
+  staff: [founder, owner, board, developer, moderator, support_team]
+  team:  [founder, owner, board, developer, moderator, support_team, pr_team, qa]   # every department
+  leads: [founder, owner, admin, board]
 
 categories:
   - key: top

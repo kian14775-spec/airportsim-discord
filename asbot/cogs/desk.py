@@ -804,12 +804,31 @@ class Desk(commands.Cog):
         for r in db.q("SELECT * FROM hq_leave WHERE status='approved' AND start=?", t):   # leave started: off duty
             if crew.open_shift(r["user_id"]):
                 await self.sign_off(r["user_id"], "leave started")
+        await self.sync_leave_role(t)
         if self.board_dirty or points.dirty or int(now // 300) % 3 == 0:
             g = self.hq()
             ch = channel_by_key(g, "duty_board") if g else None
             if ch:
                 await cards.post_card("hq_board", ch, self.board_view(), banners=(BOARD_ART,))
             self.board_dirty = False
+
+    async def sync_leave_role(self, day: str) -> None:
+        """The HQ "On leave" role (was LOA) = whoever is on approved leave today. The leave system owns it:
+        given when leave starts, taken off when it ends (or is ended early)."""
+        g = self.hq()
+        r = role_by_key(g, "on_leave") if g else None
+        if r is None:
+            return
+        want = {uid for uid in crew.all_seats() if crew.on_leave_now(uid, day)}
+        have = {m.id for m in r.members}
+        for uid, give in [(u, True) for u in want - have] + [(u, False) for u in have - want]:
+            m = g.get_member(uid)
+            if m is None:
+                continue
+            try:
+                await (m.add_roles if give else m.remove_roles)(r, reason="leave " + ("started" if give else "ended"))
+            except discord.HTTPException as e:
+                log.warning("on leave role %s: %s", uid, e)
 
     @loop.before_loop
     async def _ready(self):

@@ -20,7 +20,7 @@ STEP_NAMES = {"old_staff": "Old staff roles off, Alumni on, thank-you DMs", "swi
               "message": "Launch message in #announcements"}
 ARCHIVE_KEYS = ["staff_chat", "stats", "inbox", "applications", "leads", "log_security", "log_mod", "log_messages"]
 ARCHIVE_NAMES = ["bot-cmds"]        # staff-made, not in the layout: found by name
-OLD_ROLES = ["admin", "board", "moderator", "trial_mod", "support_team", "pr_team", "qa"]
+OLD_ROLES = ["admin", "board", "moderator", "support_team", "pr_team", "qa"]
 
 
 def settings() -> dict:

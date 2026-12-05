@@ -7,19 +7,21 @@
 # channels, appeals) can't be "team AND rank" with roles, so the bot gives those people a member
 # overwrite (cogs/hq.py: access sync). Member overwrites survive every apply.
 
-roles:  # top to bottom
-  - {key: founder,    name: Founder,    color: "#F5C451", hoist: true, permissions: [administrator]}
-  - {key: director,   name: Director,   color: "#E8A33D", hoist: true, permissions: [administrator]}
-  - {key: management, name: Management, color: "#D98C5F", hoist: true}
-  - {key: developer,  name: Developer}            # already in the hub (Kian); only referenced
-  - {key: head,       name: Head,       color: "#C9A0FF", hoist: true}
-  - {key: supervisor, name: Supervisor, color: "#7FB2FF", hoist: true}
-  - {key: senior,     name: Senior,     color: "#62D2A2", hoist: true}
-  - {key: junior,     name: Junior,     color: "#B5BAC1", hoist: true}
-  - {key: trainee,    name: Trainee,    color: "#8A8F98", hoist: true}
-  - {key: qa,         name: QA,         color: "#4FC3F7"}
-  - {key: support,    name: Support,    color: "#81C784"}
-  - {key: media,      name: Content,    color: "#FF8A65", was: [Media]}
+roles:  # top to bottom. v3 (2026-12-05): order + colours set by tools/hq_v3_roles.py (the layout never moves roles
+        # or sets colours); no yellow. Team roles have no colour, so the rank colour shows.
+  - {key: founder,    name: Founder,    color: "#F2F5F8", hoist: true, permissions: [administrator]}
+  - {key: director,   name: Director,   color: "#F2F5F8", hoist: true, permissions: [administrator]}
+  - {key: management, name: Management, color: "#9FB3C8", hoist: true}
+  - {key: head,       name: Head,       color: "#7AA2FF", hoist: true}
+  - {key: supervisor, name: Supervisor, color: "#5BD3F5", hoist: true}
+  - {key: senior,     name: Senior,     color: "#34D399", hoist: true}
+  - {key: junior,     name: Junior,     color: "#B8C4D0", hoist: true}
+  - {key: trainee,    name: Trainee,    color: "#8A96A3", hoist: true}
+  - {key: developer,  name: Developer,  color: "#A78BFA"}
+  - {key: support,    name: Support}
+  - {key: qa,         name: QA}
+  - {key: media,      name: Content,    was: [Media]}
+  - {key: on_leave,   name: On leave,   was: [LOA]}   # given + taken by the leave system (cogs/desk.py loop)
 
 groups:
   bosses: [founder, director]

@@ -175,14 +175,13 @@ duty:                       # Staff Duty: points for real work, weekly board, ch
   review_after_red: 2       # red weeks in a row before leads get a check-in card (the bot never demotes by itself)
   promote_after_green: 4    # green weeks in a row as Trial before leads get a promotion card
   duty_hours: 2             # "Go on duty" lasts this long unless extended
-  leads: [founder, owner, co_owner, admin, board]   # role keys that see #leads and can use lead buttons
+  leads: [founder, owner, admin, board]   # role keys that see #leads and can use lead buttons
   chat_channels: [chat, media]   # layout keys where an active day (5+ messages) counts as chat work
   departments:              # order = priority when someone has roles in two
     mod:
       name: Moderation
       about: Keep chat friendly and safe, and answer support tickets.
-      roles: [moderator, trial_mod, support_team]
-      trial: trial_mod
+      roles: [moderator, support_team]
       member: moderator
       target: 12
     qa:
@@ -279,7 +278,7 @@ bugs:                       # bug -> fix loop (cogs/bugs.py)
   confirmed_tag: Confirmed
   fixed_tag: Fixed
   done_tag: Done
-  qa_roles: [qa, developer, moderator, trial_mod]   # who may press the QA buttons
+  qa_roles: [qa, developer, moderator]   # who may press the QA buttons
   fix_roles: [developer]                            # who may press "Fixed next update" (leads always can)
 
 guide:                      # the staff guide (cogs/duty.py): pinned in #staff-chat, "How this works" buttons, welcome DMs.
@@ -372,7 +371,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   # (all 6 switches above also turn on for good when Kian presses Launch: core.LAUNCH_SWITCHES)
   # Launch day (asbot/launch.py + cogs/launch.py, step 8 part 3): /launch preview, /launch go in Staff HQ.
   launch:
-    old_roles: [admin, board, moderator, trial_mod, support_team, pr_team, qa]   # come off old staff (seated people keep theirs)
+    old_roles: [admin, board, moderator, support_team, pr_team, qa]   # come off old staff (seated people keep theirs)
     seats: {qa: 4, support: 4, media: 2}   # the first hiring round per team
     days: 7
     # {now_hiring} = a link to #now-hiring. KIAN APPROVES THESE WORDS BEFORE LAUNCH.
