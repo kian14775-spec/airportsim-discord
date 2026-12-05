@@ -144,14 +144,7 @@ categories:
         type: forum
         topic: Every support ticket is a post here.
         tags: [Open, Claimed, Waiting, Urgent, Dev team, Appeal]
-      - key: applications
-        name: applications
-        was: [applications]
-        type: forum
-        topic: Every staff application is a post here. Vote, discuss, then accept or deny.
-        tags: [Pending, Accepted, Denied]
-      - {key: leads, name: leads, perms: leads, topic: "Leads only. One card, the Leads desk: check-ins, promotions and reports."}
-      - {key: creators_room, name: creators-room, perms: creators, topic: "PR team + Star Program creators: share videos, clips and streams, plan events."}
+      # applications, leads, creators-room: deleted by Kian in Discord 2026-12-05 (staff work moves to Staff HQ)
 
   - key: logs_cat
     name: LOGS

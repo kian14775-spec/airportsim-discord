@@ -163,7 +163,8 @@ class Applications(commands.Cog):
         if hiring and hr.open_rounds():   # step 6d: a hiring round is open -> its card (the old form retires at launch)
             return await hiring.show_open(interaction)
         from ..core import launched
-        if launched():                    # step 8: after launch staff are only hired in rounds
+        if launched() or not isinstance(channel(interaction.guild, "applications"), discord.ForumChannel):
+            # step 8: after launch staff are only hired in rounds; Kian deleted #applications 2026-12-05 (same answer)
             return await interaction.response.send_message(
                 "We hire staff in rounds now. Pick **Hiring alerts** in the pings menu (#rules-and-verify) and you'll "
                 "be pinged when the next one opens.", ephemeral=True)
