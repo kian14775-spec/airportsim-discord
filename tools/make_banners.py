@@ -27,9 +27,9 @@ K5 = r"C:\Users\super\OneDrive\Desktop\Claude Coding\Discord Server Revamp\banne
 # name: shot, crop top (px of the 1920x1080 shot), title, right caption, title align, title top, title size,
 #       sun (x, y as 0-1 of the banner; can sit outside the frame)
 BANNERS = {
-    "welcome":  dict(shot=K5 + "wizz_pushback.webp", y0=118, title="WELCOME", sub2="START HERE", ty=2, size=168, post="light"),
-    "rules":    dict(shot=K5 + "edelweiss_sparks.webp", y0=110, title="RULES", sub2="PLEASE READ", ty=30, size=230, post="light", skydiff=0.10),
-    "verify":   dict(shot=K5 + "wizz_touchdown.webp", y0=270, title="VERIFY", sub2="LINK YOUR ROBLOX", ty=26, size=220, post="light"),
+    "welcome":  dict(shot=K5 + "wizz_pushback.webp", y0=118, title="WELCOME", sub2="START HERE", ty=2, size=168, post="light", caps=False),
+    "rules":    dict(shot=K5 + "edelweiss_sparks.webp", y0=110, title="RULES", sub2="PLEASE READ", ty=30, size=230, post="light", skydiff=0.10, caps=False),
+    "verify":   dict(shot=K5 + "wizz_touchdown.webp", y0=270, title="VERIFY", sub2="LINK YOUR ROBLOX", ty=26, size=220, post="light", caps=False),
     "support":  dict(shot=V + "07_Southwest_Touchdown.png", y0=270, title="SUPPORT", sub2="WE'RE HERE TO HELP", align="left", ty=40, size=210),
     "help":     dict(shot=V + "03_United_Climb.png", y0=150, title="HELP", sub2="EVERYTHING IN ONE PLACE", align="left", ty=60, size=250, sunx=0.02),
     "stats":    dict(shot=V + "09_Delta_Touchdown.png", y0=280, title="STATS", sub2="LIVE NUMBERS AND DAILY REPORTS", ty=18, size=230),
@@ -38,7 +38,7 @@ BANNERS = {
     "inbox":    dict(shot=V + "01_Delta_Aerial.png", y0=100, title="INBOX", sub2="EVERY OPEN TICKET", align="right", ty=150, size=230),
 }
 DEFAULTS = dict(align="center", track=14, sub="AIRPORT SIMULATOR", subsize=40, sunx=0.99, suny=-0.10,
-                rays=0.55, g1=0.38, g2=0.10, t0=0.07, t1=0.16, shadow=0.42, margin=90, post="full", skydiff=0.28)
+                rays=0.55, g1=0.38, g2=0.10, t0=0.07, t1=0.16, shadow=0.42, margin=90, post="full", skydiff=0.28, caps=True)
 
 
 def blur(a, r):
@@ -145,7 +145,7 @@ def make(name, cfg):
         lo, hi = np.clip((0.4 - L) / 0.4, 0, 1), np.clip((L - 0.6) / 0.4, 0, 1)
         comp = comp * (1 + lo * (np.array([0.96, 0.99, 1.05]) - 1) + hi * (np.array([1.02, 1.0, 0.97]) - 1))
     bot = np.clip((yy - 0.70) / 0.30, 0, 1) ** 1.3                          # bottom shade for the captions
-    comp = comp * (1 - (bot * 0.62)[..., None])
+    comp = comp * (1 - (bot * (0.62 if K["caps"] else 0.22))[..., None])
     v = 1 - 0.30 * np.clip(((xx - 0.5) ** 2 * 0.8 + (yy - 0.45) ** 2 * 1.6) * 2.2, 0, 1) ** 1.4
     comp = comp * v[..., None]
     ca = np.clip((np.abs(xx - 0.5) - 0.3) / 0.2, 0, 1)                      # faint lens fringe at the edges
@@ -154,12 +154,13 @@ def make(name, cfg):
     comp = comp + np.random.default_rng(5).normal(0, 0.010, comp.shape[:2])[..., None]
     out = Image.fromarray((np.clip(comp, 0, 1) * 255).astype(np.uint8))
 
-    # 4 captions on top, crisp
-    d = ImageDraw.Draw(out)
-    cf = font(K["subsize"], "SemiBold")
-    cy = H - K["subsize"] - 26
-    tracked(d, (56, cy), K["sub"], cf, 9, (240, 244, 250))
-    tracked(d, (W - 56 - tracked_width(d, K["sub2"], cf, 9), cy), K["sub2"], cf, 9, (240, 244, 250))
+    # 4 captions on top, crisp (caps=False: the big title only - Kian 2026-12-05 "not too much text")
+    if K["caps"]:
+        d = ImageDraw.Draw(out)
+        cf = font(K["subsize"], "SemiBold")
+        cy = H - K["subsize"] - 26
+        tracked(d, (56, cy), K["sub"], cf, 9, (240, 244, 250))
+        tracked(d, (W - 56 - tracked_width(d, K["sub2"], cf, 9), cy), K["sub2"], cf, 9, (240, 244, 250))
     out = out.resize((OUT_W, OUT_W // 3), Image.LANCZOS).filter(ImageFilter.UnsharpMask(1.0, 60, 2))
     OUT.mkdir(parents=True, exist_ok=True)
     out.save(OUT / f"{name}.png", optimize=True)

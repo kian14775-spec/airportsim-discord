@@ -67,7 +67,8 @@ async def run(client: discord.Client):
     mod = g.get_role(state["role:moderator"])
     public = ["welcome", "announcements", "devlogs", "socials", "chat", "media", "liveries", "rp_servers", "support", "feedback",
               "create_party"]
-    staff = ["staff_chat", "stats", "inbox", "applications", "log_security", "log_mod", "log_messages"]
+    # applications, leads, creators_room: deleted by Kian 2026-12-05 (staff work moves to Staff HQ)
+    staff = ["staff_chat", "stats", "inbox", "log_security", "log_mod", "log_messages"]
 
     for key in public + staff:
         c = ch(key)
@@ -101,7 +102,7 @@ async def run(client: discord.Client):
         check(unverified < me, "bot can remove @Unverified" + ("" if unverified < me else " -> MOVE THE BOT'S ROLE"))
 
     # 2026-11-16 systems: Staff Duty rooms, the live counter, events, promotions (need /layout apply after deploy)
-    for key in ("leads", "creators_room"):
+    for key in ():                       # leads + creators_room deleted by Kian 2026-12-05
         c = ch(key)
         check(c is not None, f"#{key} exists" + ("" if c else " -> run /layout preview + apply"))
         if c is None:
