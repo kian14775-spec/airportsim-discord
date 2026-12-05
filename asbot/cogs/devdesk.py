@@ -20,11 +20,12 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, db, devboard as dv, hqguide, opsart, ui
+from .. import cards, db, devboard as dv, devdraft, hqguide, opsart, ui
 from ..core import channel, guarded
 from . import hq as hqmod
 
 log = logging.getLogger("asbot")
+ASK_KINDS = ("question", "bug", "purchase", "exploit")
 ACTS = {"take": ("I'll take it", discord.ButtonStyle.primary), "planned": ("Planned", discord.ButtonStyle.secondary),
         "doing": ("Doing", discord.ButtonStyle.secondary), "ready": ("Ready for update", discord.ButtonStyle.success),
         "wontfix": ("Won't fix", discord.ButtonStyle.danger), "answer": ("Answer", discord.ButtonStyle.success),
@@ -191,27 +192,41 @@ class AddModal(discord.ui.Modal, title="New dev item"):
 
 
 class AskDevModal(discord.ui.Modal, title="Ask a dev"):
-    """From a ticket: what the devs need to know. The ticket's own details are added by the bot."""
+    """From a ticket: what the devs need to know. The bot drafts the report from what the member wrote
+    (asbot/devdraft.py: area, device, steps, expected, tried, proof, a priority guess); staff fix it and send."""
 
     def __init__(self, ticket_id: int, problem: str):
         super().__init__()
         self.tid, self.problem = ticket_id, problem
-        self.kind = discord.ui.Select(options=[discord.SelectOption(label=dv.KINDS[k], value=k, default=k == "question")
-                                               for k in ("question", "bug", "purchase", "exploit")])
+        self.draft = devdraft.draft(problem)
+        pick = self.draft.kind if self.draft.kind in ASK_KINDS else "question"
+        self.kind = discord.ui.Select(options=[discord.SelectOption(label=dv.KINDS[k], value=k, default=k == pick)
+                                               for k in ASK_KINDS])
         self.add_item(discord.ui.Label(text="What is it?", component=self.kind))
-        self.what = discord.ui.TextInput(label="What do you need from the devs? (one line)", max_length=120)
+        self.what = discord.ui.TextInput(label="Title for the devs (one line)", max_length=120,
+                                         default=self.draft.title[:120] if self.draft.title != "Untitled" else None)
+        self.report = discord.ui.TextInput(label="Report (the bot drafted it: fix anything)",
+                                           style=discord.TextStyle.paragraph, required=False, max_length=1500,
+                                           default=self.draft.report()[:1500])
         self.checked = discord.ui.TextInput(label="What did you already check?", style=discord.TextStyle.paragraph,
                                             required=False, max_length=800)
         self.add_item(self.what)
+        self.add_item(self.report)
         self.add_item(self.checked)
+        if self.draft.similar:
+            code, title, n = self.draft.similar
+            self.add_item(discord.ui.TextDisplay(f"Looks like **{code}** \u201c{title[:80]}\u201d ({n} report"
+                                                 f"{'s' if n != 1 else ''}). Sending adds to it."))
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
         cog: DevDesk = interaction.client.get_cog("DevDesk")
         if cog is None:
             return await interaction.followup.send("The Dev Desk isn't running right now. Try again in a minute.")
-        msg = await cog.ask_from_ticket(self.tid, (self.kind.values or ["question"])[0], str(self.what),
-                                        str(self.checked), self.problem, interaction.user)
+        kind = (self.kind.values or ["question"])[0]
+        msg = await cog.ask_from_ticket(self.tid, kind, str(self.what), str(self.checked), self.problem,
+                                        interaction.user, report=str(self.report),
+                                        priority=self.draft.priority if kind != "question" else None)
         await interaction.followup.send(msg, allowed_mentions=discord.AllowedMentions.none())
 
 
@@ -383,18 +398,20 @@ class DevDesk(commands.Cog):
 
     # ---------- from tickets and Raise it ----------
     async def ask_from_ticket(self, tid: int, kind: str, what: str, checked: str, problem: str,
-                              staff: discord.abc.User) -> str:
+                              staff: discord.abc.User, report: str = "", priority: int | None = None) -> str:
         from . import tickets as tk
         t = tk.ticket(tid)
         if t is None:
             return "That ticket is gone."
-        body = f"**Member said:** {problem[:800]}"
+        body = (report.strip() + "\n") if report.strip() else ""
+        body += f"**Member said:** {problem[:800]}"
         if checked:
             body += f"\n**Staff checked:** {checked[:600]}"
         prof = (tk.card_data(tid).get("profile") or {}).get("roblox") or {}
         if prof.get("id"):
             body += f"\n**Roblox:** {prof.get('name')} (`{prof['id']}`)"
-        r, merged = await self.new_item(kind, what, body, by=staff.id, ticket_id=tid, reporter=t["user_id"])
+        r, merged = await self.new_item(kind, what, body, by=staff.id, ticket_id=tid, reporter=t["user_id"],
+                                        priority=priority)
         db.kv_set(f"ticket_dev:{tid}", r["id"])
         tk_cog = self.bot.get_cog("Tickets")
         if tk_cog:
