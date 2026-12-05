@@ -82,7 +82,7 @@ class RejoinButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:r
 
 def rejoin_card(r) -> discord.Embed:
     title = crew.title(r["team"], r["rank"], hqmod.teams())
-    st = {"pending": "Waiting for the Head", "approved": f"✅ Welcomed back by <@{r['by_id']}>",
+    st = {"pending": "Waiting for the Head", "approved": f"Welcomed back by <@{r['by_id']}>",
           "declined": f"Not this time (<@{r['by_id']}>)"}[r["state"]]
     return ui.card("↩ Wants to come back", f"<@{r['user_id']}> left as **{title}** less than 90 days ago and asks to "
                    "come back: same seat, no application, no training.", fields=[("Status", st, False)],
@@ -147,7 +147,7 @@ class Exits(commands.Cog):
         await self.hq_log(f"Resignation: <@{uid}>, last day {r['last_day']}")
         if days == 0:
             await self.finish(r)
-            return "Done. Your seat has ended. Thank you for everything you did! ✈"
+            return "Done. Your seat has ended. Thank you for everything you did."
         return (f"Saved. Your last day is **{r['last_day']}** (UTC). Changed your mind? My Desk → "
                 "**Cancel resignation**.")
 
@@ -161,7 +161,7 @@ class Exits(commands.Cog):
             await self.dm(boss, embed=ui.card("Good news", f"<@{uid}> cancelled their resignation "
                                               f"(it was for {p['last_day']}).", tone="good"))
         await self.hq_log(f"Resignation cancelled: <@{uid}>")
-        return "Cancelled. You're staying. Welcome back! ✈"
+        return "Cancelled. You're staying. Welcome back!"
 
     async def talk(self, actor: int, eid: int) -> str:
         r = ex.get(eid)
@@ -195,7 +195,7 @@ class Exits(commands.Cog):
                     await m.add_roles(al, reason="resigned staff, chose Alumni")
                 except discord.HTTPException as e:
                     log.warning("alumni role %s: %s", uid, e)
-        await self.dm(uid, embed=ui.card("Thank you ✈", "Your staff seat has ended. Thanks for everything you did for "
+        await self.dm(uid, embed=ui.card("Thank you", "Your staff seat has ended. Thanks for everything you did for "
                                          "Airport Simulator! Want to come back within 90 days? Use **/rejoin**.",
                                          tone="good"))
 
@@ -257,7 +257,7 @@ class Exits(commands.Cog):
                 invite = f"\nYour Staff HQ invite (one use, 7 days): {inv.url}" if inv else ""
             except discord.HTTPException as e:
                 log.warning("rejoin invite %s: %s", uid, e)
-        await self.dm(uid, embed=ui.card("Welcome back! ✈", f"You're back as **{crew.title(r['team'], r['rank'], hqmod.teams())}**."
+        await self.dm(uid, embed=ui.card("Welcome back", f"You're back as **{crew.title(r['team'], r['rank'], hqmod.teams())}**."
                                          + invite, tone="good"))
         return text
 

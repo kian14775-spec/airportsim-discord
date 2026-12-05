@@ -15,7 +15,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, hqart, hqguide, timeline, tower as tw, ui
+from .. import cards, crew, db, hqguide, opsart, timeline, tower as tw, ui
 from ..core import channel, guarded, is_staff, log, main_guild_id
 from . import hq as hqmod
 
@@ -68,6 +68,12 @@ def incident_view(inc, lockdown_on: bool = False) -> discord.ui.View:
     v.add_item(TowerButton("help", inc["id"]))
     return v
 
+
+
+def _help(topic: str):
+    """The grey ? (cogs/desk.py), imported late: desk imports this module's neighbours."""
+    from .desk import HelpButton
+    return HelpButton(topic)
 
 class TowerButton(discord.ui.DynamicItem[discord.ui.Button],
                   template=r"asbot:tower:(?P<act>claim|undo|ban|kick|esc|resolve|help):(?P<iid>\d+)"):
@@ -224,7 +230,7 @@ class Tower(commands.Cog):
         e = incident_card(inc)
         link = self.jump(inc)
         for uid in to:
-            await self.dm(uid, content=f"🚨 **SEV-{inc['sev']}** in the Control Tower" + (f": {link}" if link else ""),
+            await self.dm(uid, content=f"**SEV-{inc['sev']}** in the Control Tower" + (f": {link}" if link else ""),
                           embed=e)
 
     # ---- buttons ----
@@ -515,18 +521,19 @@ class Tower(commands.Cog):
             return
         head, duty, _ = self.status_text(now)
         rows, y = tw.open_list(), tw.yesterday(now)
-        state = hqart.TowerState(open_by_sev={s: sum(1 for r in rows if r["sev"] == s) for s in (1, 2, 3)},
+        state = opsart.TowerState(open_by_sev={s: sum(1 for r in rows if r["sev"] == s) for s in (1, 2, 3)},
                                  on_duty=len(tw.on_duty(crew.all_seats())), y_incidents=y["incidents"],
                                  y_resolved=y["resolved"], y_tickets_in=y["tickets_in"],
                                  y_tickets_closed=y["tickets_out"], y_bugs=y["bugs"], y_timeouts=y["noise"])
-        shown = f"{ch.id}|v2|{state}|{head}|{duty}"
+        shown = f"{ch.id}|v3|{state}|{head}|{duty}"
         if db.kv_get("tower_status_shown") == shown and db.panel("tower_status"):
             return
-        art = cards.art("board_tower", hqart.tower_status(state))
+        art = cards.art("board_tower", opsart.tower_status(state))
         view = cards.CardView(cards.container(
             *([cards.text(head)] if rows else []), cards.text(duty), cards.divider(),
             *hqguide.guide_section("control_tower", g.id),
-            cards.small("Updates by itself. Press ? on an incident card for help."), banner_name=art))
+            cards.row(_help("tower")),
+            cards.small("Updates by itself."), banner_name=art))
         msg = await cards.post_card("tower_status", ch, view, banners=(art,))
         db.kv_set("tower_status_shown", shown)
         await cards.pin_quietly(msg)

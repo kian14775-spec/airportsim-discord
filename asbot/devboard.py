@@ -29,7 +29,7 @@ STATUSES = {"new": "New", "planned": "Planned", "doing": "Doing", "ready": "Read
 TAG_OF_STATUS = {"new": "New", "planned": "Planned", "doing": "Doing", "ready": "Ready", "shipped": "Shipped",
                  "wontfix": "Won't fix"}
 OPEN = ("new", "planned", "doing", "ready")
-DOT = {1: "🔴", 2: "🟠", 3: "🟡", 4: "⚪"}
+DOT = {1: "`P1`", 2: "`P2`", 3: "`P3`", 4: "`P4`"}
 DEFAULT_P = {"exploit": 1, "purchase": 2, "bug": 3, "question": 3, "note": 3, "idea": 4}
 PUBLIC_LABEL = {"new": "Investigating", "planned": "Being fixed", "doing": "Being fixed",
                 "ready": "Fixed in the next update"}
@@ -221,7 +221,7 @@ def digest(uid: int) -> str | None:
         bits.append(f"{ready} ready for the update")
     p1 = sum(1 for r in items if r["priority"] == 1 and r["status"] != "ready")
     if p1:
-        bits.insert(0, f"🔴 {p1} P1")
+        bits.insert(0, f"{p1} P1")
     return " · ".join(bits) or f"{len(items)} open"
 
 

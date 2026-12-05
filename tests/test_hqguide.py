@@ -1,6 +1,6 @@
-"""Offline tests for HQ v2 texts (config/hq_guide.yaml, asbot/hqguide.py, cogs/hqguide.py): every link and tag
-points at a real HQ channel, every card fits Discord's limits. python tests/test_hqguide.py"""
-import io
+"""Offline tests for the HQ v3 texts + cards (config/hq_guide.yaml, config/handbook.yaml, asbot/hqguide.py,
+asbot/handbook.py, asbot/staffprofile.py, cogs/hqguide.py): every link points at a real HQ channel, every card fits
+Discord's limits, search finds the right chapter, profiles turn into UTC hours. python tests/test_hqguide.py"""
 import os
 import re
 import sys
@@ -16,9 +16,8 @@ os.environ.setdefault("GUILD_ID", "1347984080842788914")
 
 import discord  # noqa: E402
 import yaml  # noqa: E402
-from PIL import Image  # noqa: E402
 
-from asbot import cards, db, hqguide  # noqa: E402
+from asbot import crew, handbook, hqguide, staffprofile as sp  # noqa: E402
 from asbot.cogs import hqguide as gmod  # noqa: E402
 
 LAYOUT = yaml.safe_load(open(ROOT / "layout" / "hq.yaml", encoding="utf-8"))
@@ -51,7 +50,7 @@ def count(view: discord.ui.LayoutView) -> int:
 
 def test_links_point_at_real_channels():
     keys = set()
-    for t in all_texts(hqguide.data()):
+    for t in list(all_texts(hqguide.data())) + list(all_texts(handbook.data())):
         keys |= set(hqguide.LINK.findall(t))
     missing = keys - set(CHANNELS)
     assert not missing, f"{{#key}} with no HQ channel: {missing}"
@@ -59,32 +58,40 @@ def test_links_point_at_real_channels():
         assert hqguide.links("see {#handbook} and {#qa_bugs}", 1) == "see <#555> and #qa-bugs"
 
 
-def test_guides_and_tags_match_the_layout():
+def test_guides_and_chapters_match_the_layout():
     d = hqguide.data()
     for key in d["guides"]:
         assert key in CHANNELS, key
         assert CHANNELS[key].get("type", "text") == "text", f"guide for a non-text channel: {key}"
     for key in d["forum_guides"]:
         assert CHANNELS[key].get("type") == "forum", key
-    tags = set(CHANNELS["handbook"]["tags"])
-    for p in d["handbook"]:
-        assert p["tag"] in tags, p
-        assert {"key", "title", "sections"} <= set(p)
-    page_keys = {p["key"] for p in d["handbook"]}
-    assert len(page_keys) == len(d["handbook"]) == 11
-    assert {k for k, _ in gmod.TEAM_PAGES} <= page_keys
+    assert CHANNELS["handbook"].get("type", "text") == "text" and CHANNELS["duty_board"]["name"] == "ops-center"
+    chs = handbook.chapters()
+    assert len(chs) == 15 and len({c["key"] for c in chs}) == 15
+    for c in chs:
+        assert {"key", "title", "what", "sections"} <= set(c), c["key"]
+        words = sum(len(b.split()) for _, b in c["sections"])
+        assert words <= 200, (c["key"], words)
+    for key in gmod.GUIDE_CHAPTER.values():
+        assert handbook.index(key) is not None, key
     assert not any(re.search(r"\bMedia\b", t) for t in all_texts(d)), "the team is called Content now"
+    emoji = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+    assert not any(emoji.search(t) for t in list(all_texts(d)) + list(all_texts(handbook.data()))), "no emojis in HQ"
+    from asbot.cogs import desk as deskmod
+    for topic in ("start", "agreement", "profile", "handbook", "board", "desk", "signon", "leave", "id", "raise", "view"):
+        assert handbook.help_text(topic), topic
+    assert set(deskmod.DeskButton.LABELS) >= {"read", "profile", "handbook", "open", "agree"}
 
 
 def test_cards_fit_discord_limits():
     cog = gmod.Guide(NS())
-    db.kv_set("hb:qa", 123)
-    hqguide.make_sign("welcome", *hqguide.data()["welcome"]["sign"])
-    views = [("welcome", cog.welcome_view(G)), ("agreement", cog.agreement_view(G))]
-    pages = hqguide.pages()
-    for i, p in enumerate(pages):
-        hqguide.page_sign(i, p)
-        views.append((p["key"], cog.page_view(G, i, p, len(pages))))
+    crew.tables()
+    crew.save(crew.Seat(7, "qa", "junior", staff_no=7, tz_min=120))
+    views = [("start", gmod.start_view(G.id)), ("agreement", gmod.agreement_view(G.id, 7)),
+             ("agreement guest", gmod.agreement_view(G.id, 999)), ("handbook", gmod.handbook_card(G.id)),
+             ("contents", gmod.contents_view(G.id)), ("profile", gmod.profile_view(7))]
+    for i in range(len(handbook.chapters())):
+        views.append((f"chapter {i}", gmod.chapter_view(G.id, i, hit=0)))
     for key in hqguide.data()["guides"]:
         views.append((f"guide {key}", cog.guide_view(G, key)))
     for key, fg in hqguide.data()["forum_guides"].items():
@@ -92,44 +99,54 @@ def test_cards_fit_discord_limits():
     for name, v in views:
         assert text_len(v) < 4000, (name, text_len(v))
         assert count(v) <= 40, (name, count(v))
-    urls = [i.url for i in views[0][1].walk_children() if isinstance(i, discord.ui.Button) and i.url]
-    assert urls == ["https://discord.com/channels/1515668090619428917/123"], urls
+        ids = [getattr(i, "custom_id", None) for i in v.walk_children() if getattr(i, "custom_id", None)]
+        assert len(ids) == len(set(ids)), (name, ids)
+        for i in (getattr(x, "item", x) for x in v.walk_children()):     # DynamicItem -> its button/select
+            if isinstance(i, discord.ui.ActionRow):
+                assert len(i.children) <= 5, name
+            if isinstance(i, discord.ui.Select):
+                assert 1 <= len(i.options) <= 25 and i.max_values <= len(i.options), name
+                assert all(len(o.label) <= 100 for o in i.options), name
+    styles = [i.style for i in (getattr(x, "item", x) for x in gmod.start_view(G.id).walk_children())
+              if isinstance(i, discord.ui.Button)]
+    assert len(styles) == 5
+    assert styles.count(discord.ButtonStyle.primary) == 1 and discord.ButtonStyle.success not in styles
+    first, last = gmod.chapter_view(G.id, 0), gmod.chapter_view(G.id, 14)
+    btn = lambda v, k: next(i.item for i in v.walk_children() if (getattr(i, "custom_id", "") or "").endswith(k))  # noqa: E731
+    assert btn(first, ":b").disabled and not btn(first, ":n").disabled and btn(last, ":n").disabled
     plan = [i for i in (getattr(x, "item", x) for x in cog.guide_view(G, "qa_leads").walk_children())
             if isinstance(i, discord.ui.Button) and i.custom_id == "asbot:qss:plan"]
     assert plan, "the QA supervisors guide carries Plan a session"
 
 
-def test_sign_strip():
-    im = Image.open(io.BytesIO(hqguide.hqart.sign("03", "Your week", "EVERYONE")))
-    assert im.size == (1100, 120)
-    name = hqguide.make_sign("t", "HQ", "Test")
-    assert (cards.BANNERS / f"{name}.png").exists()
-    (cards.BANNERS / f"{name}.png").unlink()
+def test_search_finds_the_chapter():
+    for q, key in (("how do I take leave", "leave"), ("I want to quit staff", "leaving"),
+                   ("how do I get promoted to senior", "promotions"), ("what is a severity S1 bug", "qa"),
+                   ("who is my manager", "ranks"), ("do I have to sign on", "week")):
+        hits = handbook.search(q)
+        assert hits and hits[0][0] == key, (q, hits[:2])
+    assert handbook.search("") == [] and handbook.search("the a of") == []
 
 
-def test_boards_draw():
-    """The duty board, Control Tower and Dev Desk cards draw their picture and list each dev item once."""
-    from asbot import crew, devboard as dv, hqart
-    from asbot.cogs import desk as deskmod, devdesk as ddmod
+def test_profile_to_utc_hours():
     crew.tables()
-    out = Path(os.environ.get("BOARD_OUT", tempfile.mkdtemp()))
-    bot = NS(get_guild=lambda gid: None, get_user=lambda uid: NS(display_name="Kian"), get_cog=lambda n: None)
-    with mock.patch.object(deskmod.Desk, "__init__", lambda self, b: setattr(self, "bot", b)):
-        d = deskmod.Desk(bot)
-    (out / "duty.png").write_bytes(d.board_picture())
-    v = d.board_view()
-    assert text_len(v) < 4000 and (cards.BANNERS / "board_duty.png").exists()
-    a, _ = dv.add("bug", "Cargo doors stay open after landing at Iloilo", priority=1)
-    dv.add("idea", "Night lighting on the apron", priority=4)
-    with mock.patch.object(ddmod.DevDesk, "__init__", lambda self, b: setattr(self, "bot", b)),             mock.patch.object(ddmod.DevDesk, "hq", lambda self: G):
-        dd = ddmod.DevDesk(bot)
-        v = dd.board_view()
-    body = "".join(i.content for i in v.walk_children() if isinstance(i, discord.ui.TextDisplay))
-    assert body.count(f"**{dv.code(a['id'])}**") == 1, body
-    (out / "dev.png").write_bytes((cards.BANNERS / "board_dev.png").read_bytes())
-    (out / "tower.png").write_bytes(hqart.tower_status(hqart.TowerState({1: 0, 2: 1, 3: 2}, 2, 4, 3, 11, 9, 2, 5)))
-    for n in ("board_duty", "board_dev"):
-        (cards.BANNERS / f"{n}.png").unlink()
+    crew.save(crew.Seat(8, "support", "junior", staff_no=8))
+    assert not sp.filled(8)
+    assert sp.set_tz(8, 120) and crew.get(8).tz_min == 120
+    assert sp.set_field(8, "hours", ["4", "9"]) == [4]                # Evening 16-20 local; bad value dropped
+    assert sp.set_field(8, "days", ["0", "6"]) == [0, 6]
+    assert sp.set_field(8, "langs", ["Dutch", "Klingon", "English"]) == ["English", "Dutch"]
+    assert sp.filled(8)
+    week = sp.usual_week(8, 120)
+    assert [h for h in range(24) if week[0][h]] == [14, 15, 16, 17]   # Monday 16-20 UTC+2 = 14-18 UTC
+    assert not any(week[2]) and any(week[6])
+    late = sp.usual_week(8, 0, {"days": [0], "hours": [5], "langs": [], "devices": []})   # Mon 20-24 at UTC
+    assert [h for h in range(24) if late[0][h]] == [20, 21, 22, 23]
+    east = sp.usual_week(8, 600, {"days": [0], "hours": [0], "langs": [], "devices": []})  # Mon 00-04 at UTC+10
+    assert [h for h in range(24) if east[6][h]] == [14, 15, 16, 17]   # = Sunday 14-18 UTC
+    assert len(sp.TZ_CHOICES) == 25 and 0 in sp.TZ_CHOICES and 330 in sp.TZ_CHOICES
+    s = dict(sp.summary(8))
+    assert s["Time zone"] == "UTC+2" and s["Usual days"] == "Mon, Sun" and s["Languages"] == "English, Dutch"
 
 
 def test_bug_form_and_sessions_board():

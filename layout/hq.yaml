@@ -34,14 +34,9 @@ categories:
     was: [START]
     perms: start
     channels:
-      - {key: start_here, name: start-here, was: [start-here, "👋・start-here"], topic: "Your first 5 minutes: sign the Crew Agreement, read your team's page, open My Desk."}
-      - key: handbook
-        name: handbook
-        was: ["📘・handbook"]
-        type: forum
-        perms: handbook
-        topic: Everything about working here, one page per post. Read-only.
-        tags: [Everyone, QA Team, Support Team, Content Team, Leaders]
+      - {key: start_here, name: start-here, was: [start-here, "👋・start-here"], topic: "Your first 10 minutes: the Crew Agreement, your staff profile, the handbook, My Desk."}
+      # v3 (2026-12-05): one card with a chapter menu + search (was a forum, one post per page; that forum was deleted)
+      - {key: handbook, name: handbook, perms: board, topic: "Everything about working here in 15 short chapters. Pick one or search: it opens privately."}
       - {key: crew_notices, name: staff-news, was: [crew-notices, "📢・staff-news"], perms: notices, topic: "Promotions, Staff of the Week and changes for everyone. Only the bot and Kian post here."}
 
   - key: hq_crew
@@ -49,7 +44,7 @@ categories:
     perms: crew_chat
     channels:
       - {key: crew_room,  name: crew-chat, was: [crew-room, "💬・crew-chat"], topic: "Talk to the rest of the staff: questions, ideas, off-topic."}
-      - {key: duty_board, name: duty-board, was: [duty-board, "🛫・duty-board"], perms: board, topic: "Sign on when you work, open My Desk, see who's on."}
+      - {key: duty_board, name: ops-center, was: [duty-board, "🛫・duty-board"], perms: board, topic: "Live: who's working, what's waiting, when we're covered. My Desk is here too."}
 
   - key: hq_qa
     name: QA TEAM

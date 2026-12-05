@@ -103,10 +103,16 @@ def guide_view() -> cards.CardView:
                       f"**Re-test fixes:** when it's fixed you get a ping. Press **Fixed for me** or **Still broken**."),
         cards.small("Exploits: report them here and pick the worst severity. Never post them in a public channel. "
                     "The whole QA guide is in the handbook."),
-        cards.row(LogButton()), accent=ui.SLATE))
+        cards.row(LogButton(), _help("hb_qa")), accent=ui.SLATE))
 
 
 # ---------- buttons + forms ----------
+
+def _help(topic: str):
+    """The grey ? (cogs/desk.py), imported late: desk imports this module's neighbours."""
+    from .desk import HelpButton
+    return HelpButton(topic)
+
 class QAButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qab:(?P<act>[a-z]+):(?P<id>\d+)"):
     LABELS = {"yes": ("I can reproduce", discord.ButtonStyle.success),
               "no": ("Can't reproduce", discord.ButtonStyle.secondary),
@@ -255,7 +261,7 @@ class LogModal(discord.ui.Modal, title="Report a bug"):
 
 class LogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qalog"):
     def __init__(self):
-        super().__init__(discord.ui.Button(label="Report a bug", style=discord.ButtonStyle.primary, emoji="🐞",
+        super().__init__(discord.ui.Button(label="Report a bug", style=discord.ButtonStyle.primary,
                                            custom_id="asbot:qalog"))
 
     @classmethod
@@ -378,7 +384,7 @@ class QA(commands.Cog):
                 testers = qa.jl(r["repro"])
                 try:
                     th = self.bot.get_channel(r["thread_id"]) or await self.bot.fetch_channel(r["thread_id"])
-                    await th.send(f"🔧 The devs fixed this. {people(testers) if testers else 'QA'}: re-test it on the "
+                    await th.send(f"The devs fixed this. {people(testers) if testers else 'QA'}: re-test it on the "
                                   "newest build and press **Fixed for me** or **Still broken** on the card.",
                                   allowed_mentions=discord.AllowedMentions(users=True))
                 except discord.HTTPException as e:
@@ -430,14 +436,14 @@ class QA(commands.Cog):
                 th = None
         try:
             if th is None:
-                made = await forum.create_thread(name="📌 How to report a bug", view=guide_view(),
+                made = await forum.create_thread(name="How to report a bug", view=guide_view(),
                                                  allowed_mentions=NONE)
                 th = made.thread
                 db.kv_set("qa_guide_thread", th.id)
             else:
                 await th.get_partial_message(th.id).edit(view=guide_view())
-                if th.name != "📌 How to report a bug":
-                    await th.edit(name="📌 How to report a bug")
+                if th.name != "How to report a bug":
+                    await th.edit(name="How to report a bug")
             if not th.flags.pinned:
                 await th.edit(pinned=True)
         except discord.HTTPException as e:

@@ -218,7 +218,7 @@ class Missions(commands.Cog):
             open_lines.append(f"…and {len(board) - 10} more")
         fields.append((f"Open for {team_name(s.team if s else None)} ({len(board)})",
                        "\n".join(open_lines) or "Nothing open right now. The bot adds missions when it finds a gap.", False))
-        return ui.card("🎯 Missions", "Small jobs the bot made from real gaps. Claim one, do it, send proof. Someone "
+        return ui.card("Missions", "Small jobs the bot made from real gaps. Claim one, do it, send proof. Someone "
                        "above you checks it: Miles + an active day. A claim lasts 48 h.", fields=fields, tone="brand")
 
     async def show(self, it: discord.Interaction) -> None:
@@ -250,7 +250,7 @@ class Missions(commands.Cog):
         if final:
             body += f"\n\n{final}"
         return ui.card("Mission to check" if not final else "Mission checked", body,
-                       tone="wait" if not final else ("good" if "✅" in final else "quiet"))
+                       tone="wait" if not final else ("good" if final.startswith("Approved") else "quiet"))
 
     async def post_check(self, mid: int) -> None:
         m = ms.get(mid)
@@ -295,8 +295,8 @@ class Missions(commands.Cog):
             got = points.award(user, "mission", f"mission:{mid}", pts=m["pts"], note=m["title"][:80], by_id=actor.id,
                                dept=m["team"])
             crew.work(uid, "mission", f"mission:{mid}")
-            await self.close_card(m, f"✅ Approved by <@{actor.id}>.")
-            await self.dm(uid, embed=ui.card("Mission approved ✅", f"**{m['title']}**\n+{got} Miles and an active day.",
+            await self.close_card(m, f"Approved by <@{actor.id}>.")
+            await self.dm(uid, embed=ui.card("Mission approved", f"**{m['title']}**\n+{got} Miles and an active day.",
                                              tone="good"))
             self.dirty()
             return "Approved. They got the Miles and a DM."
@@ -325,7 +325,7 @@ class Missions(commands.Cog):
         else:
             body += "\n\nA Supervisor (or anyone above them) approves it: it gets posted in #socials in the main server."
         return ui.card("Clip / post to check" if not final else "Checked", body,
-                       tone="wait" if not final else ("good" if "✅" in final else "quiet"))
+                       tone="wait" if not final else ("good" if final.startswith("Approved") else "quiet"))
 
     async def media_submit(self, user: discord.abc.User, link: str, note: str) -> str:
         if not is_on():
@@ -366,9 +366,9 @@ class Missions(commands.Cog):
             got = points.award(user, ms.media_kind(r["platform"]), f"media:{rid}", note=r["link"][:80], by_id=actor.id,
                                dept="media")
             posted = await self.to_socials(r)
-            final = f"✅ Approved by <@{actor.id}>." + (" Posted in #socials." if posted else " (couldn't post in #socials)")
+            final = f"Approved by <@{actor.id}>." + (" Posted in #socials." if posted else " (couldn't post in #socials)")
             await self.media_close(r, final, "Posted" if posted else "Approved")
-            await self.dm(uid, embed=ui.card("Your post was approved ✅", f"{r['link']}\n+{got} Miles"
+            await self.dm(uid, embed=ui.card("Your post was approved", f"{r['link']}\n+{got} Miles"
                                              + (". It's in #socials now." if posted else "."), tone="good"))
             return "Approved" + (" and posted in #socials." if posted else ", but posting in #socials failed.")
         await self.media_close(r, f"↩ Not used ({reason}) · <@{actor.id}>", None)
@@ -433,7 +433,8 @@ class Missions(commands.Cog):
                  cards.divider(), cards.section("What shipped", shipped), cards.section("What to clip", ideas)]
         if "media" in quiet:
             parts.append(cards.small("Last week was quiet, so the bar was 2 days instead of 3."))
-        parts += [cards.divider(), cards.row(MediaButton("submit")),
+        from .desk import HelpButton
+        parts += [cards.divider(), cards.row(MediaButton("submit"), HelpButton("hb_content")),
                   cards.small("Send the link when it's live. A Supervisor approves it and the bot posts it in #socials.")]
         return cards.CardView(cards.container(*parts))
 
@@ -443,7 +444,7 @@ class Missions(commands.Cog):
             return False
         old = db.kv_get("media_brief_thread")
         try:
-            made = await forum.create_thread(name=f"📌 Content brief · week {week_no(week)}", view=self.brief_view(week, logs, quiet),
+            made = await forum.create_thread(name=f"Content brief · week {week_no(week)}", view=self.brief_view(week, logs, quiet),
                                              applied_tags=self.tags(forum, "Brief"), allowed_mentions=NONE)
         except discord.HTTPException as e:
             log.warning("media brief: %s", e)

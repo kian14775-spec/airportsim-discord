@@ -37,10 +37,10 @@ def card_view(r) -> cards.CardView:
     joined, present = qs.jl(r["joined"]), qs.jl(r["present"])
     st = r["state"]
     when = f"<t:{int(r['start'])}:F> · <t:{int(r['start'])}:R> · {r['minutes']} min"
-    head = {"planned": "", "live": "🟢 **Live now.** Roll call in " + (f"<#{r['thread_id']}>" if r["thread_id"]
+    head = {"planned": "", "live": "**Live now.** Roll call in " + (f"<#{r['thread_id']}>" if r["thread_id"]
                                                                       else "the thread on this card") + ".",
-            "ended": "Ended. The debrief is in the thread.", "cancelled": "❌ **Cancelled.**"}[st]
-    parts = [cards.title(f"🧪 {r['title']}", when),
+            "ended": "Ended. The debrief is in the thread.", "cancelled": "**Cancelled.**"}[st]
+    parts = [cards.title(r["title"], when),
              cards.text(f"**Testing:**\n{checklist_text(r)}"),
              cards.text(f"**Joined {len(joined)}/{r['slots']}:** {people(joined) or 'nobody yet'}"
                         + (f"\n**Here:** {len(present)}" if st in ("live", "ended") else "")),
@@ -66,6 +66,11 @@ def upcoming() -> list:
     return db.q("SELECT * FROM qa_sessions WHERE state IN ('planned', 'live') ORDER BY start")
 
 
+def _help(topic: str):
+    from .desk import HelpButton
+    return HelpButton(topic)
+
+
 def guide_view(rows=None) -> cards.CardView:
     """#test-sessions: the upcoming sessions and how to join. Planning lives on My Desk and in #qa-supervisors."""
     rows = upcoming() if rows is None else rows
@@ -73,7 +78,7 @@ def guide_view(rows=None) -> cards.CardView:
 
     def line(r) -> str:
         joined = len(qs.jl(r["joined"]))
-        live = "🟢 **Live now** · " if r["state"] == "live" else ""
+        live = "**Live now** · " if r["state"] == "live" else ""
         link = f" · [open](https://discord.com/channels/{gid}/{r['channel_id']}/{r['msg_id']})" \
             if (gid and r["channel_id"] and r["msg_id"]) else ""
         return (f"{live}**{r['title']}** · <t:{int(r['start'])}:F> (<t:{int(r['start'])}:R>) · "
@@ -86,6 +91,7 @@ def guide_view(rows=None) -> cards.CardView:
         cards.text("**Join** on a session's card. You get a DM 24 hours and 15 minutes before. When it starts, a thread "
                    "opens on the card: press **I'm here**, test the list, and report bugs from the thread. Miles go "
                    "to everyone on the roll call who reported a bug or finished the list."),
+        cards.row(_help("hb_qa")),
         cards.small("Senior QA and up plan sessions from My Desk."), accent=ui.SLATE))
 
 
@@ -142,7 +148,7 @@ class PlanModal(discord.ui.Modal, title="Plan a test session"):
 
 class PlanButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qss:plan"):
     def __init__(self):
-        super().__init__(discord.ui.Button(label="Plan a session", style=discord.ButtonStyle.primary, emoji="🧪",
+        super().__init__(discord.ui.Button(label="Plan a session", style=discord.ButtonStyle.primary,
                                            custom_id="asbot:qss:plan"))
 
     @classmethod
@@ -187,7 +193,7 @@ class SessionButton(discord.ui.DynamicItem[discord.ui.Button],
                 return await interaction.response.send_message(err, ephemeral=True)
             await interaction.response.send_message("Cancelled. Everyone who joined gets a DM.", ephemeral=True)
             for t in qs.jl(r["joined"]):
-                await cog.dm(t, f"❌ The test session **{r['title']}** (<t:{int(r['start'])}:F>) was cancelled.")
+                await cog.dm(t, f"Cancelled: the test session **{r['title']}** (<t:{int(r['start'])}:F>) was cancelled.")
             return await cog.refresh(self.sid)
         if level(uid) < 1:
             return await interaction.response.send_message("Test sessions are for the QA team.", ephemeral=True)
@@ -273,7 +279,7 @@ class QASessions(commands.Cog):
         th = None
         try:
             ch = self.bot.get_channel(r["channel_id"]) or await self.bot.fetch_channel(r["channel_id"])
-            th = await ch.get_partial_message(r["msg_id"]).create_thread(name=f"🧪 {r['title']}"[:100],
+            th = await ch.get_partial_message(r["msg_id"]).create_thread(name=f"Session · {r['title']}"[:100],
                                                                           auto_archive_duration=1440)
             qs.set_thread(sid, th.id)
             await th.send(view=roll_view(r), allowed_mentions=NONE)
@@ -286,7 +292,7 @@ class QASessions(commands.Cog):
             log.warning("qa session %s start: %s", sid, e)
         await self.refresh(sid)   # live + the thread link
         for uid in qs.jl(r["joined"]):
-            await self.dm(uid, f"🟢 **{r['title']}** is starting now."
+            await self.dm(uid, f"**{r['title']}** is starting now."
                                + (f" Roll call: {th.jump_url}" if th else " Go to #test-sessions."))
 
     async def end(self, sid: int) -> None:

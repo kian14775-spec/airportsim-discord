@@ -131,7 +131,7 @@ def lines(r) -> list[str]:
         n = st.get(k, 0)
         have = len(jl(r[k])) if k in ("shadow", "solo") else None
         extra = f" ({have}/{n})" if have is not None and not s[k] else ""
-        out.append(f"{'✅' if s[k] else '⬜'} {text.format(n=n)}{extra}")
+        out.append(f"{'✓' if s[k] else '○'} {text.format(n=n)}{extra}")
     return out
 
 

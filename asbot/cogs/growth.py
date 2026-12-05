@@ -66,8 +66,8 @@ def train_card(r, for_trainee: bool) -> discord.Embed:
         fields.append(("ID set up", "Set your time zone on My Desk, and link Roblox in the main server (#verify).",
                        False))
     if r["state"] == "done":
-        body += "\n\n🎓 **Training done.** Junior comes after 2 green weeks."
-    return ui.card(f"🎓 {who} · {n}/5", body, fields=fields, tone="good" if r["state"] == "done" else "brand")
+        body += "\n\n**Training done.** Junior comes after 2 green weeks."
+    return ui.card(f"Training · {who} · {n}/5", body, fields=fields, tone="good" if r["state"] == "done" else "brand")
 
 
 def train_view(r, for_trainee: bool) -> discord.ui.View:
@@ -98,7 +98,7 @@ def guide_card(team: str | None) -> discord.Embed:
     lines = [f"**As a Trainee:** {duties.get('trainee', '')}", f"**Next, as a Junior:** {duties.get('junior', '')}",
              f"**Training:** {ranks.get('trainee', '')}",
              "**Help:** ask your buddy first, then your Supervisor. Stuck? Raise it on My Desk."]
-    return ui.card(f"📘 {team_name(team)} team guide", "\n\n".join(x for x in lines if not x.endswith(":** ")),
+    return ui.card(f"{team_name(team)} team guide", "\n\n".join(x for x in lines if not x.endswith(":** ")),
                    tone="brand")
 
 
@@ -130,7 +130,7 @@ def promo_view(r) -> cards.CardView:
     rank = crew.RANK_NAMES[r["to_rank"]]
     st = r["state"]
     head = {"ready": "Ready", "recommended": f"Recommended by <@{r['rec_by']}>: the Head approves",
-            "done": f"✅ Promoted by <@{r['by_id']}>", "declined": f"Not yet ({'by <@' + str(r['by_id']) + '>'}). "
+            "done": f"Promoted by <@{r['by_id']}>", "declined": f"Not yet ({'by <@' + str(r['by_id']) + '>'}). "
                                                                     "Asked again in 4 weeks.",
             "gone": "Out of date: their seat changed."}[st]
     parts = [cards.title(f"⬆ Ready for {rank}", f"<@{r['user_id']}> · {team_name(r['team'])}"),
@@ -203,7 +203,7 @@ def sotw_view(uid: int, week: str, score: float, seats: dict) -> cards.CardView:
     s = seats.get(uid)
     team = team_name(s.team) if s else ""
     return cards.CardView(cards.container(
-        cards.title("🏆 Staff of the Week", f"Week {week.split('-W')[1]}"),
+        cards.title("Staff of the Week", f"Week {week.split('-W')[1]}"),
         cards.text(f"<@{uid}> · {hqmod.seat_title(s, uid)}\nDid the most real work in the {team} team this week "
                    f"({score:g}× the team's usual). Thank you!"),
         cards.small("Picked by the bot from checked work, compared with each team's own week."),
@@ -294,7 +294,7 @@ class Growth(commands.Cog):
                 return await it.response.send_message(embed=guide_card(r["team"]), view=v, ephemeral=True)
             tr.mark_guide(uid)
             crew.work(uid, "training", f"train:{uid}:guide")
-            await it.response.send_message("✅ Team guide done.", ephemeral=True)
+            await it.response.send_message("Team guide done.", ephemeral=True)
             return await self.after_check(uid)
         if act in ("shadow", "solo"):
             if not may_check(actor, r, seats):
@@ -332,7 +332,7 @@ class Growth(commands.Cog):
         if not tr.finish_if_done(uid):
             return
         r = tr.get(uid)
-        await self.dm(uid, embed=ui.card("🎓 Training done!", "All 5 checks are done. After 2 green weeks your "
+        await self.dm(uid, embed=ui.card("Training done", "All 5 checks are done. After 2 green weeks your "
                                          "Supervisor gets a card to make you a Junior.", tone="good"))
         b = r["buddy_id"]
         if b and b != uid:
@@ -341,7 +341,7 @@ class Growth(commands.Cog):
             if m:
                 points.award(m, "buddy_grad", f"buddy:{uid}", note="trainee graduated")
             db.kv_set(f"mentor:{b}", 1)
-            await self.dm(b, embed=ui.card("Your trainee graduated 🎓", f"<@{uid}> finished training. You earned "
+            await self.dm(b, embed=ui.card("Your trainee finished training", f"<@{uid}> finished training. You earned "
                                            "the **MENTOR** stamp on your ID card. Thank you!", tone="good"))
         await self.log(f"Training done: <@{uid}> (buddy <@{b}>)" if b else f"Training done: <@{uid}>")
 
@@ -500,7 +500,7 @@ class Growth(commands.Cog):
                     log.warning("sotw post: %s", e)
                     return
                 gr.sotw_posted(prev, uid, now)
-                await self.dm(uid, embed=ui.card("🏆 You're Staff of the Week!", "Thanks for the work this week. "
+                await self.dm(uid, embed=ui.card("You're Staff of the Week", "Thanks for the work this week. "
                                                  "It's on your ID card for 7 days.", tone="good"))
 
     # ---- the loop ----

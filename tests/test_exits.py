@@ -182,11 +182,11 @@ def test_rejoin_declined_is_kind():
 
 def test_my_desk_resign_buttons():
     fresh()
-    ids = lambda v: [getattr(x, "custom_id", None) for x in v.children]  # noqa: E731
-    assert "asbot:hqdesk:resign" in ids(dk.Desk.desk_view(NS(), JUN))
+    ids = lambda v: [getattr(x, "custom_id", None) for x in v.walk_children()]  # noqa: E731
+    assert "asbot:hqdesk:resign" in ids(dk.Desk.desk_view(dk.Desk.__new__(dk.Desk), JUN))
     plan(JUN, 5, at=db.now())
-    assert "asbot:hqdesk:unresign" in ids(dk.Desk.desk_view(NS(), JUN))
-    assert not any("resign" in (x or "") for x in ids(dk.Desk.desk_view(NS(), NOBODY)))
+    assert "asbot:hqdesk:unresign" in ids(dk.Desk.desk_view(dk.Desk.__new__(dk.Desk), JUN))
+    assert not any("resign" in (x or "") for x in ids(dk.Desk.desk_view(dk.Desk.__new__(dk.Desk), NOBODY)))
 
 
 def test_cog_registered_and_guarded():

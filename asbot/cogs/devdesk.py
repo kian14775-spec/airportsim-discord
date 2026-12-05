@@ -20,7 +20,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, db, devboard as dv, hqart, hqguide, ui
+from .. import cards, db, devboard as dv, hqguide, opsart, ui
 from ..core import channel, guarded
 from . import hq as hqmod
 
@@ -123,7 +123,7 @@ class PrioritySelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot
     def __init__(self, iid: int):
         super().__init__(discord.ui.Select(
             custom_id=f"asbot:dvp:{iid}", placeholder="Priority",
-            options=[discord.SelectOption(label=f"P{p} · {w}", value=str(p), emoji=dv.DOT[p]) for p, w in
+            options=[discord.SelectOption(label=f"P{p} · {w}", value=str(p)) for p, w in
                      ((1, "now: exploit, data loss, game-breaking"), (2, "next update"), (3, "soon"),
                       (4, "some day"))]))
         self.iid = iid
@@ -307,7 +307,7 @@ class DevDesk(commands.Cog):
     async def alert_p1(self, r) -> None:
         link = f"https://discord.com/channels/{self.hq().id}/{r['thread_id']}" if self.hq() and r["thread_id"] else ""
         for uid in dev_ids():
-            await self.dm(uid, embed=ui.card(f"🔴 P1 · {dv.code(r['id'])} · {r['title']}",
+            await self.dm(uid, embed=ui.card(f"P1 · {dv.code(r['id'])} · {r['title']}",
                                              (r["body"][:1200] or "") + (f"\n\n{link}" if link else ""), tone="bad"))
 
     def tags_for(self, forum: discord.ForumChannel, r) -> list[discord.ForumTag]:
@@ -507,9 +507,9 @@ class DevDesk(commands.Cog):
         b = dv.board(dev_ids())
 
         items = dv.open_items()      # ordered by priority, then oldest: each item is listed once
-        cols = {dv.STATUSES[s]: [hqart.DevCard(dv.code(r["id"]), r["title"], r["priority"])
+        cols = {dv.STATUSES[s]: [opsart.DevCard(dv.code(r["id"]), r["title"], r["priority"])
                                  for r in items if r["status"] == s] for s in dv.OPEN}
-        art = cards.art("board_dev", hqart.dev_board(cols))
+        art = cards.art("board_dev", opsart.dev_board(cols))
 
         def line(r):
             th = f" <#{r['thread_id']}>" if r["thread_id"] else ""
@@ -527,7 +527,8 @@ class DevDesk(commands.Cog):
         else:
             parts.append(cards.text("Nothing open. Items arrive by themselves from tickets and Raise it, or press "
                                     "**Add item** (also `/dev add`)."))
-        parts += [cards.row(BoardButton("add"), BoardButton("mine")), cards.divider(),
+        from .desk import HelpButton
+        parts += [cards.row(BoardButton("add"), BoardButton("mine"), HelpButton("devdesk")), cards.divider(),
                   *hqguide.guide_section("dev_desk", g.id if g else None)]
         return cards.CardView(cards.container(*parts, banner_name=art))
 

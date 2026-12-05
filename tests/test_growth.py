@@ -385,10 +385,10 @@ def test_seat_hook_starts_and_stops_training():
 def test_my_desk_shows_training_buttons():
     fresh()
     tr.start(TRN, "qa", SEN2, now=NOW)
-    ids = lambda v: [getattr(x, "custom_id", None) for x in v.children]  # noqa: E731
-    assert "asbot:hqdesk:training" in ids(dk.Desk.desk_view(NS(), TRN))
-    assert "asbot:hqdesk:trainees" in ids(dk.Desk.desk_view(NS(), SEN2))
-    assert "asbot:hqdesk:trainees" not in ids(dk.Desk.desk_view(NS(), SEN1))
+    ids = lambda v: [getattr(x, "custom_id", None) for x in v.walk_children()]  # noqa: E731
+    assert "asbot:hqdesk:training" in ids(dk.Desk.desk_view(dk.Desk.__new__(dk.Desk), TRN))
+    assert "asbot:hqdesk:trainees" in ids(dk.Desk.desk_view(dk.Desk.__new__(dk.Desk), SEN2))
+    assert "asbot:hqdesk:trainees" not in ids(dk.Desk.desk_view(dk.Desk.__new__(dk.Desk), SEN1))
 
 
 def test_cog_registered_and_guarded():

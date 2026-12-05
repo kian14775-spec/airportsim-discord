@@ -1,4 +1,4 @@
-"""Staff HQ v2 texts: the welcome card, the Crew Agreement, the handbook pages and one guide per channel.
+"""Staff HQ texts: the start-here card, the Crew Agreement and one guide per channel (handbook: asbot/handbook.py).
 Words live in config/hq_guide.yaml; the Discord side is cogs/hqguide.py. `{#key}` in a text = a clickable
 link to that HQ channel (its layout key), so renames never break a text."""
 from __future__ import annotations
@@ -7,7 +7,7 @@ import re
 
 import yaml
 
-from . import cards, hqart
+from . import cards
 from .layout import sync
 from .paths import ROOT
 
@@ -34,30 +34,8 @@ def links(text: str, guild_id: int | None) -> str:
     return LINK.sub(one, text or "")
 
 
-def pages() -> list[dict]:
-    return list(data().get("handbook") or [])
-
-
-def page(key: str) -> dict | None:
-    return next((p for p in pages() if p["key"] == key), None)
-
-
 def guide(key: str) -> dict | None:
     return (data().get("guides") or {}).get(key)
-
-
-# ---------- sign strips (rendered next to the banners so cards.post_card can attach them) ----------
-def sign_name(key: str) -> str:
-    return f"sign_{key}"
-
-
-def make_sign(key: str, code: str, title: str, right: str = "") -> str:
-    """Render (only when it changed) and return the banner name to pass to post_card / forum_card."""
-    return cards.art(sign_name(key), hqart.sign(code, title, right))
-
-
-def page_sign(i: int, p: dict) -> str:
-    return make_sign(f"hb_{p['key']}", f"{i + 1:02d}", p["title"], p.get("tag", "").upper())
 
 
 # ---------- card parts ----------
@@ -82,14 +60,6 @@ def guide_section(key: str, guild_id: int | None) -> list:
     """The guide as one headed section, for boards that carry their own guide (Control Tower, Dev Desk)."""
     g = guide(key)
     return [cards.section(g.get("title", "About this channel"), guide_text(key, guild_id))] if g else []
-
-
-def page_parts(p: dict, guild_id: int | None, n: int, total: int) -> list:
-    parts = [cards.title(p["title"], p.get("preview")), cards.divider()]
-    for head, body in p.get("sections") or []:
-        parts.append(cards.section(head, links(body, guild_id)))
-    parts += [cards.divider(), cards.small(f"Staff handbook · page {n} of {total} · " + links("{#handbook}", guild_id))]
-    return parts
 
 
 def agreement_parts(guild_id: int | None) -> list:

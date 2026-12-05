@@ -91,7 +91,7 @@ def test_board_and_digest():
     bd = dv.board([KIAN, DALZ])
     assert len(bd["p1"]) == 1 and len(bd["questions"]) == 1 and [r["id"] for r in bd["waiting"][KIAN]] == [b["id"]]
     line = dv.digest(KIAN)
-    assert line.startswith("🔴 1 P1") and "1 on you" in line and "question" in line
+    assert line.startswith("1 P1") and "1 on you" in line and "question" in line
     dv.answer(q["id"], "Yes, next update", KIAN)
     assert dv.get(q["id"])["status"] == "shipped" and "question" not in dv.digest(KIAN)
 

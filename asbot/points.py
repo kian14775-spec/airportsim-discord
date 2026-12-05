@@ -139,7 +139,7 @@ def award(member: discord.abc.User, kind: str, ref: str, *, pts: int | None = No
         return 0                                    # same ref already counted
     touch()
     from . import crew
-    crew.touch_shift(member.id, at)                 # real work keeps a Sign on shift alive
+    crew.touch_shift(member.id, at, kind)           # real work keeps a shift alive (or signs you on)
     return p
 
 

@@ -170,7 +170,7 @@ def test_cards_show_the_right_buttons():
     assert ids(v) == [] and any("<#777>" in getattr(x, "content", "") for x in v.walk_children())
     qs.due(NOW + 40 * 3600)
     assert ids(smod.card_view(qs.get(s))) == []
-    assert ids(smod.guide_view([])) == [], "no planner in #test-sessions (it lives on My Desk + qa-supervisors)"
+    assert ids(smod.guide_view([])) == ["asbot:help:hb_qa"], "no planner in #test-sessions (My Desk + qa-supervisors)"
 
 
 def inter(uid, channel=None):

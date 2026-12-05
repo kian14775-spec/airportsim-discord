@@ -1,8 +1,10 @@
-"""Staff HQ, step 3: My Desk, the duty board (Sign on / Sign off, coverage), Take leave, the crew ID card,
-the I agree button (cards: cogs/hqguide.py), and "?" help on every card. Texts: hq_text in config/bot.yaml.
+"""Staff HQ: My Desk, the Ops Center (#ops-center, layout key duty_board: live picture, Sign on / off, auto sign-on,
+private views), Take leave, the crew ID card, the I agree button (cards: cogs/hqguide.py) and the grey "?" on every
+card (texts: config/handbook.yaml `help`, then hq_text.help in config/bot.yaml).
 `/staffcheck` lives in the main server so members can check if someone really is staff."""
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 from datetime import datetime, timedelta, timezone
@@ -11,7 +13,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, exits, growth, hqart, hqguide, idcard, missions, names, points, training, ui
+from .. import (cards, crew, db, exits, growth, handbook, hqguide, idcard, missions, names, opsart, opsdata, points,
+               staffprofile, training, ui)
 from ..core import cfg, guarded, http, is_staff, switch, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
 
@@ -80,6 +83,57 @@ def stamps_for(uid: int, streak: int) -> list[str]:
     return out
 
 
+RANKS = {"trainee": "Trainee", "junior": "Junior", "senior": "Senior", "supervisor": "Supervisor", "head": "Head",
+         "ops": "Ops Manager"}
+BOARD_ART = "board_ops"
+
+
+def job_text(s: crew.Seat) -> str:
+    """One short paragraph: what this rank does + this team's work at this rank."""
+    kits, duties = text().get("kits") or {}, text().get("duties") or {}
+    lines = [kits.get(s.rank, "")]
+    team_duties = duties.get(s.team or "") or {}
+    if s.rank in team_duties:
+        lines.append(f"**Your work:** {team_duties[s.rank]}")
+    elif s.rank in ("supervisor", "head") and team_duties.get("senior"):
+        lines.append(f"**Plus everything a Senior does:** {team_duties['senior']}")
+    return "\n".join(x for x in lines if x) or "-"
+
+
+VIEWS = (("me", "My file", "Your staff card: your week, usual hours and work"),
+         ("coverage", "Coverage", "When the team is on, by day and hour (last 4 weeks)"),
+         ("roster", "Roster", "Your crew: status, local time, last work (Supervisors and up)"),
+         ("file", "Staff file", "One person's full card (Supervisors and up)"))
+
+
+class OpsViewSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:opsview"):
+    def __init__(self):
+        super().__init__(discord.ui.Select(custom_id="asbot:opsview", placeholder="View: my file, coverage, roster...",
+                                           options=[discord.SelectOption(label=lab, value=k, description=d)
+                                                    for k, lab, d in VIEWS]))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: Desk = interaction.client.get_cog("Desk")
+        await cog.show_view(interaction, self.item.values[0] if self.item.values else "me")
+
+
+class FilePick(discord.ui.DynamicItem[discord.ui.UserSelect], template=r"asbot:opsfile"):
+    def __init__(self):
+        super().__init__(discord.ui.UserSelect(custom_id="asbot:opsfile", placeholder="Pick a staff member"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: Desk = interaction.client.get_cog("Desk")
+        await cog.show_view(interaction, "file", self.item.values[0].id if self.item.values else interaction.user.id)
+
+
 def help_button(topic: str) -> discord.ui.Button:
     return discord.ui.Button(label="?", style=discord.ButtonStyle.secondary, custom_id=f"asbot:help:{topic}")
 
@@ -94,7 +148,12 @@ class HelpButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hel
         return cls(match["topic"])
 
     async def callback(self, interaction: discord.Interaction):
-        body = (text().get("help") or {}).get(self.topic, "This card explains itself. Still stuck? Ask in #crew-chat.")
+        if self.topic.startswith("hb_") and handbook.index(self.topic[3:]) is not None:
+            from .hqguide import chapter_view
+            return await interaction.response.send_message(
+                view=chapter_view(interaction.guild_id, handbook.index(self.topic[3:])), ephemeral=True)
+        body = (handbook.help_text(self.topic) or (text().get("help") or {}).get(self.topic)
+                or "This card explains itself. Still stuck? Ask in #crew-chat.")
         await interaction.response.send_message(body, ephemeral=True)
 
 
@@ -143,22 +202,19 @@ class LeaveButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:le
 # ---------------- duty board + desk buttons ----------------
 
 class DeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hqdesk:(?P<act>[a-z]+)"):
-    LABELS = {"open": ("My Desk", discord.ButtonStyle.primary), "on": ("Sign on", discord.ButtonStyle.success),
-              "off": ("Sign off", discord.ButtonStyle.secondary), "leave": ("Take leave", discord.ButtonStyle.secondary),
-              "back": ("I'm back", discord.ButtonStyle.success), "id": ("My ID card", discord.ButtonStyle.secondary),
-              "raise": ("Raise it", discord.ButtonStyle.secondary), "tz": ("Time zone", discord.ButtonStyle.secondary),
-              "still": ("Yes, still on", discord.ButtonStyle.success), "stop": ("Sign me off", discord.ButtonStyle.secondary),
-              "agree": ("I agree", discord.ButtonStyle.success),
-              "training": ("Training", discord.ButtonStyle.primary),
-              "trainees": ("My trainees", discord.ButtonStyle.secondary),
-              "resign": ("Resign", discord.ButtonStyle.danger),
-              "unresign": ("Cancel resignation", discord.ButtonStyle.success),
-              "missions": ("Missions", discord.ButtonStyle.primary),
-              "plan": ("Plan a test session", discord.ButtonStyle.secondary)}
+    # v3 look: buttons are grey; one blurple main action per card (main=True); green only to confirm
+    LABELS = {"open": "My Desk", "on": "Sign on", "off": "Sign off", "leave": "Take leave", "back": "I'm back",
+              "id": "My ID card", "raise": "Raise it", "tz": "Time zone", "still": "Yes, still on",
+              "stop": "Sign me off", "agree": "I agree", "training": "Training", "trainees": "My trainees",
+              "resign": "Resign", "unresign": "Cancel resignation", "missions": "Missions",
+              "plan": "Plan a test session", "profile": "Staff profile", "read": "Read the agreement",
+              "handbook": "Handbook"}
+    CONFIRM = {"agree", "still"}
 
-    def __init__(self, act: str):
-        label, style = self.LABELS[act]
-        super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:hqdesk:{act}"))
+    def __init__(self, act: str, main: bool = False):
+        style = (discord.ButtonStyle.success if act in self.CONFIRM else
+                 discord.ButtonStyle.primary if main else discord.ButtonStyle.secondary)
+        super().__init__(discord.ui.Button(label=self.LABELS[act], style=style, custom_id=f"asbot:hqdesk:{act}"))
         self.act = act
 
     @classmethod
@@ -185,36 +241,31 @@ class TzModal(discord.ui.Modal, title="Your time zone"):
                                                 f"{local_time(mins)}.", ephemeral=True)
 
 
-class HandbookSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:handbook"):
-    def __init__(self):
-        hb = text().get("handbook") or {}
-        super().__init__(discord.ui.Select(custom_id="asbot:handbook", placeholder="Open a Handbook page",
-                                           options=[discord.SelectOption(label=v["label"], value=k, emoji=v.get("emoji"))
-                                                    for k, v in hb.items()] or [discord.SelectOption(label="-")]))
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls()
-
-    async def callback(self, interaction: discord.Interaction):
-        cog: Desk = interaction.client.get_cog("Desk")
-        key = self.item.values[0] if self.item.values else "start"
-        await interaction.response.send_message(embed=cog.handbook_page(interaction.user.id, key), ephemeral=True)
-
-
 class Desk(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         crew.tables()
-        bot.add_dynamic_items(HelpButton, LeaveButton, DeskButton, HandbookSelect)
+        bot.add_dynamic_items(HelpButton, LeaveButton, DeskButton, OpsViewSelect, FilePick)
         self.board_dirty = True
         points.duty_listeners.append(self.mark_board)   # old main-server duty buttons change who's on too
+        crew.shift_listeners.append(self.auto_started)  # real work signed someone on by itself
         self.loop.start()
 
     def cog_unload(self):
         self.loop.cancel()
         if self.mark_board in points.duty_listeners:
             points.duty_listeners.remove(self.mark_board)
+        if self.auto_started in crew.shift_listeners:
+            crew.shift_listeners.remove(self.auto_started)
+
+    def auto_started(self, uid: int) -> None:
+        """crew.touch_shift opened an auto shift: On Duty (ticket pings) + the board, like a Sign on."""
+        points.go_on_duty(uid, hours=crew.SHIFT_CAP_H)
+        self.mark_board()
+        try:
+            asyncio.get_running_loop().create_task(self.on_duty_role(uid, True))
+        except RuntimeError:     # no loop (offline tests)
+            pass
 
     def mark_board(self) -> None:
         """Something on the duty board changed: redraw it in ~1.5 s (the 5-min loop is only the backup).
@@ -230,7 +281,7 @@ class Desk(commands.Cog):
         ch = channel_by_key(g, "duty_board") if g else None
         if ch:
             self.board_dirty = False
-            await cards.post_card("hq_board", ch, self.board_view(), banners=("board_duty",))
+            await cards.post_card("hq_board", ch, self.board_view(), banners=(BOARD_ART,))
 
     def hq(self) -> discord.Guild | None:
         gid = hqmod.conf().get("guild_id")
@@ -262,13 +313,23 @@ class Desk(commands.Cog):
                 await c.sync_roles(u, s)
                 await c.sync_access()
             return await it.response.send_message(hqguide.agreement_done(int(hqmod.conf().get("guild_id") or 0) or None), ephemeral=True)
+        if act in ("read", "handbook", "profile"):
+            from . import hqguide as gmod
+            if act == "read":
+                return await it.response.send_message(view=gmod.agreement_view(it.guild_id, u), ephemeral=True)
+            if act == "handbook":
+                return await it.response.send_message(view=gmod.contents_view(it.guild_id), ephemeral=True)
+            if not seated:
+                return await it.response.send_message("The staff profile is for staff with a seat.", ephemeral=True)
+            return await it.response.send_message(view=gmod.profile_view(u), ephemeral=True)
         if not (seated or hqmod.is_boss(u)):
             return await it.response.send_message("This is for staff with a seat.", ephemeral=True)
         if seated and not crew.agreed(u):
-            return await it.response.send_message("First read the Crew Agreement in #start-here and press I agree.",
-                                                  ephemeral=True)
+            return await it.response.send_message(view=cards.CardView(cards.container(   # a card can't carry content
+                cards.text("First read the Crew Agreement and press **I agree**. Then everything opens."),
+                cards.row(DeskButton("read", main=True))), timeout=600), ephemeral=True)
         if act == "open":
-            return await it.response.send_message(embed=self.desk_card(u), view=self.desk_view(u), ephemeral=True)
+            return await it.response.send_message(view=self.desk_view(u), ephemeral=True)
         if act in ("resign", "unresign"):
             ex = it.client.get_cog("Exits")
             if not seated or ex is None:
@@ -318,22 +379,33 @@ class Desk(commands.Cog):
             return await it.followup.send(file=discord.File(io.BytesIO(png), "crew-id.png"), ephemeral=True)
 
     # ---------------- My Desk ----------------
-    def desk_card(self, uid: int, now: float | None = None) -> discord.Embed:
+    def desk_parts(self, uid: int, now: float | None = None) -> list:
         now = now or db.now()
         seats = crew.all_seats()
         s = seats.get(uid)
+        seated = bool(s and s.status == "active")
         boss = crew.manager(uid, seats, hqmod.director(), hqmod.founders())
         wk = crew.this_week(now)
         n = len(crew.active_days(uid, wk))
         need = crew.need_for(uid, wk)
         marks = week_marks(uid, now)
-        dots = " ".join({"work": "🟩", "leave": "🟦", "none": "⬜", "future": "▫️"}[m] for m in marks)
+        dots = "  ".join(DAYS[i] + {"work": "✓", "leave": "~", "none": "·", "future": ""}[m] for i, m in enumerate(marks))
         month0 = datetime.fromtimestamp(now, timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         a, _ = crew.week_bounds(wk)
-        fields = [("This week", f"{dots}\n**{n} of {need}** active days" + (" ✅" if n >= need else ""), False),
-                  ("Miles", f"{crew.miles(uid, a)} this week · {crew.miles(uid, month0.timestamp())} this month", True),
-                  ("Streak", f"{crew.streak(uid, wk)} green week(s)", True)]
+        head = hqmod.seat_title(s, uid)
+        who = [head]
+        if s:
+            who += [crew.staff_no_text(s.staff_no), f"your time {local_time(s.tz_min, now)}"]
+        who.append(f"reports to <@{boss}>" if boss else "reports to the Founders")
+        parts = [cards.title("My Desk", " · ".join(who)), cards.divider(),
+                 cards.section("This week", f"`{dots}`\n**{n} of {need}** active days" + (" · done" if n >= need else "")
+                               + f" · {crew.miles(uid, a)} Miles this week ({crew.miles(uid, month0.timestamp())} this "
+                               f"month) · streak {crew.streak(uid, wk)}")]
+        if seated:
+            parts.append(cards.section("Your job", job_text(s)))
         waiting = []
+        if seated and not staffprofile.filled(uid):
+            waiting.append("Set up your **staff profile** (2 minutes, button below)")
         raised = [r for r in db.q("SELECT to_ids FROM raises WHERE status='open'") if uid in crew.jload(r["to_ids"])]
         if raised:
             waiting.append(f"{len(raised)} raised to you (check your DMs)")
@@ -345,50 +417,53 @@ class Desk(commands.Cog):
             waiting.append(f"{len(tn)} trainee(s) to help (My trainees)")
         pr = growth.waiting_promos(uid, seats, hqmod.is_boss(uid))
         if pr:
-            waiting.append(f"{len(pr)} promotion card(s) to answer in your -leads channel")
+            waiting.append(f"{len(pr)} promotion card(s) to answer in your supervisors channel")
         if switch("crew_work"):
             mine = missions.mine(uid)
             if mine:
                 waiting.append(f"{len(mine)} mission(s) you claimed (Missions)")
-        if crew.open_shift(uid):
-            waiting.append("You're signed on")
+        sh = crew.open_shift(uid)
+        if sh:
+            waiting.append("You're signed on" + (" (by your work; it ends 20 min after your last action)"
+                                                 if sh["auto"] else ""))
         going = exits.pending(uid)
         if going:
             waiting.append(f"You resigned: last day {going['last_day']} (Cancel resignation below)")
-        fields.append(("Waiting for you", "\n".join(waiting) or "Nothing right now", False))
+        parts.append(cards.section("Waiting for you", "\n".join(f"- {w}" for w in waiting) or "Nothing right now."))
         lv = crew.on_leave_now(uid, today(now))
         nxt = db.one("SELECT * FROM hq_leave WHERE user_id=? AND status IN ('approved','pending') AND start>? "
                      "ORDER BY start LIMIT 1", uid, today(now))
         if lv:
-            fields.append(("Leave", f"On leave until {lv['end_day']}. Nothing is expected of you.", False))
+            parts.append(cards.section("Leave", f"On leave until {lv['end_day']}. Nothing is expected of you."))
         elif nxt:
-            fields.append(("Leave", f"{nxt['start']} to {nxt['end_day']} ({nxt['status']})", False))
-        head = hqmod.seat_title(s, uid)
-        sub = ui.kv(("Staff number", crew.staff_no_text(s.staff_no)) if s else ("Role", head),
-                    ("Local time", local_time(s.tz_min, now)) if s else ("Local time", local_time(120, now)),
-                    ("Reports to", f"<@{boss}>" if boss else "-"))
-        return ui.card(f"🧳 My Desk · {head}", sub, fields=fields, tone="brand")
+            parts.append(cards.section("Leave", f"{nxt['start']} to {nxt['end_day']} ({nxt['status']})"))
+        return parts
 
-    def desk_view(self, uid: int) -> discord.ui.View:
-        v = discord.ui.View(timeout=600)
+    def desk_view(self, uid: int) -> cards.CardView:
         on_leave = crew.on_leave_now(uid, today())
-        for act in ("off" if crew.open_shift(uid) else "on", "back" if on_leave else "leave", "id", "raise", "tz"):
-            v.add_item(DeskButton(act))
+        s = crew.get(uid)
+        seated = bool(s and s.status == "active")
+        row1 = [DeskButton("off" if crew.open_shift(uid) else "on"), DeskButton("back" if on_leave else "leave"),
+                DeskButton("raise"), DeskButton("profile", main=seated and not staffprofile.filled(uid)),
+                HelpButton("desk")]
+        row2 = [DeskButton("id")]
         t = training.get(uid)
         if t and t["state"] == "on":
-            v.add_item(DeskButton("training"))
+            row2.append(DeskButton("training"))
         if training.trainees_of(uid, crew.all_seats()):
-            v.add_item(DeskButton("trainees"))
+            row2.append(DeskButton("trainees"))
         if switch("crew_work"):
-            v.add_item(DeskButton("missions"))
+            row2.append(DeskButton("missions"))
         from .qasessions import can_plan
         if can_plan(uid):
-            v.add_item(DeskButton("plan"))
-        s = crew.get(uid)
-        if s and s.status == "active":
-            v.add_item(DeskButton("unresign" if exits.pending(uid) else "resign"))
-        v.add_item(HelpButton("desk"))
-        return v
+            row2.append(DeskButton("plan"))
+        row3 = [DeskButton("tz")]
+        if seated:
+            row3.append(DeskButton("unresign" if exits.pending(uid) else "resign"))
+        return cards.CardView(cards.container(*self.desk_parts(uid), cards.divider(), cards.row(*row1),
+                                              cards.row(*row2[:5]), cards.row(*row3),
+                                              cards.small("Only you can see this. Doing real work signs you on by "
+                                                          "itself.")), timeout=600)
 
     def leave_waiting_on(self, uid: int) -> int:
         n = 0
@@ -402,12 +477,17 @@ class Desk(commands.Cog):
         now = db.now()
         if crew.on_leave_now(uid, today(now)):
             return "You're on leave. Press I'm back on My Desk first."
+        sh = crew.open_shift(uid)
+        if sh and sh["auto"]:
+            db.run("UPDATE hq_shifts SET auto=0, last_action=?, asked=NULL WHERE id=?", now, sh["id"])
+            self.mark_board()
+            return "Signed on. You stay on until you press Sign off (the bot checks in after 45 quiet minutes)."
         if not crew.sign_on(uid, now):
             return "You're already signed on."
         points.go_on_duty(uid, hours=crew.SHIFT_CAP_H)
         await self.on_duty_role(uid, True)
         self.mark_board()
-        return "Signed on ✈ New tickets and incidents ping you first. Press Sign off when you stop."
+        return "Signed on. New tickets and incidents ping you first. Press Sign off when you stop."
 
     async def sign_off(self, uid: int, why: str, end_at: float | None = None) -> str:
         hours = crew.sign_off(uid, end_at)
@@ -466,7 +546,7 @@ class Desk(commands.Cog):
         body = ui.kv(("Who", hqmod.who(r["user_id"], seats)), ("Dates", f"{r['start']} to {r['end_day']} ({days} days)"),
                      ("Why", crew.CATEGORIES.get(r["category"], r["category"])))
         if recent >= 3:
-            body += f"\n⚠ {recent} leaves in the last 60 days."
+            body += f"\nNote: {recent} leaves in the last 60 days."
         title = "Leave taken (FYI)" if flag_only else "Leave to approve"
         return ui.card(title, body, tone="wait" if not flag_only else "brand")
 
@@ -535,7 +615,7 @@ class Desk(commands.Cog):
         else:
             y = (datetime.fromisoformat(t) - timedelta(days=1)).strftime("%Y-%m-%d")
             db.run("UPDATE hq_leave SET end_day=?, welcomed=1 WHERE id=?", y, r["id"])
-        return "Welcome back! ✈"
+        return "Welcome back!"
 
     # ---------------- ID card ----------------
     async def headshot(self, uid: int) -> bytes | None:
@@ -573,20 +653,6 @@ class Desk(commands.Cog):
             photo=await self.headshot(uid), former=bool(s and s.status != "active"))
         return idcard.render(d)
 
-    # ---------------- Handbook ----------------
-    def handbook_page(self, uid: int, key: str) -> discord.Embed:
-        hb = text().get("handbook") or {}
-        page = hb.get(key) or hb.get("start") or {"label": "Handbook", "body": "-"}
-        if key != "rank":
-            return ui.card(f"{page.get('emoji', '')} {page['label']}".strip(), page["body"], tone="brand")
-        seats = crew.all_seats()
-        s = seats.get(uid)
-        if not (s and s.status == "active"):
-            body = ("The ladder is the same in every team: **Trainee → Junior → Senior → Supervisor → Head**. "
-                    "Your title is the step + your team, like Senior QA.")
-            return ui.card("🎖 Ranks", body, tone="brand")
-        return self.rank_kit(s, seats)
-
     def rank_kit(self, s: crew.Seat, seats: dict) -> discord.Embed:
         kits, duties = text().get("kits") or {}, text().get("duties") or {}
         title = crew.title(s.team, s.rank, hqmod.teams())
@@ -597,38 +663,79 @@ class Desk(commands.Cog):
             lines.append(f"**Your work:** {team_duties[s.rank]}")
         elif s.rank in ("supervisor", "head") and team_duties.get("senior"):
             lines.append(f"**Plus everything a Senior does:** {team_duties['senior']}")
-        return ui.card(f"🎖 You're {title}", "\n\n".join(x for x in lines if x),
+        return ui.card(f"You're {title}", "\n\n".join(x for x in lines if x),
                        fields=[("You report to", f"<@{boss}>" if boss else "Kian", True),
                                ("Staff number", crew.staff_no_text(s.staff_no), True)], tone="good")
 
     # ---------------- cards in HQ ----------------
-    def board_picture(self, now: float | None = None) -> bytes:
-        """The drawn board: who's on now (name, title, since, their time) + when the crew is usually on."""
-        now = now or db.now()
-        seats = crew.all_seats()
+    def name_of(self, uid: int) -> str:
         g = self.hq()
-        people = []
-        for u in points.on_duty_ids():
-            s = seats.get(u)
-            m = g.get_member(u) if g else None
-            sh = crew.open_shift(u)
-            since = datetime.fromtimestamp(sh["start"], timezone.utc).strftime("%H:%M UTC") if sh else "-"
-            people.append(hqart.OnDuty(name=m.display_name if m else names.who(u, link=False),
-                                       title=hqmod.seat_title(s, u), team=s.team if s else None, since=since,
-                                       local=local_time(s.tz_min, now).split(" ")[0] if s else "-"))
-        cov = crew.coverage(now - 28 * 86400, now)
-        t = datetime.fromtimestamp(now, timezone.utc)
-        return hqart.duty_board(people, cov, t.hour, f"{t:%H:%M} UTC")
+        m = g.get_member(uid) if g else None
+        return m.display_name if m else names.who(uid, link=False)
+
+    @staticmethod
+    def rank_of(uid: int) -> str:
+        s = crew.get(uid)
+        if s and s.status == "active":
+            return RANKS.get(s.rank, s.rank.capitalize())
+        return {"Director of Operations": "Director"}.get(hqmod.seat_title(None, uid), hqmod.seat_title(None, uid))
+
+    def board_picture(self, now: float | None = None) -> bytes:
+        """The live Ops Center picture (asbot/opsart.py) from real shifts, tickets, bugs and incidents."""
+        return opsart.ops_center(opsdata.ops(now or db.now(), self.name_of, self.rank_of))
 
     def board_view(self) -> cards.CardView:
         teams = hqmod.teams()
-        art = cards.art("board_duty", self.board_picture())
+        art = cards.art(BOARD_ART, self.board_picture())
         return cards.CardView(cards.container(
-            cards.text("Press **Sign on** when you start working and **Sign off** when you stop. Everything that's "
-                       "yours (your week, missions, leave, ID card) is on **My Desk**, and only you can see it."),
+            cards.text("**My Desk** has your week, leave and ID card. Doing real work signs you on by itself; "
+                       "**Sign on** shows you're around before you start."),
             *([cards.section("Missions open", self._missions_line(teams))] if switch("crew_work") else []),
-            cards.row(DeskButton("open"), DeskButton("on"), DeskButton("off"), DeskButton("leave"), HelpButton("board")),
+            cards.row(DeskButton("open", main=True), DeskButton("on"), DeskButton("off"), HelpButton("board")),
+            cards.row(OpsViewSelect()),
             banner_name=art))
+
+    def is_lead(self, uid: int) -> bool:
+        s = crew.get(uid)
+        return hqmod.is_boss(uid) or bool(s and s.status == "active" and s.rank in ("supervisor", "head", "ops"))
+
+    def manager_text(self, uid: int) -> str:
+        seats = crew.all_seats()
+        boss = crew.manager(uid, seats, hqmod.director(), hqmod.founders())
+        return f"{self.name_of(boss)} ({hqmod.seat_title(seats.get(boss), boss)})" if boss else "-"
+
+    def file_png(self, uid: int, now: float | None = None) -> bytes:
+        return opsart.staff_card(opsdata.staff_card(uid, now or db.now(), self.name_of, self.rank_of,
+                                                    self.manager_text(uid)))
+
+    async def show_view(self, it: discord.Interaction, what: str, target: int | None = None) -> None:
+        u = it.user.id
+        s = crew.get(u)
+        if not (hqmod.is_boss(u) or (s and s.status == "active")):
+            return await it.response.send_message("This is for staff with a seat.", ephemeral=True)
+        if what in ("roster", "file") and not self.is_lead(u):
+            return await it.response.send_message("**Roster** and **Staff file** are for Supervisors and up. "
+                                                  "**My file** shows your own card.", ephemeral=True)
+        if what == "file" and target is None:
+            return await it.response.send_message(view=cards.CardView(cards.container(
+                cards.text("Whose staff file? You can open the people you manage."), cards.row(FilePick())),
+                timeout=600), ephemeral=True)
+        if what == "file" and not (can_see(u, target) and crew.get(target)):
+            return await it.response.send_message("Only their own managers can open that file (or they have no "
+                                                  "staff seat).", ephemeral=True)
+        await it.response.defer(ephemeral=True, thinking=True)
+        now = db.now()
+        t = datetime.fromtimestamp(now, timezone.utc)
+        if what == "me":
+            png = self.file_png(u, now)
+        elif what == "file":
+            png = self.file_png(target, now)
+        elif what == "coverage":
+            png = opsart.coverage_map(*opsdata.coverage(now))
+        else:
+            only = {x for x in crew.all_seats() if can_see(u, x)}
+            png = opsart.roster(opsdata.roster(now, self.name_of, self.rank_of, only=only), t.hour + t.minute / 60)
+        await it.followup.send(file=discord.File(io.BytesIO(png), f"{what}.png"), ephemeral=True)
 
     @staticmethod
     def _missions_line(teams: dict[str, str]) -> str:
@@ -656,7 +763,7 @@ class Desk(commands.Cog):
             return
         board = channel_by_key(g, "duty_board")      # start-here + every channel guide: cogs/hqguide.py
         if board:
-            await cards.post_card("hq_board", board, self.board_view(), banners=("board_duty",))
+            await cards.post_card("hq_board", board, self.board_view(), banners=(BOARD_ART,))
             self.board_dirty = False
 
     # ---------------- loop: idle check, shift cap, welcome back, board ----------------
@@ -666,6 +773,10 @@ class Desk(commands.Cog):
         now = db.now()
         for sh in db.q("SELECT * FROM hq_shifts WHERE end_at IS NULL"):
             uid = sh["user_id"]
+            if sh["auto"]:
+                if now - sh["last_action"] >= crew.AUTO_END_MIN * 60 or now - sh["start"] >= crew.SHIFT_CAP_H * 3600:
+                    await self.sign_off(uid, "auto", end_at=min(sh["last_action"] + crew.AUTO_END_MIN * 60, now))
+                continue
             if now - sh["start"] >= crew.SHIFT_CAP_H * 3600:
                 await self.sign_off(uid, "4 h shift cap", end_at=sh["start"] + crew.SHIFT_CAP_H * 3600)
                 await self.dm(uid, embed=ui.card("Signed off", "Your shift hit 4 hours. Sign on again if you're "
@@ -679,15 +790,15 @@ class Desk(commands.Cog):
                 v = discord.ui.View(timeout=None)
                 v.add_item(DeskButton("still"))
                 v.add_item(DeskButton("stop"))
-                sent = await self.dm(uid, embed=ui.card("Still on? ✈", "You've been quiet for 45 minutes. Still working?",
+                sent = await self.dm(uid, embed=ui.card("Still on?", "You've been quiet for 45 minutes. Still working?",
                                                         tone="wait"), view=v)
                 if not sent:   # DMs closed: can't ask, so the shift ends at the last action
                     await self.sign_off(uid, "DMs closed", end_at=sh["last_action"])
         t = today(now)
         for r in db.q("SELECT * FROM hq_leave WHERE status='approved' AND end_day<? AND welcomed=0", t):
             db.run("UPDATE hq_leave SET welcomed=1 WHERE id=?", r["id"])
-            await self.dm(r["user_id"], embed=ui.card("Welcome back! ✈", "Your leave is over. Open My Desk in "
-                                                      "#duty-board to see what's waiting.", tone="good"))
+            await self.dm(r["user_id"], embed=ui.card("Welcome back!", "Your leave is over. Open My Desk in "
+                                                      "#ops-center to see what's waiting.", tone="good"))
         for r in db.q("SELECT * FROM hq_leave WHERE status='approved' AND start=?", t):   # leave started: off duty
             if crew.open_shift(r["user_id"]):
                 await self.sign_off(r["user_id"], "leave started")
@@ -695,7 +806,7 @@ class Desk(commands.Cog):
             g = self.hq()
             ch = channel_by_key(g, "duty_board") if g else None
             if ch:
-                await cards.post_card("hq_board", ch, self.board_view(), banners=("board_duty",))
+                await cards.post_card("hq_board", ch, self.board_view(), banners=(BOARD_ART,))
             self.board_dirty = False
 
     @loop.before_loop

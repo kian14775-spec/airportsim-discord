@@ -45,7 +45,7 @@ THANKS_WORDS = {"thanks", "thank", "ty", "tysm", "thx", "fixed", "worked", "sort
 NOT_WORDS = {"not", "didn't", "didnt", "still", "no", "isn't", "doesn't"}
 AGENT = "Support Agent"   # the name + headset icon on support messages only (the bot's own avatar never changes)
 AGENT_ICON: str | None = None   # app-emoji URL of assets/support_agent.png, set on start
-HELPER_ON = "🎧 **The Support Agent is talking to them. Don't reply yet** (or press **Take over**)."
+HELPER_ON = "**The Support Agent is talking to them. Don't reply yet** (or press **Take over**)."
 
 
 # Staff HQ desks (step 4). Off until launch day: tickets keep going to #inbox in the main server.
@@ -321,7 +321,7 @@ def staff_card(t) -> discord.ui.LayoutView:
         row2.append(transcripts.HistoryButton(t["user_id"], past))
     notes = [n for n in (d.get("helper"), d.get("flag")) if n]
     if sug:
-        notes.append(f"-# 💡 Suggested fix: {faq.label(sug)} · **Send suggested fix** sends it as you")
+        notes.append(f"-# Suggested fix: {faq.label(sug)} · **Send suggested fix** sends it as you")
     view = cards.CardView(cards.container(
         head,
         cards.divider(),
@@ -345,6 +345,12 @@ def link_copy(src: discord.Message, copy: discord.Message, tid: int, side: str) 
 
 
 # ---------- persistent controls (survive restarts) ----------
+
+def _help(topic: str):
+    """The grey ? (cogs/desk.py), imported late: desk imports this module's neighbours."""
+    from .desk import HelpButton
+    return HelpButton(topic)
+
 class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t:(?P<action>[a-z]+):(?P<id>\d+)"):
     LABELS = {"claim": ("Claim", discord.ButtonStyle.primary), "dev": ("Ask a dev", discord.ButtonStyle.secondary),
               "close": ("Ask to close", discord.ButtonStyle.success), "force": ("Close now", discord.ButtonStyle.danger),
@@ -470,7 +476,7 @@ class PrioritySelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot
         if pr == "urgent":
             team = role_named(cog.guild, "Support Team")
             await interaction.response.send_message(
-                f"🔴 Marked **urgent** by {interaction.user.mention}. {team.mention if team else ''}",
+                f"Marked **urgent** by {interaction.user.mention}. {team.mention if team else ''}",
                 allowed_mentions=discord.AllowedMentions(roles=True, users=False))
         else:
             await interaction.response.send_message(f"Priority set to {PRIORITIES[pr]}.", ephemeral=True)
@@ -969,7 +975,7 @@ class Tickets(commands.Cog):
         return cards.CardView(cards.container(
             *parts, cards.text(line),
             cards.divider(),
-            cards.row(QueueButton("next", desk), QueueButton("mine", desk), ticketlist.BrowseButton()),
+            cards.row(QueueButton("next", desk), QueueButton("mine", desk), ticketlist.BrowseButton(), _help("hb_support")),
             cards.small("Take next = the oldest ticket you're allowed to handle. Start a message with // for a "
                         "staff-only note. Close asks how it was solved." + (f" {more}" if more else "")),
             accent=ui.NEUTRAL))
@@ -986,7 +992,7 @@ class Tickets(commands.Cog):
             f = channel(g, key) if g else None
             if isinstance(f, discord.ForumChannel):
                 try:
-                    await cards.forum_card(f"desk_{key}", f, f"📌 How {DESKS[key].lower()} work",
+                    await cards.forum_card(f"desk_{key}", f, f"How {DESKS[key].lower()} work",
                                            self.queue_view(key))
                 except discord.HTTPException as e:
                     log.warning("desk card %s: %s", key, e)
@@ -995,7 +1001,7 @@ class Tickets(commands.Cog):
         """1-2 stars: a review card for the Supervisors (HQ) or the staff log (before launch)."""
         v = discord.ui.View(timeout=None)
         v.add_item(transcripts.ViewButton(t["id"]))
-        text = (f"⭐ Ticket {t['id']:04d} · {topic_label(t['topic'])} rated {'★' * score} · handled by "
+        text = (f"Ticket {t['id']:04d} · {topic_label(t['topic'])} rated {'★' * score} · handled by "
                 f"{names.who(t['claimed_by']) if t['claimed_by'] else 'nobody'}. Worth a look.")
         g = self.hq()
         leads = channel(g, "support_leads") if (g and desks_live()) else None
@@ -1011,7 +1017,7 @@ class Tickets(commands.Cog):
         """A Help Center answer that keeps failing took itself out of the lists: tell the Support leads."""
         a, s = hc.get(aid), hc.stats(aid)
         rated = s["fixed"] + s["broken"]
-        text = (f"📚 Help Center answer **{a['title']}** (`{aid}`) paused itself: only {s['fixed']} of {rated} "
+        text = (f"Help Center answer **{a['title']}** (`{aid}`) paused itself: only {s['fixed']} of {rated} "
                 f"members said it fixed their problem. It's out of the #support lists until the text is fixed in "
                 f"config/help_center.yaml, or someone turns it back on.")
         v = discord.ui.View(timeout=None)
@@ -1232,12 +1238,12 @@ class Tickets(commands.Cog):
             if helping:
                 helper = HELPER_ON + f"\n-# Sent {first_label}"
             elif hc.enabled() and hc.has_topic(topic_key):
-                flag = ("-# 📚 Help Center: tried " + ", ".join(f"**{hc.get(a)['title']}**" for a in tried)
-                        + ", still not working." if tried else "-# 📚 Help Center: nothing in the list fitted.")
+                flag = ("-# Help Center: tried " + ", ".join(f"**{hc.get(a)['title']}**" for a in tried)
+                        + ", still not working." if tried else "-# Help Center: nothing in the list fitted.")
                 if issue:
-                    flag += f"\n-# ⚠️ Sounds like the known issue: {issue}"
+                    flag += f"\n-# Sounds like the known issue: {issue}"
             elif found:
-                flag = (f"-# ⚡ Instant answer {faq.label(found)} fits this, but {label.lower()} tickets always go "
+                flag = (f"-# Instant answer {faq.label(found)} fits this, but {label.lower()} tickets always go "
                         "to a person.")
             else:
                 flag = "-# No instant answer fits this one. Fixed it? Press **Save fix** so the next member gets it."
@@ -1326,7 +1332,7 @@ class Tickets(commands.Cog):
         db.run("UPDATE tickets SET status='closing', last_activity=? WHERE id=?", db.now(), t["id"])
         db.run("DELETE FROM kv WHERE key=?", f"tbot:{t['id']}")
         what = "Known issue confirmed" if last == "issue" else "Instant answer fixed it"
-        set_card(t["id"], helper=f"✅ **{what}** ({faq.label(entry) if entry else 'known issue'}). "
+        set_card(t["id"], helper=f"**{what}** ({faq.label(entry) if entry else 'known issue'}). "
                                  "Asked the member to close.")
         v = discord.ui.View(timeout=None)
         v.add_item(ConfirmClose(t["id"], "yes"))
@@ -1363,11 +1369,11 @@ class Tickets(commands.Cog):
         set_card(t["id"], tried=[x for x in helper_state(t["id"]).get("shown", []) if x != "issue"])
         db.run("DELETE FROM kv WHERE key=?", f"tbot:{t['id']}")
         if by:
-            set_card(t["id"], helper=f"👤 {by.mention} took over from the Support Agent.")
+            set_card(t["id"], helper=f"{by.mention} took over from the Support Agent.")
             await self.send_to_user(t, embed(description=f"**{by.display_name}** from the team has joined. "
                                                          "Carry on here.", colour=discord.Colour(GREEN)))
         else:
-            set_card(t["id"], helper=f"👤 **Needs a person:** {reason}. You're up!")
+            set_card(t["id"], helper=f"**Needs a person:** {reason}. You're up!")
             await self.helper_say(t, "Okay, I'll pass you over to a person. They'll reply right here, usually "
                                      f"within ~{eta_minutes()} min. Add anything that helps, like screenshots or "
                                      "where in the game it happens.", what="Handed over")
@@ -1482,7 +1488,7 @@ class Tickets(commands.Cog):
         if not save:
             db.kv_set(f"tdeleted:{t['id']}", True)
             await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed", colour=discord.Colour(GREY)))
-            return await log_staff(self.guild, f"🗑️ Ticket {t['id']:04d} · {topic_label(t['topic'])} · "
+            return await log_staff(self.guild, f"Ticket {t['id']:04d} · {topic_label(t['topic'])} · "
                                                f"<@{t['user_id']}> deleted by {by.display_name if by else 'staff'} "
                                                "(chat not stored)", kind="Tickets")
         await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed",
@@ -1493,7 +1499,7 @@ class Tickets(commands.Cog):
         d = card_data(t["id"])
         if t["first_reply"] and d and not d.get("matched") and db.kv_get(f"tlast:{t['id']}"):
             v.add_item(SaveFixButton(t["id"]))
-        await log_staff(self.guild, f"✅ Ticket {t['id']:04d} · {topic_label(t['topic'])} · <@{t['user_id']}> "
+        await log_staff(self.guild, f"Ticket {t['id']:04d} · {topic_label(t['topic'])} · <@{t['user_id']}> "
                                     f"{who} · {RESOLUTIONS[resolution]} · {saved} messages", kind="Tickets", view=v)
         self.score_close(t)
 
@@ -1591,7 +1597,7 @@ class Tickets(commands.Cog):
                                                "Never share your password or your Roblox login (cookie) with anyone, "
                                                "staff included. Staff will never ask for it. If you already shared it "
                                                "somewhere, change your Roblox password now.", tone="bad"))
-            await thread.send("🔒 The member sent something that looked like a password or login. It was **not** "
+            await thread.send("The member sent something that looked like a password or login. It was **not** "
                               "relayed and they were warned.")
             return
         if thread.archived:
@@ -1669,7 +1675,7 @@ class Tickets(commands.Cog):
                 await copy.delete()
             else:                                  # member deleted their DM -> staff keep it, marked
                 e = copy.embeds[0]
-                e.set_footer(text="🗑️ The member deleted this message")
+                e.set_footer(text="The member deleted this message")
                 await copy.edit(embed=e)
         except discord.HTTPException as e:
             log.warning("relay delete: %s", e)
@@ -1685,7 +1691,7 @@ class Tickets(commands.Cog):
             return
         e = copy.embeds[0]
         e.description = content[:4000] or "*(attachment)*"
-        e.set_footer(text="✏️ edited")
+        e.set_footer(text="Edited")
         try:
             await copy.edit(embed=e)
         except discord.HTTPException as err:
@@ -1706,7 +1712,7 @@ class Tickets(commands.Cog):
                 on = [f"<@{u}>" for u in points.on_duty_ids()]
                 who = " ".join(on) if on else (team.mention if team else "Support team")
                 if thread:
-                    await thread.send(f"⏰ No reply for 30 minutes. {who}, can someone take this?",
+                    await thread.send(f"No reply for 30 minutes. {who}, can someone take this?",
                                       allowed_mentions=discord.AllowedMentions(roles=True, users=True))
             except discord.HTTPException as e:   # one locked post must not hold up the rest
                 log.warning("ticket %s nudge: %s", t["id"], e)

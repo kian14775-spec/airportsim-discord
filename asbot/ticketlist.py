@@ -56,7 +56,7 @@ class Browser(discord.ui.View):
             where = f" · <#{t['thread_id']}>" if t["thread_id"] else ""
             return (f"{state_of(t)[0]} **{t['id']:04d}** · {topic_label(t['topic'])} · {_name(t)} · "
                     f"<t:{int(t['created'])}:R>{where}")
-        gone = " · 🗑️ deleted" if db.kv_get(f"tdeleted:{t['id']}") else ""
+        gone = " · deleted" if db.kv_get(f"tdeleted:{t['id']}") else ""
         rate = f" · {'★' * t['rating']}" if t["rating"] else ""
         by = f" · {names.who(t['claimed_by'])}" if t["claimed_by"] else ""
         return (f"⚫ **{t['id']:04d}** · {topic_label(t['topic'])} · {_name(t)} · closed "

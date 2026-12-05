@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS hq_leave (id INTEGER PRIMARY KEY AUTOINCREMENT, user_
     end_day TEXT NOT NULL, category TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, decided_by INTEGER,
     welcomed INTEGER NOT NULL DEFAULT 0, msg TEXT);
 """
-MIGRATIONS = ["ALTER TABLE crew ADD COLUMN agreed REAL"]
+MIGRATIONS = ["ALTER TABLE crew ADD COLUMN agreed REAL",
+              "ALTER TABLE hq_shifts ADD COLUMN auto INTEGER NOT NULL DEFAULT 0"]   # v3 auto sign-on
 _ready = False
 
 
@@ -341,7 +342,7 @@ def work(user_id: int, kind: str, ref: str, at: float | None = None) -> None:
     """Record one HQ action (idempotent by ref)."""
     tables()
     db.run("INSERT OR IGNORE INTO hq_work(ref, user_id, kind, at) VALUES(?,?,?,?)", ref, user_id, kind, at or db.now())
-    touch_shift(user_id, at or db.now())
+    touch_shift(user_id, at or db.now(), kind)
 
 
 def _day(ts: float) -> str:
@@ -487,6 +488,8 @@ def leave_days_in(user_id: int, a: float, b: float) -> int:
 
 # ---- shifts (Sign on / Sign off) ----
 IDLE_ASK_MIN, IDLE_GRACE_MIN, SHIFT_CAP_H = 45, 10, 4
+AUTO_END_MIN = 20          # v3: real work while signed off signs you on; that shift ends 20 min after the last action
+shift_listeners: list = []  # fn(user_id): an auto shift just started (cogs/desk.py gives On Duty + redraws)
 
 
 def open_shift(user_id: int):
@@ -512,9 +515,25 @@ def sign_off(user_id: int, end_at: float | None = None) -> float | None:
     return (end - s["start"]) / 3600
 
 
-def touch_shift(user_id: int, now: float) -> None:
+def touch_shift(user_id: int, now: float, kind: str | None = None) -> bool:
+    """Real work keeps a shift alive. Signed off? It signs you on by itself (an "auto" shift) when the work is
+    fresh, real (not chat), and you have an active seat and aren't on leave. True = an auto shift started."""
     tables()
-    db.run("UPDATE hq_shifts SET last_action=?, asked=NULL WHERE user_id=? AND end_at IS NULL", now, user_id)
+    if db.changes("UPDATE hq_shifts SET last_action=MAX(last_action, ?), asked=NULL WHERE user_id=? AND end_at IS NULL",
+                  now, user_id):
+        return False
+    if kind in NOT_WORK or abs(db.now() - now) > 600:
+        return False
+    s = get(user_id)
+    if not s or s.status != "active" or on_leave_now(user_id, _day(now)):
+        return False
+    db.run("INSERT INTO hq_shifts(user_id, start, last_action, auto) VALUES(?,?,?,1)", user_id, now, now)
+    for fn in list(shift_listeners):
+        try:
+            fn(user_id)
+        except Exception:  # noqa: BLE001  (a broken listener never stops the work being counted)
+            pass
+    return True
 
 
 def coverage(since: float, until: float) -> list[int]:

@@ -62,6 +62,14 @@ def main() -> None:
     avg = [[round(max(0.0, usual[h] * rnd.uniform(.4, 1.1) - (0.6 if d in (1, 2) else 0)), 1) for h in range(24)]
            for d in range(7)]
     (OUT / "coverage.png").write_bytes(oa.coverage_map(avg, usual, sample=True))
+    (OUT / "tower.png").write_bytes(oa.tower_status(oa.TowerState({1: 0, 2: 1, 3: 2}, 3, 4, 3, 12, 10, 2, 5), sample=True))
+    (OUT / "dev_board.png").write_bytes(oa.dev_board({
+        "New": [oa.DevCard("DEV-21", "Tug stops at the end and won't disconnect (B737, La Palma)", 1),
+                oa.DevCard("DEV-22", "Check-in screen missing at PLQ", 2), oa.DevCard("DEV-23", "Mobile FPS drops at gates", 2)],
+        "Planned": [oa.DevCard("DEV-14", "Pushback tug stuck after full pushback", 2)],
+        "Doing": [oa.DevCard("DEV-9", "A320 braking too weak on landing", 2),
+                  oa.DevCard("DEV-11", "Passengers sit on top of the plane when boarding", 3)],
+        "Ready": []}, sample=True))
     print("wrote", ", ".join(p.name for p in sorted(OUT.glob("*.png"))), "->", OUT)
 
 

@@ -1,0 +1,144 @@
+"""Offline tests for the Staff HQ v3 Ops Center: auto sign-on (asbot/crew.py), the real numbers behind the pictures
+(asbot/opsdata.py) and the pictures themselves (asbot/opsart.py). Nothing connects to Discord.
+python tests/test_ops.py   (OPS_OUT=<dir> keeps the rendered PNGs to look at)"""
+import asyncio
+import os
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("ASBOT_DATA", tempfile.mkdtemp())
+os.environ.setdefault("GUILD_ID", "1347984080842788914")
+
+import discord  # noqa: E402
+
+from asbot import crew, db, opsart, opsdata, staffprofile as sp  # noqa: E402
+from asbot.cogs import desk as deskmod  # noqa: E402
+
+OUT = Path(os.environ.get("OPS_OUT") or tempfile.mkdtemp())
+OUT.mkdir(parents=True, exist_ok=True)
+NAMES = {1: "Mia", 2: "Leo", 3: "Sam", 4: "Ava"}
+
+
+def fresh():
+    crew.tables()
+    sp.tables()
+    for tb in ("crew", "hq_shifts", "hq_work", "hq_leave", "hq_profile"):
+        db.run(f"DELETE FROM {tb}")
+    crew.shift_listeners.clear()
+
+
+def seat(uid, team, rank, tz=0):
+    crew.save(crew.Seat(uid, team, rank, staff_no=uid, tz_min=tz, since=db.now() - 30 * 86400))
+
+
+def test_auto_sign_on():
+    fresh()
+    seat(1, "support", "junior")
+    started = []
+    crew.shift_listeners.append(started.append)
+    now = db.now()
+    crew.work(1, "chat_day", "c1", now)                     # chat never signs you on
+    assert crew.open_shift(1) is None
+    crew.work(1, "qa", "old", now - 3600)                   # old work (backfill) never opens a shift
+    assert crew.open_shift(1) is None
+    crew.work(1, "qa", "q1", now)
+    sh = crew.open_shift(1)
+    assert sh and sh["auto"] == 1 and started == [1]
+    crew.work(1, "qa", "q2", now + 60)                      # same shift, kept alive, no second start
+    assert crew.open_shift(1)["id"] == sh["id"] and crew.open_shift(1)["last_action"] == now + 60 and started == [1]
+    crew.work(1, "qa", "q3", now + 30)                      # an older action never moves last_action back
+    assert crew.open_shift(1)["last_action"] == now + 60
+    crew.sign_off(1)
+    seat(2, "qa", "junior")
+    db.run("INSERT INTO hq_leave(user_id, start, end_day, category, status, created) VALUES(2, ?, ?, 'school', "
+           "'approved', ?)", crew._day(now - 86400), crew._day(now + 86400), now)
+    crew.work(2, "qa", "q4", now)                           # on leave: counted, but no shift
+    assert crew.open_shift(2) is None
+    crew.work(99, "qa", "q5", now)                          # no seat: nothing
+    assert crew.open_shift(99) is None
+    crew.shift_listeners.append(lambda uid: 1 / 0)          # a broken listener never stops the work
+    seat(3, "content", "senior")
+    crew.work(3, "media_submitted", "m1", now)
+    assert crew.open_shift(3)
+
+
+def test_desk_sign_on_keeps_an_auto_shift():
+    fresh()
+    seat(1, "support", "junior")
+    crew.work(1, "qa", "x", db.now())
+    with mock.patch.object(deskmod.Desk, "__init__", lambda self, bot: None):
+        d = deskmod.Desk(None)
+    d.mark_board = lambda: None
+
+    async def role(uid, on):
+        return None
+    d.on_duty_role = role
+    msg = asyncio.run(d.sign_on(1))
+    assert msg.startswith("Signed on") and crew.open_shift(1)["auto"] == 0
+    assert asyncio.run(d.sign_on(1)) == "You're already signed on."
+
+
+def test_ops_numbers():
+    fresh()
+    now = db.now()
+    day0 = now - now % 86400
+    seat(1, "support", "supervisor", 60)
+    seat(2, "qa", "junior", -300)
+    seat(3, "media", "trainee", 480)
+    sp.set_tz(1, 60)
+    sp.set_field(1, "hours", [3])                           # 12-16 local = 11-15 UTC, every day
+    db.run("INSERT INTO hq_shifts(user_id, start, last_action, auto) VALUES(1, ?, ?, 0)", now - 1800, now - 60)
+    db.run("INSERT INTO hq_shifts(user_id, start, last_action, end_at) VALUES(2, ?, ?, ?)", day0 + 60, day0 + 3000,
+           day0 + 3000)
+    db.run("INSERT INTO hq_work(ref, user_id, kind, at) VALUES('t1', 1, 'incident', ?)", now - 120)
+    names = lambda u: NAMES.get(u, f"user{u}")  # noqa: E731
+    rank = deskmod.Desk.rank_of
+    o = opsdata.ops(now, names, rank)
+    assert [p.name for p in o.on] == ["Mia"] and o.on[0].doing == "Incidents" and o.on[0].team == "support"
+    assert o.on[0].rank == "Supervisor" and 29 <= o.on[0].minutes_on <= 31
+    assert o.staff_total == 3 and o.forecast[11:15] == [1, 1, 1, 1] and sum(o.forecast) == 4
+    assert o.today[0] == 1 and o.today[int((now % 86400) // 3600)] >= 1
+    assert o.queue == {"tickets": 0, "bugs": 0, "incidents": 0} or all(v >= 0 for v in o.queue.values())
+    assert len(o.on_spark) == 12 and len(o.queue_spark) == 12
+    rows = opsdata.roster(now, names, rank)
+    assert [r.name for r in rows] == ["Mia", "Leo", "Sam"]          # Supervisor, Junior, Trainee
+    assert rows[0].status == "on" and rows[1].status == "quiet" and rows[2].team == "content"
+    card = opsdata.staff_card(1, now, names, rank, "Kian (Director of Operations)")
+    assert card.tz == "UTC+1" and card.languages == "not set" and card.mix == [("Incidents", 1)]
+    assert len(card.usual) == 7 and sum(card.usual[0]) == 4 and len(card.weeks8) == 8
+    avg, plan = opsdata.coverage(now)
+    assert len(avg) == 7 and len(plan) == 24 and plan[11] == 1
+    for name, png in (("ops_center", opsart.ops_center(o)), ("roster", opsart.roster(rows, 12.5)),
+                      ("staff_card", opsart.staff_card(card)), ("coverage", opsart.coverage_map(avg, plan))):
+        assert png[:8] == b"\x89PNG\r\n\x1a\n", name
+        (OUT / f"real_{name}.png").write_bytes(png)
+
+
+def test_board_card_and_views():
+    fresh()
+    seat(1, "support", "supervisor")
+    with mock.patch.object(deskmod.Desk, "__init__", lambda self, bot: None):
+        d = deskmod.Desk(None)
+    d.bot = NS(get_guild=lambda gid: None)
+    v = d.board_view()
+    items = [getattr(x, "item", x) for x in v.walk_children()]
+    buttons = [i for i in items if isinstance(i, discord.ui.Button)]
+    assert [b.style for b in buttons].count(discord.ButtonStyle.primary) == 1
+    sel = next(i for i in items if isinstance(i, discord.ui.Select))
+    assert [o.value for o in sel.options] == ["me", "coverage", "roster", "file"]
+    assert d.is_lead(1) and not d.is_lead(5)
+    assert deskmod.BOARD_ART == "board_ops"
+    (deskmod.cards.BANNERS / "board_ops.png").unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)
+    print("pictures in", OUT)

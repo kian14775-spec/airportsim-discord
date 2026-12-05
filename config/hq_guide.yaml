@@ -1,144 +1,30 @@
-# Staff HQ v2 texts (asbot/hqguide.py posts them; docs/revamp/2026-12-04_HQ_V2_CLARITY.md).
+# Staff HQ texts (asbot/hqguide.py + cogs/hqguide.py post them; plan docs/revamp/2026-12-05_STAFF_HQ_V3.md).
+# The handbook lives in config/handbook.yaml.
 # {#key} = a clickable link to that HQ channel (layout/hq.yaml key). Edit here, the bot updates the posts by itself.
 # Rule: only describe what the bot really does. No promised rewards (Miles never turn into prizes).
 
-welcome:
-  sign: [HQ, Welcome to Staff HQ, Start here]
-  title: Welcome to Staff HQ
-  intro: This is where Airport Simulator's staff work. Tickets, bugs, clips and everything in between happen here. Three steps and you're in.
+start:
+  title: Staff HQ
+  intro: "Where Airport Simulator's staff work. Players never come here."
+  steps_title: Your first 10 minutes
   steps:
-    - ["Sign the Crew Agreement", Five short promises (the card below). Your team's channels open the moment you press I agree.]
-    - ["Read your team's page", Everything about your job in one place. It takes about 5 minutes.]
-    - ["Open My Desk", "Your week, your missions, leave and your crew ID card. Only you can see it."]
-  small: Stuck? Ask in {#crew_room} or press Raise it on My Desk.
+    - "**Read the Crew Agreement** and press I agree. Your team's channels open."
+    - "**Set up your staff profile**: time zone, usual days and hours. 2 minutes, no typing."
+    - "**Read your team's chapter** in the Handbook."
+    - "**Open My Desk** in {#duty_board}. Doing real work signs you on by itself."
+  small: "Everything here opens privately, only you see it. Stuck? Ask in {#crew_room} or press ?."
 
 agreement:
   title: Crew Agreement
   intro: What every member of staff promises. Read it once, then press I agree.
   sections:
-    - ["🔒 Confidential", "Nothing from Staff HQ leaves Staff HQ: tickets, reports, builds, plans, player data, staff talk. No screenshots, no leaks to friends."]
-    - ["🤝 Respect", "Stay calm and fair with players and staff, even when they aren't. What you say as staff, in any server, speaks for Airport Simulator."]
-    - ["🛡 Staff powers", "Use them only for the job. Never for yourself, your friends or a grudge. If you're involved, pass it on."]
-    - ["💬 Talking to players", "Only through the bot's tickets and cards. Never ask anyone for a password or login. Staff never need one."]
-    - ["✈️ Your commitment", "Be active 3 days a week (2 in a quiet week), take leave when you need it, and send problems one step up with Raise it. Keep DMs from this server on: answers come by DM."]
-  done: "Thanks! Your team's channels are open now. Next: read your team's page in {#handbook}, then open My Desk in {#duty_board}."
+    - ["Confidential", "Nothing from Staff HQ leaves Staff HQ: tickets, reports, builds, plans, player data, staff talk. No screenshots, no leaks to friends."]
+    - ["Respect", "Stay calm and fair with players and staff, even when they aren't. What you say as staff, in any server, speaks for Airport Simulator."]
+    - ["Staff powers", "Use them only for the job. Never for yourself, your friends or a grudge. If you're involved, pass it on."]
+    - ["Talking to players", "Only through the bot's tickets and cards. Never ask anyone for a password or login. Staff never need one."]
+    - ["Your commitment", "Be active 3 days a week (2 in a quiet week), take leave when you need it, and send problems one step up with Raise it. Keep DMs from this server on: answers come by DM."]
+  done: "Thanks! Your team's channels are open now. Next: set up your staff profile, then read your team's chapter in {#handbook}."
   already: "You agreed on {date}. Your channels are open."
-
-# The handbook forum: one post per page, in this order. tag = the forum tag. code = the number on the sign.
-handbook:
-  - key: welcome
-    tag: Everyone
-    title: "Welcome aboard"
-    preview: What Staff HQ is, your first day, who to ask.
-    sections:
-      - ["What Staff HQ is", "The private server where staff work. Players never come here. The main server is where they play and ask for help; here is where we answer, test and plan."]
-      - ["Your first day", "1. Sign the Crew Agreement in {#start_here}.\n2. Read your team's page (below in this forum).\n3. Open **My Desk** in {#duty_board} and set your time zone.\n4. Press **Sign on** when you start working."]
-      - ["Trainees", "Your first 14 days are training with a **buddy**: a Senior on your team who checks your first tasks. Open **My Desk → Training** to see your 5 checks."]
-      - ["Who to ask", "Quick question: {#crew_room}. Something about your work or your manager: **Raise it** on My Desk. It always reaches a real person."]
-  - key: map
-    tag: Everyone
-    title: "Map of Staff HQ"
-    preview: Every channel in one line.
-    sections:
-      - ["Welcome", "{#start_here} your first 5 minutes\n{#handbook} this handbook\n{#crew_notices} news for all staff"]
-      - ["Crew", "{#crew_room} talk to other staff\n{#duty_board} sign on, My Desk, who's on"]
-      - ["QA Team", "{#qa_bugs} one post per bug\n{#test_sessions} upcoming test sessions\n{#qa_leads} QA Supervisors and the Head of QA"]
-      - ["Support Team", "{#help_desk} player tickets\n{#reports} reports about players\n{#appeals} punishment appeals (Senior and up)\n{#support_leads} Support Supervisors and the Head of Support"]
-      - ["Content Team", "{#media_desk} the weekly brief and your submissions\n{#media_leads} Content Supervisors and the Head of Content"]
-      - ["Control Tower", "{#control_tower} live safety incidents\n{#ops_log} every staff and bot action (Management)\n{#member_log} deleted and edited messages from the main server"]
-      - ["Leadership", "{#management} Heads, the Ops Manager and the Director\n{#staff_files} private staff files (Kian only)"]
-      - ["You only see your own team's channels", "If a channel above is missing for you, it belongs to another team or rank. That's on purpose."]
-  - key: week
-    tag: Everyone
-    title: "Your week"
-    preview: Active 3 days, what counts, Sign on, leave, Miles, streaks.
-    sections:
-      - ["The one requirement", "Be **active on 3 days a week** (Monday to Sunday, UTC). No quotas, no \"X tickets a week\"."]
-      - ["What counts as an active day", "One real piece of work: a ticket reply, a bug checked, a test session, a clip sent, an incident handled, a mission done, an approval given. Chatting doesn't count."]
-      - ["Quiet weeks", "If almost no work came in for your team that week, the bar drops to **2 days** by itself."]
-      - ["Sign on and off", "Press **Sign on** in {#duty_board} when you start. New tickets and incidents ping on-duty staff first. After 45 minutes without work the bot asks **Still on?** (no answer in 10 minutes = signed off). A shift ends by itself after 4 hours."]
-      - ["Leave", "Press **Take leave** on My Desk. Up to 14 days is approved at once, 15 to 30 days goes to your Supervisor, longer goes to Kian. Leave can't start in the past. Nothing is expected of you while you're away."]
-      - ["Miles and streaks", "Work earns **Miles**. Green weeks in a row are your **streak**. Both show on your crew ID card and help pick **Staff of the Week** (posted in {#crew_notices} every Monday). Miles measure work; they never turn into prizes."]
-  - key: ranks
-    tag: Everyone
-    title: "Ranks and growing"
-    preview: Trainee to Head, training, how promotions happen.
-    sections:
-      - ["The ladder", "**Trainee → Junior → Senior → Supervisor → Head**, the same in every team. Your title is your step plus your team, like *Senior QA*. Above the Heads: the Ops Manager, then Kian (Director)."]
-      - ["What changes", "**Trainee**: learning for 14 days with a buddy.\n**Junior**: your team's everyday work on your own.\n**Senior**: the hard cases, and you buddy new Trainees.\n**Supervisor**: a crew of 3 to 6 people: their leave, check-ins, first promotions.\n**Head**: runs the team: hiring, standards, Senior promotions."]
-      - ["Trainee → Junior", "Finish your 5 training checks with your buddy and have 2 green weeks. A **Ready** card goes to your Supervisor, who promotes you."]
-      - ["Junior → Senior", "6 green weeks out of 8, in the top half of your team's Miles in 3 of them, and no warning in 60 days. Your Supervisor recommends, your Head approves."]
-      - ["Supervisor and Head", "These seats open when a team needs them. The Head (or Kian for a Head) picks."]
-  - key: raise
-    tag: Everyone
-    title: "Raise it and the chain"
-    preview: Who you report to and how problems move up.
-    sections:
-      - ["Who you report to", "Everyone reports to one person: crew → their **Supervisor** → the team's **Head** → the **Ops Manager** → **Kian**. An empty seat is skipped. `/org` shows every seat."]
-      - ["Raise it", "Press **Raise it** on My Desk (or `/raise`) for anything you can't solve yourself: a question, a problem, an idea. It goes one step up. You get the answer by DM."]
-      - ["Nothing gets stuck", "No answer in 48 hours = it moves up one level by itself, and you're told."]
-      - ["About your manager?", "Pick that option: it goes privately to the level above them. They don't see it."]
-  - key: conduct
-    tag: Everyone
-    title: "Code of conduct"
-    preview: The standard, Note → Warning → Final → Removal, appeals, leaving.
-    sections:
-      - ["The standard", "Everything in the Crew Agreement: confidential, respectful, staff powers only for the job, players only through the bot, never ask for a password."]
-      - ["If something goes wrong", "**Note** (a private heads-up) → **Warning** (in your staff file) → **Final warning** → **Removal**. A serious case can skip steps."]
-      - ["Appeals", "Disagree with a Note or Warning? Raise it with the person one level above whoever gave it."]
-      - ["Leaving", "Press **Resign** on My Desk: your last day is within 14 days, no approval needed. Changed your mind? **Cancel resignation** before the last day. Back within 90 days? `/rejoin`: your Head approves, no new application. Removed staff wait 6 months to apply again."]
-      - ["Your privacy", "We only ask your time zone. No real names, ages or countries, ever."]
-  - key: missions
-    tag: Everyone
-    title: "Missions"
-    preview: Small jobs from real gaps. Claim, prove, get Miles.
-    sections:
-      - ["What they are", "Small jobs the bot finds by itself: a ticket nobody answered for 6 hours, a bug that needs a second tester, a fix nobody checked, a missing FAQ answer, a clip of the new update."]
-      - ["How it works", "Open **My Desk → Missions**, claim one (it's yours for 48 hours, 2 at a time), do it, then send proof (a link or one line). Someone above you checks it."]
-      - ["What you get", "Miles and an active day once it's approved. Sent back? You get the reason and 48 more hours."]
-      - ["From launch day", "Missions start when the new staff team launches."]
-  - key: qa
-    tag: QA Team
-    title: "QA Team"
-    preview: A bug's life, a good report, S1 to S4, test sessions, verifying fixes.
-    sections:
-      - ["What QA does", "We find bugs before players do, prove they're real, and check the fixes. The devs only fix what QA can show them."]
-      - ["A bug's life", "**New** → **Reproduced** (2 other testers saw it, never the reporter) → **Confirmed** (a Senior sets the severity) → **With devs** → **Fixed** → **Verified** (another tester checks it on the new build). 3 × can't reproduce = **Needs info**, closed after 7 days."]
-      - ["A good report", "One bug per report. Steps in order, what happened, what should have happened, your device, how often, and a clip if you can. Use **Report a bug** in {#qa_bugs}."]
-      - ["Severity", "**S1** game-breaking, exploit or data loss (devs are pinged at once)\n**S2** a major feature broken\n**S3** minor\n**S4** cosmetic"]
-      - ["Exploits", "Never post an exploit where others can read it. Pick **Exploit** in the form: only the devs see it."]
-      - ["Test sessions", "Join one in {#test_sessions}. You get a reminder 24 hours and 15 minutes before. When it starts, press **I'm here** in the thread, test the list, and log bugs there. Senior QA and up plan sessions from My Desk."]
-  - key: support
-    tag: Support Team
-    title: "Support Team"
-    preview: Tickets, replies, reports, appeals, the Control Tower.
-    sections:
-      - ["What Support does", "We answer every player who asks for help, check reports about players, and handle safety incidents in the main server."]
-      - ["Tickets", "Every ticket is a post in {#help_desk}. Press **Take next ticket** to get the oldest one you're allowed to handle. You type in the post; the bot sends it to the player. Start a message with `//` for a staff-only note."]
-      - ["Replies", "Aim to answer within 2 hours. Friendly, short, no blame. Stuck? Press **Ask a dev**. A bug? **Send to QA**."]
-      - ["Closing", "Press **Close** and pick how it was solved. The player rates it 1 to 5. Fixed it with an answer others will need? Save it as an instant answer."]
-      - ["Reports and appeals", "Reports about players are in {#reports}: check the proof, act with a reason, close. Appeals in {#appeals} are for Senior Support and up, and never for the person who gave the punishment."]
-      - ["Control Tower", "Incidents (raids, hacked accounts, reports) appear in {#control_tower}. **Claim** one, act, **Resolve** with a note. Juniors take SEV-3, Seniors and up take SEV-1 and SEV-2."]
-  - key: content
-    tag: Content Team
-    title: "Content Team"
-    preview: The Monday brief, what we make, submitting, brand rules.
-    sections:
-      - ["What Content does", "We make the clips, shorts, posts and trailers that show Airport Simulator to new players."]
-      - ["The Monday brief", "Every Monday a new brief is pinned in {#media_desk}: what shipped this week and ideas for what to make."]
-      - ["Submitting", "Post it on your own account first, then press **Submit a clip or post** and paste the link. Sending it already counts as an active day. A Supervisor checks it; approved posts go out in the main server's #socials."]
-      - ["Brand rules", "Only show what's already released. Never show test builds, Staff HQ or other players' private info. Keep it friendly and clean."]
-      - ["Miles", "A video or short: 6 Miles. A post: 2 Miles (up to 6 a week)."]
-  - key: leaders
-    tag: Leaders
-    title: "Leading a crew"
-    preview: Approvals, check-ins, Monday reports, Notes and Warnings, hiring.
-    sections:
-      - ["Your crew", "Supervisors lead 3 to 6 people. You're their first stop: their leave, their Raise it, their training."]
-      - ["Approvals", "Cards land in your team's supervisors channel and ping you: leave of 15 to 30 days, mission proof, Trainee → Junior, content submissions. Press the buttons; the person gets a DM."]
-      - ["Monday reports", "Monday 06:00 UTC the bot writes your crew report (each person's week). Add one optional line. It rolls into your Head's team report, and then into Kian's Monday brief in {#management}."]
-      - ["Notes and Warnings", "`/seat warn` gives a Note or a Warning. Keep it fair, and talk to the person first."]
-      - ["Hiring (Heads)", "`/hiring open` starts a round: you review applications blind, shortlist, interview and hire. The bot handles the forms and the invites."]
 
 # One guide card per channel ({#key} links work here too). title / what / who / todo.
 guides:

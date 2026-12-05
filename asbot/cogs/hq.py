@@ -370,14 +370,14 @@ class HQ(commands.Cog):
         if before and before.status == "active" and up:
             ch = channel_by_key(self.hq(), "crew_notices") if self.hq() else None
             if ch:
-                await ch.send(f"🎉 {member.mention} is now **{now}**", allowed_mentions=discord.AllowedMentions.none())
+                await ch.send(f"{member.mention} is now **{now}**", allowed_mentions=discord.AllowedMentions.none())
         crew.work(actor.id, "seat", f"seat:{member.id}:{db.now()}")
         if up:
             desk = self.bot.get_cog("Desk")
             if before is None or before.status != "active":
                 if not crew.agreed(member.id):
                     await self.dm(member.id, embed=ui.card(
-                        f"Welcome to Staff HQ, {now} ✈", "Open **#start-here**, read the Crew Agreement and press "
+                        f"Welcome to Staff HQ, {now}", "Open **#start-here**, read the Crew Agreement and press "
                         "**I agree**. Then your team's channels open and training starts on My Desk.",
                         fields=[("Staff number", crew.staff_no_text(s.staff_no), True),
                                 ("You report to", f"<@{boss}>" if boss else "Kian", True)], tone="good"))
@@ -660,7 +660,7 @@ class HQ(commands.Cog):
                 fields.append(("Dev Desk", line or f"{len(dev)} open game-change item(s)", False))
         if not fields:
             return None
-        return ui.card(f"☀ Your day · {datetime.now(timezone.utc):%a %d %b}", None, fields=fields, tone="brand")
+        return ui.card(f"Your day · {datetime.now(timezone.utc):%a %d %b}", None, fields=fields, tone="brand")
 
     @tasks.loop(minutes=5)
     @guarded
@@ -818,7 +818,7 @@ class HQ(commands.Cog):
     @day.command(name="now", description="Show your Your day card now")
     async def day_now(self, interaction: discord.Interaction):
         card = self.day_card(interaction.user.id)
-        await interaction.response.send_message(embed=card or ui.card("☀ Your day", "Nothing waiting on you."),
+        await interaction.response.send_message(embed=card or ui.card("Your day", "Nothing waiting on you."),
                                                 ephemeral=True)
 
 

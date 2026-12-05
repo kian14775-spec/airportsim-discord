@@ -314,7 +314,7 @@ def test_wiring():
     assert '"asbot.cogs.missions"' in bot and '"asbot.cogs.reports"' in bot
     assert "crew_work" in core.LAUNCH_SWITCHES
     desk = (ROOT / "asbot/cogs/desk.py").read_text(encoding="utf-8")
-    assert '"missions": ("Missions"' in desk and "_missions_line" in desk and "need_for" in desk
+    assert '"missions": "Missions"' in desk and "_missions_line" in desk and "need_for" in desk
     assert points.rule("mission")["pts"] == 3
 
 

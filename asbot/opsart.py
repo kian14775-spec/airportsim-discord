@@ -190,7 +190,7 @@ def ops_center(o: Ops) -> bytes:
     covered = sum(1 for i in range(done_h) if o.today[i] > 0)
     tiles = [("ON DUTY", str(len(o.on)), f"of {o.staff_total} staff", GREEN if o.on else MUTED, o.on_spark),
              ("QUEUE", str(q), "waiting for staff" if q else "all clear", INK if q else GREEN, []),
-             ("FIRST REPLY", f"{o.first_reply_min}m" if o.first_reply_min is not None else "-", "median, last 24 h",
+             ("FIRST REPLY", f"{o.first_reply_min}m" if o.first_reply_min is not None else "-", "median, last 7 days",
               ORANGE if (o.first_reply_min or 0) > 60 else INK, []),
              ("COVERED TODAY", f"{covered}/{done_h}h", "hours with someone on",
               GREEN if covered == done_h else INK, [])]
@@ -312,7 +312,7 @@ def roster(rows: list[RosterRow], now_hour: float, sample: bool = False) -> byte
         for r in g:
             cy = y + 24
             c.rect(PAD, y + 2, c.w - 2 * PAD, 46, fill=PANEL, r=10)
-            dot = {"on": GREEN, "leave": DIM}.get(r.status, None)
+            dot = {"on": GREEN, "leave": DIM, "quiet": ORANGE}.get(r.status, None)
             if dot:
                 c.dot(PAD + 16, cy, 5.5, dot)
             else:
@@ -479,4 +479,116 @@ def coverage_map(avg: list[list[float]], usual: list[int], sample: bool = False)
     msg = (f"Biggest hole: {hh(bstart)}-{hh(bstart + best)} UTC, nobody plans to be on. Hire for it."
            if best else "Every hour has someone planned")
     c.text(PAD + 22, y + 470 - 28, msg, "text", 20, ORANGE if best else GREEN)
+    return c.png()
+
+
+# ---------------------------------------------------------------- Control Tower status (#control-tower)
+@dataclass
+class TowerState:
+    open_by_sev: dict[int, int]       # {1: 0, 2: 1, 3: 2}
+    on_duty: int
+    y_incidents: int
+    y_resolved: int
+    y_tickets_in: int
+    y_tickets_closed: int
+    y_bugs: int
+    y_timeouts: int
+
+
+SEV_COL = {1: RED, 2: ORANGE, 3: CYAN}
+
+
+def tower_status(s: TowerState, sample: bool = False) -> bytes:
+    h = 108 + 196 + PAD
+    c = Canvas(h)
+    y = c.header("CONTROL TOWER", f"{s.on_duty} on duty", sample, live=True)
+    total = sum(s.open_by_sev.values())
+    worst = min((k for k, v in s.open_by_sev.items() if v), default=None)
+    col = GREEN if not total else SEV_COL.get(worst, ORANGE)
+    c.rect(PAD, y, 400, 196, fill=PANEL, outline=LINE, r=16)
+    c.text(PAD + 22, y + 30, "RIGHT NOW", "label", 12, MUTED)
+    c.dot(PAD + 40, y + 92, 12, col)
+    c.text(PAD + 66, y + 92, "ALL CLEAR" if not total else f"{total} OPEN", "num", 40, col if total else INK)
+    cx = PAD + 22
+    if total:
+        for k in (1, 2, 3):
+            if s.open_by_sev.get(k):
+                cx += c.chip(cx, y + 150, f"SEV-{k} · {s.open_by_sev[k]}", SEV_COL[k], 12) + 8
+    else:
+        c.text(cx, y + 150, "No open incidents", "text", 20, MUTED)
+    tiles = [("INCIDENTS", s.y_incidents, f"{s.y_resolved} resolved"),
+             ("TICKETS", s.y_tickets_in, f"{s.y_tickets_closed} closed"),
+             ("NEW BUGS", s.y_bugs, "from QA"), ("TIMEOUTS", s.y_timeouts, "by the bot")]
+    x0 = PAD + 400 + 16
+    c.text(x0, y + 12, "YESTERDAY", "label", 12, MUTED)
+    tw = (c.w - PAD - x0 - 3 * 12) / 4
+    for i, (label, n, sub) in enumerate(tiles):
+        x = x0 + i * (tw + 12)
+        c.rect(x, y + 30, tw, 166, fill=PANEL, outline=LINE, r=14)
+        c.text(x + 16, y + 58, label, "label", 10, MUTED)
+        c.text(x + 16, y + 112, str(n), "num", 42, INK)
+        c.text(x + 16, y + 166, c.fit(sub, "text", 17, tw - 28), "text", 17, MUTED)
+    return c.png()
+
+
+# ---------------------------------------------------------------- Dev board (#dev-desk)
+@dataclass
+class DevCard:
+    code: str
+    title: str
+    priority: int
+
+
+PRIO_COL = {1: RED, 2: ORANGE, 3: CYAN, 4: MUTED}
+
+
+def wrap(c: Canvas, text: str, kind: str, size: int, width: float, lines: int = 2) -> list[str]:
+    words, out, cur = text.split(), [], ""
+    for w in words:
+        nxt = f"{cur} {w}".strip()
+        if c.tw(nxt, kind, size) <= width:
+            cur = nxt
+            continue
+        if cur:
+            out.append(cur)
+        cur = w
+        if len(out) == lines:
+            break
+    if cur and len(out) < lines:
+        out.append(cur)
+    if len(out) == lines and " ".join(out) != " ".join(words):
+        out[-1] = c.fit(out[-1] + " …", kind, size, width)
+    return [c.fit(x, kind, size, width) for x in out[:lines]]
+
+
+def dev_board(cols: dict[str, list[DevCard]], sample: bool = False) -> bytes:
+    """cols in order, e.g. New, Planned, Doing, Ready."""
+    show, card_h = 4, 92
+    tallest = min(max((len(v) for v in cols.values()), default=0), show)
+    more = any(len(v) > show for v in cols.values())
+    col_h = 66 + max(tallest, 1) * (card_h + 10) + (34 if more else 6)
+    c = Canvas(108 + col_h + PAD)
+    total = sum(len(v) for v in cols.values())
+    y = c.header("DEV BOARD", f"{total} open", sample)
+    names = list(cols) or ["New"]
+    cw = (c.w - 2 * PAD - (len(names) - 1) * 14) / len(names)
+    for i, name in enumerate(names):
+        x = PAD + i * (cw + 14)
+        items = cols.get(name, [])
+        c.rect(x, y, cw, col_h, fill=PANEL, outline=LINE, r=16)
+        c.text(x + 18, y + 32, name.upper(), "label", 12, MUTED)
+        c.text(x + cw - 18, y + 32, str(len(items)), "num", 24, INK, anchor="rm")
+        cy = y + 62
+        for it in items[:show]:
+            c.rect(x + 12, cy, cw - 24, card_h, fill=PANEL2, r=10)
+            pc = PRIO_COL.get(it.priority, MUTED)
+            c.text(x + 26, cy + 22, it.code, "label", 11, MUTED)
+            c.chip(x + cw - 26 - (c.tw(f"P{it.priority}", "label", 11) + 22), cy + 22, f"P{it.priority}", pc, 11)
+            for j, ln in enumerate(wrap(c, it.title, "text", 19, cw - 52)):
+                c.text(x + 26, cy + 50 + j * 24, ln, "text", 19, INK)
+            cy += card_h + 10
+        if len(items) > show:
+            c.text(x + 18, cy + 10, f"+ {len(items) - show} more", "text", 18, MUTED)
+        if not items:
+            c.text(x + cw / 2, y + 62 + card_h / 2, "Empty", "text", 19, DIM, anchor="mm")
     return c.png()

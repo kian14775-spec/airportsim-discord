@@ -15,7 +15,9 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("ASBOT_DATA", tempfile.mkdtemp())
 os.environ.setdefault("GUILD_ID", "1347984080842788914")
 
-from asbot import crew, db, idcard, points  # noqa: E402
+import discord  # noqa: E402
+
+from asbot import crew, db, handbook, idcard, points  # noqa: E402
 from asbot.cogs import desk as deskmod  # noqa: E402
 
 KIAN, DALZ = 1324764902451314698, 1085493941853503539
@@ -178,7 +180,14 @@ def test_agreement_gate_and_handbook():
     d = make_desk()
     seat(30, "qa", "trainee", agreed=False)
     replies = []
-    it = NS(user=NS(id=30), response=NS(send_message=mock.AsyncMock(side_effect=lambda *a, **k: replies.append(a[0] if a else k))))
+
+    def said(*a, **k):      # plain text, or the words inside a card
+        if a:
+            return replies.append(a[0])
+        v = k.get("view")
+        replies.append(" ".join(i.content for i in v.walk_children() if isinstance(i, discord.ui.TextDisplay))
+                       if v is not None and hasattr(v, "walk_children") else k)
+    it = NS(user=NS(id=30), response=NS(send_message=mock.AsyncMock(side_effect=said)))
 
     async def run():
         await d.press(it, "open")
@@ -188,13 +197,11 @@ def test_agreement_gate_and_handbook():
         await d.press(it, "agree")
         assert "already" in replies[-1]
     asyncio.run(run())
-    page = d.handbook_page(30, "rank")
-    assert "QA Trainee" in page.title and "test sessions" in page.description
-    for key in deskmod.text()["handbook"]:
-        assert d.handbook_page(30, key).description
+    job = deskmod.job_text(crew.get(30))
+    assert "14 days" in job and "test sessions" in job
     # every ? topic used on a card has a text
     for topic in ("desk", "board", "signon", "leave", "id", "raise"):
-        assert topic in deskmod.text()["help"]
+        assert handbook.help_text(topic), topic
 
 
 def test_desk_card_and_id_picture():
@@ -203,8 +210,10 @@ def test_desk_card_and_id_picture():
     seat(20, "qa", "supervisor")
     seat(30, "qa", "junior", 20)
     crew.work(30, "x", "w", db.now())
-    card = d.desk_card(30)
-    assert "Junior QA" in card.title and "1 of 3" in card.fields[0].value
+    body = "".join(p.content for p in d.desk_parts(30) if isinstance(p, discord.ui.TextDisplay))
+    assert "Junior QA" in body and "**1 of 3**" in body and "staff profile" in body, body
+    assert "signed on (by your work" in body          # the work above signed them on by itself
+    assert len(d.desk_view(30).children) == 1
     png = idcard.render(idcard.CardData("x", "AS-0001", "Junior QA", "qa", "10:00 (UTC+2)", "1 Dec 2026", "-"))
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     assert deskmod.can_see(30, 30) and deskmod.can_see(20, 30) and not deskmod.can_see(30, 20)
