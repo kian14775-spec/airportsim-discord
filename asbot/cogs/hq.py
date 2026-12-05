@@ -368,6 +368,13 @@ class HQ(commands.Cog):
             await self.rehome_crew(before.user_id)
         await self.sync_roles(member.id, s)
         await self.sync_access()
+        new_seat = before is None or before.status != "active"
+        moved = not new_seat and before.team != team
+        lift = new_seat or crew.LEVEL[rank] > before.level
+        mcog = self.bot.get_cog("Mentor")
+        if mcog and (lift or moved):   # v4: the Mentor walks them through it (begun first: training waits for it)
+            from .. import mentor
+            mentor.begin(member.id, "hire" if new_seat else "promo", rank, team)
         grow = self.bot.get_cog("Growth")
         if grow:   # step 6a: a new Trainee starts training; promoted / moved out of Trainee = training stops
             if rank == "trainee" and not (before and before.status == "active" and before.rank == "trainee"):
@@ -381,7 +388,9 @@ class HQ(commands.Cog):
             if ch:
                 await ch.send(f"{member.mention} is now **{now}**", allowed_mentions=discord.AllowedMentions.none())
         crew.work(actor.id, "seat", f"seat:{member.id}:{db.now()}")
-        if up:
+        if mcog and (lift or moved):
+            await mcog.send(member.id)
+        elif up:
             desk = self.bot.get_cog("Desk")
             if before is None or before.status != "active":
                 if not crew.agreed(member.id):

@@ -14,7 +14,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import (cards, crew, db, exits, growth, handbook, hqguide, idcard, missions, names, opsart, opsdata, points,
-               quiet, staffprofile, training, ui)
+               quiet, records, staffprofile, teamset, training, ui)
 from ..core import cfg, guarded, http, is_staff, switch, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
 
@@ -221,7 +221,7 @@ class DeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hqd
               "stop": "Sign me off", "agree": "I agree", "training": "Training", "trainees": "My trainees",
               "resign": "Resign", "unresign": "Cancel resignation", "missions": "Missions",
               "plan": "Plan a test session", "profile": "Staff profile", "read": "Read the agreement",
-              "handbook": "Handbook"}
+              "handbook": "Handbook", "setup": "Finish setup", "team": "Team Settings"}
     CONFIRM = {"agree", "still"}
 
     def __init__(self, act: str, main: bool = False):
@@ -321,11 +321,21 @@ class Desk(commands.Cog):
             if crew.agreed(u):
                 return await it.response.send_message("You already agreed. Your channels are open.", ephemeral=True)
             crew.set_agreed(u)
+            from .. import mentor
+            records.sign(u, mentor.agreement_version())
             c = self.hqcog()
             if c:
                 await c.sync_roles(u, s)
                 await c.sync_access()
             return await it.response.send_message(hqguide.agreement_done(int(hqmod.conf().get("guild_id") or 0) or None), ephemeral=True)
+        if act == "setup":
+            m = it.client.get_cog("Mentor")
+            if m is None:
+                return await it.response.send_message("The mentor is off right now.", ephemeral=True)
+            return await m.resume(it)
+        if act == "team":
+            from .teamsettings import open_panel
+            return await open_panel(it, None)
         if act in ("read", "handbook", "profile"):
             from . import hqguide as gmod
             if act == "read":
@@ -417,7 +427,10 @@ class Desk(commands.Cog):
         if seated:
             parts.append(cards.section("Your job", job_text(s)))
         waiting = []
-        if seated and not staffprofile.filled(uid):
+        from .. import mentor
+        if seated and mentor.open_flow(uid):
+            waiting.append("Finish your **setup** with the mentor bot (button below)")
+        elif seated and not staffprofile.filled(uid):
             waiting.append("Set up your **staff profile** (2 minutes, button below)")
         raised = [r for r in db.q("SELECT to_ids FROM raises WHERE status='open'") if uid in crew.jload(r["to_ids"])]
         if raised:
@@ -473,6 +486,11 @@ class Desk(commands.Cog):
         if can_plan(uid):
             row2.append(DeskButton("plan"))
         row3 = [DeskButton("tz")]
+        from .. import mentor
+        if seated and mentor.open_flow(uid):
+            row3.insert(0, DeskButton("setup", main=True))
+        if seated and s.team in teamset.TEAMS and teamset.may_view(uid, s.team, hqmod.is_boss(uid)):
+            row3.append(DeskButton("team"))
         if seated:
             row3.append(DeskButton("unresign" if exits.pending(uid) else "resign"))
         return cards.CardView(cards.container(*self.desk_parts(uid), cards.divider(), cards.row(*row1),

@@ -310,7 +310,9 @@ class Growth(commands.Cog):
         buddy = tr.pick_buddy(team, s.tz_min if s else 0, seats, tr.load(), tr.settings()["buddy_max"], uid)
         tr.start(uid, team, buddy)
         r = tr.get(uid)
-        await self.dm(uid, embed=train_card(r, True), view=train_view(r, True))
+        from .. import mentor
+        if not mentor.open_flow(uid):          # v4: in a Mentor setup, the training card comes at its end
+            await self.dm(uid, embed=train_card(r, True), view=train_view(r, True))
         if buddy:
             await self.tell_buddy(uid, buddy, "You're the training buddy for")
 
