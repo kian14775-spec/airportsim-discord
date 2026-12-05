@@ -34,21 +34,22 @@ categories:
     was: [START]
     perms: start
     channels:
-      - {key: start_here, name: "👋・start-here", was: [start-here], topic: "Your first 5 minutes: sign the Crew Agreement, read your team's page, open My Desk."}
+      - {key: start_here, name: start-here, was: [start-here, "👋・start-here"], topic: "Your first 5 minutes: sign the Crew Agreement, read your team's page, open My Desk."}
       - key: handbook
-        name: "📘・handbook"
+        name: handbook
+        was: ["📘・handbook"]
         type: forum
         perms: handbook
         topic: Everything about working here, one page per post. Read-only.
         tags: [Everyone, QA Team, Support Team, Content Team, Leaders]
-      - {key: crew_notices, name: "📢・staff-news", was: [crew-notices], perms: notices, topic: "Promotions, Staff of the Week and changes for everyone. Only the bot and Kian post here."}
+      - {key: crew_notices, name: staff-news, was: [crew-notices, "📢・staff-news"], perms: notices, topic: "Promotions, Staff of the Week and changes for everyone. Only the bot and Kian post here."}
 
   - key: hq_crew
     name: CREW
     perms: crew_chat
     channels:
-      - {key: crew_room,  name: "💬・crew-chat", was: [crew-room], topic: "Talk to the rest of the staff: questions, ideas, off-topic."}
-      - {key: duty_board, name: "🛫・duty-board", was: [duty-board], perms: board, topic: "Sign on when you work, open My Desk, see who's on."}
+      - {key: crew_room,  name: crew-chat, was: [crew-room, "💬・crew-chat"], topic: "Talk to the rest of the staff: questions, ideas, off-topic."}
+      - {key: duty_board, name: duty-board, was: [duty-board, "🛫・duty-board"], perms: board, topic: "Sign on when you work, open My Desk, see who's on."}
 
   - key: hq_qa
     name: QA TEAM
@@ -56,13 +57,13 @@ categories:
     perms: qa
     channels:
       - key: qa_bugs
-        name: "🐞・bug-reports"
-        was: [qa-bugs]
+        name: bug-reports
+        was: [qa-bugs, "🐞・bug-reports"]
         type: forum
         topic: "Every bug is one post: report it, reproduce it, verify the fix."
         tags: [S1, S2, S3, S4, New, Reproduced, Confirmed, With devs, Fixed, Verified, Needs info]
-      - {key: test_sessions, name: "🧪・test-sessions", was: [test-sessions], topic: "Upcoming test sessions: join one, get reminders, test together."}
-      - {key: qa_leads, name: "🔒・qa-supervisors", was: [qa-leads], perms: leads, topic: "For QA Supervisors and the Head of QA: approvals, Monday reports, planning test sessions."}
+      - {key: test_sessions, name: test-sessions, was: [test-sessions, "🧪・test-sessions"], topic: "Upcoming test sessions: join one, get reminders, test together."}
+      - {key: qa_leads, name: qa-supervisors, was: [qa-leads, "🔒・qa-supervisors"], perms: leads, topic: "For QA Supervisors and the Head of QA: approvals, Monday reports, planning test sessions."}
 
   - key: hq_support
     name: SUPPORT TEAM
@@ -70,25 +71,25 @@ categories:
     perms: support
     channels:
       - key: help_desk
-        name: "🎫・tickets"
-        was: [help-desk]
+        name: tickets
+        was: [help-desk, "🎫・tickets"]
         type: forum
         topic: "Player help tickets (help, purchases, bugs): take the next one, reply through the bot."
         tags: [Open, Claimed, Waiting, Urgent, Purchase, Ask a dev]
       - key: reports
-        name: "🚩・player-reports"
-        was: [reports]
+        name: player-reports
+        was: [reports, "🚩・player-reports"]
         type: forum
         topic: "Reports about players or members: check the proof, act, close."
         tags: [Open, Claimed, Closed]
       - key: appeals
-        name: "⚖️・appeals"
-        was: [appeals]
+        name: appeals
+        was: [appeals, "⚖️・appeals"]
         type: forum
         perms: leads
         topic: "Players asking for a punishment to be lifted. Senior Support and up, never the person who gave it."
         tags: [Open, Accepted, Denied]
-      - {key: support_leads, name: "🔒・support-supervisors", was: [support-leads], perms: leads, topic: "For Support Supervisors and the Head of Support: approvals and Monday reports."}
+      - {key: support_leads, name: support-supervisors, was: [support-leads, "🔒・support-supervisors"], perms: leads, topic: "For Support Supervisors and the Head of Support: approvals and Monday reports."}
 
   - key: hq_media
     name: CONTENT TEAM
@@ -96,30 +97,30 @@ categories:
     perms: media
     channels:
       - key: media_desk
-        name: "🎬・content-desk"
-        was: [media-desk]
+        name: content-desk
+        was: [media-desk, "🎬・content-desk"]
         type: forum
         topic: "This week's brief and where you send your clips and posts."
         tags: [Brief, Submitted, Approved, Posted]
-      - {key: media_leads, name: "🔒・content-supervisors", was: [media-leads], perms: leads, topic: "For Content Supervisors and the Head of Content: approvals and Monday reports."}
+      - {key: media_leads, name: content-supervisors, was: [media-leads, "🔒・content-supervisors"], perms: leads, topic: "For Content Supervisors and the Head of Content: approvals and Monday reports."}
 
   - key: hq_tower
     name: CONTROL TOWER
     perms: tower
     channels:
-      - {key: control_tower, name: "🛰・control-tower", was: [control-tower], topic: "Live safety incidents in the main server (raids, hacked accounts, reports): claim, act, resolve."}
-      - {key: ops_log,       name: "📜・staff-actions", was: [ops-log], perms: opslog, topic: "A record of every action staff and the bot take, so anything can be checked later. Read-only."}
-      - {key: member_log,    name: "👁・chat-log", was: [member-log], perms: tower, topic: "Deleted and edited messages, joins and leaves in the main server (from launch day). Read-only."}
+      - {key: control_tower, name: control-tower, was: [control-tower, "🛰・control-tower"], topic: "Live safety incidents in the main server (raids, hacked accounts, reports): claim, act, resolve."}
+      - {key: ops_log,       name: staff-actions, was: [ops-log, "📜・staff-actions"], perms: opslog, topic: "A record of every action staff and the bot take, so anything can be checked later. Read-only."}
+      - {key: member_log,    name: chat-log, was: [member-log, "👁・chat-log"], perms: tower, topic: "Deleted and edited messages, joins and leaves in the main server (from launch day). Read-only."}
 
   - key: hq_mgmt
     name: LEADERSHIP
     was: [MANAGEMENT]
     perms: mgmt
     channels:
-      - {key: management, name: "🏛・leadership", was: [management], topic: "Heads, the Ops Manager and the Director: plan and decide. The Monday brief lands here."}
+      - {key: management, name: leadership, was: [management, "🏛・leadership"], topic: "Heads, the Ops Manager and the Director: plan and decide. The Monday brief lands here."}
       - key: staff_files
-        name: "🗂・staff-files"
-        was: [staff-files]
+        name: staff-files
+        was: [staff-files, "🗂・staff-files"]
         type: forum
         perms: bosses_only
         topic: "One private file per staff member: notes, warnings, history. Kian only."
@@ -129,10 +130,10 @@ categories:
     name: DEVELOPERS
     perms: dev
     channels:
-      - {key: dev_desk, name: "🛠・dev-desk", was: [dev-desk], topic: "Kian and Dalz's live board of everything waiting on the game."}
+      - {key: dev_desk, name: dev-desk, was: [dev-desk, "🛠・dev-desk"], topic: "Kian and Dalz's live board of everything waiting on the game."}
       - key: dev_board
-        name: "📋・dev-board"
-        was: [dev-board]
+        name: dev-board
+        was: [dev-board, "📋・dev-board"]
         type: forum
         topic: One post per dev item, searchable. The bot keeps each post up to date.
         tags: [Bug, Question, Idea, Note, P1, New, Planned, Doing, Ready, Shipped, Won't fix]

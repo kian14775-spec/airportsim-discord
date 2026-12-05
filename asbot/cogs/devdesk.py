@@ -269,6 +269,11 @@ class DevDesk(commands.Cog):
     def cog_unload(self):
         self.loop.cancel()
 
+    def mark(self) -> None:
+        """An item changed: redraw the #dev-desk board in ~1.5 s (the 2-min loop is only the backup)."""
+        self.dirty = True
+        cards.soon("dev_desk_board", self.post_board)
+
     def hq(self) -> discord.Guild | None:
         gid = hqmod.conf().get("guild_id")
         return self.bot.get_guild(int(gid)) if gid else None
@@ -296,7 +301,7 @@ class DevDesk(commands.Cog):
                 await self.alert_p1(r)
         else:
             await self.refresh_item(r["id"])
-        self.dirty = True
+        self.mark()
         return dv.get(r["id"]), merged
 
     async def alert_p1(self, r) -> None:
@@ -362,7 +367,7 @@ class DevDesk(commands.Cog):
     async def changed(self, iid: int, card: bool = True) -> None:
         if card:
             await self.refresh_item(iid)
-        self.dirty = True
+        self.mark()
         qa_cog = self.bot.get_cog("QA")   # QA bug cards follow their item (Fixed -> re-test, Won't fix -> closed)
         if qa_cog:
             try:
@@ -495,7 +500,7 @@ class DevDesk(commands.Cog):
                 await desk.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             except discord.HTTPException as e:
                 log.warning("changelog card: %s", e)
-        self.dirty = True
+        self.mark()
 
     # ---------- the live board ----------
     def board_view(self) -> cards.CardView:

@@ -3,108 +3,108 @@
     "name": "WELCOME"
   },
   "ch:start_here": {
-    "name": "👋・start-here",
+    "name": "start-here",
     "topic": "Your first 5 minutes: sign the Crew Agreement, read your team's page, open My Desk."
   },
   "ch:handbook": {
-    "name": "📘・handbook",
+    "name": "handbook",
     "topic": "Everything about working here, one page per post. Read-only."
   },
   "ch:crew_notices": {
-    "name": "📢・staff-news",
+    "name": "staff-news",
     "topic": "Promotions, Staff of the Week and changes for everyone. Only the bot and Kian post here."
   },
   "cat:hq_crew": {
     "name": "CREW"
   },
   "ch:crew_room": {
-    "name": "💬・crew-chat",
+    "name": "crew-chat",
     "topic": "Talk to the rest of the staff: questions, ideas, off-topic."
   },
   "ch:duty_board": {
-    "name": "🛫・duty-board",
+    "name": "duty-board",
     "topic": "Sign on when you work, open My Desk, see who's on."
   },
   "cat:hq_qa": {
     "name": "QA TEAM"
   },
   "ch:qa_bugs": {
-    "name": "🐞・bug-reports",
+    "name": "bug-reports",
     "topic": "Every bug is one post: report it, reproduce it, verify the fix."
   },
   "ch:test_sessions": {
-    "name": "🧪・test-sessions",
+    "name": "test-sessions",
     "topic": "Upcoming test sessions: join one, get reminders, test together."
   },
   "ch:qa_leads": {
-    "name": "🔒・qa-supervisors",
+    "name": "qa-supervisors",
     "topic": "For QA Supervisors and the Head of QA: approvals, Monday reports, planning test sessions."
   },
   "cat:hq_support": {
     "name": "SUPPORT TEAM"
   },
   "ch:help_desk": {
-    "name": "🎫・tickets",
+    "name": "tickets",
     "topic": "Player help tickets (help, purchases, bugs): take the next one, reply through the bot."
   },
   "ch:reports": {
-    "name": "🚩・player-reports",
+    "name": "player-reports",
     "topic": "Reports about players or members: check the proof, act, close."
   },
   "ch:appeals": {
-    "name": "⚖️・appeals",
+    "name": "appeals",
     "topic": "Players asking for a punishment to be lifted. Senior Support and up, never the person who gave it."
   },
   "ch:support_leads": {
-    "name": "🔒・support-supervisors",
+    "name": "support-supervisors",
     "topic": "For Support Supervisors and the Head of Support: approvals and Monday reports."
   },
   "cat:hq_media": {
     "name": "CONTENT TEAM"
   },
   "ch:media_desk": {
-    "name": "🎬・content-desk",
+    "name": "content-desk",
     "topic": "This week's brief and where you send your clips and posts."
   },
   "ch:media_leads": {
-    "name": "🔒・content-supervisors",
+    "name": "content-supervisors",
     "topic": "For Content Supervisors and the Head of Content: approvals and Monday reports."
   },
   "cat:hq_tower": {
     "name": "CONTROL TOWER"
   },
   "ch:control_tower": {
-    "name": "🛰・control-tower",
+    "name": "control-tower",
     "topic": "Live safety incidents in the main server (raids, hacked accounts, reports): claim, act, resolve."
   },
   "ch:ops_log": {
-    "name": "📜・staff-actions",
+    "name": "staff-actions",
     "topic": "A record of every action staff and the bot take, so anything can be checked later. Read-only."
   },
   "ch:member_log": {
-    "name": "👁・chat-log",
+    "name": "chat-log",
     "topic": "Deleted and edited messages, joins and leaves in the main server (from launch day). Read-only."
   },
   "cat:hq_mgmt": {
     "name": "LEADERSHIP"
   },
   "ch:management": {
-    "name": "🏛・leadership",
+    "name": "leadership",
     "topic": "Heads, the Ops Manager and the Director: plan and decide. The Monday brief lands here."
   },
   "ch:staff_files": {
-    "name": "🗂・staff-files",
+    "name": "staff-files",
     "topic": "One private file per staff member: notes, warnings, history. Kian only."
   },
   "cat:hq_dev": {
     "name": "DEVELOPERS"
   },
   "ch:dev_desk": {
-    "name": "🛠・dev-desk",
+    "name": "dev-desk",
     "topic": "Kian and Dalz's live board of everything waiting on the game."
   },
   "ch:dev_board": {
-    "name": "📋・dev-board",
+    "name": "dev-board",
     "topic": "One post per dev item, searchable. The bot keeps each post up to date."
   }
 }

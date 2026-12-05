@@ -229,16 +229,28 @@ def on_leave(user_id: int, at: float | None = None) -> dict | None:
     return dict(row) if row else None
 
 
+duty_listeners: list = []   # no-arg callbacks run when someone goes on/off duty (HQ duty board, tower card)
+
+
+def _duty_changed() -> None:
+    touch()
+    for fn in list(duty_listeners):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001  (a board must never break the button that changed duty)
+            pass
+
+
 def go_on_duty(user_id: int, hours: float | None = None) -> float:
     until = time.time() + (hours or float(settings().get("duty_hours", 2))) * 3600
     _db().run("INSERT OR REPLACE INTO duty_on(user_id, since, until) VALUES(?, ?, ?)", user_id, time.time(), until)
-    touch()
+    _duty_changed()
     return until
 
 
 def go_off_duty(user_id: int) -> bool:
     gone = bool(_db().changes("DELETE FROM duty_on WHERE user_id=?", user_id))
-    touch()
+    _duty_changed()
     return gone
 
 

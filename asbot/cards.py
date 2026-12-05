@@ -25,6 +25,35 @@ from .paths import ROOT
 
 BANNERS = ROOT / "assets" / "banners"
 _card_locks: dict[str, asyncio.Lock] = {}   # one per card: on_ready + a loop rendering at once posted it twice
+_soon_waiting: set[str] = set()
+_soon_tasks: set[asyncio.Task] = set()      # keep a reference so a waiting redraw is never garbage-collected
+SOON_S = 1.5
+
+
+def soon(key: str, redraw, delay: float = SOON_S) -> None:
+    """Redraw a live card (duty board, dev board, tower status) ~1.5 s after a change instead of on the next
+    loop tick. Changes that land while one redraw is waiting join it (a burst = one edit); a change during the
+    redraw itself queues one more. `redraw` is an async function with no arguments. Without a running event
+    loop (tests, scripts) it does nothing and the card's own loop catches up."""
+    if key in _soon_waiting:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    _soon_waiting.add(key)
+
+    async def run():
+        await asyncio.sleep(delay)
+        _soon_waiting.discard(key)
+        try:
+            await redraw()
+        except Exception as e:  # noqa: BLE001  (a redraw must never break the action that asked for it)
+            log.warning("card %s redraw: %s", key, e)
+
+    t = loop.create_task(run())
+    _soon_tasks.add(t)
+    t.add_done_callback(_soon_tasks.discard)
 
 
 def banner_file(name: str) -> discord.File | None:

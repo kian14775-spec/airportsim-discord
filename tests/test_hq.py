@@ -121,8 +121,9 @@ def test_layout_files_per_server():
     hq = model.load(ROOT / "layout" / "hq.yaml")
     assert len(hq.roles) == 12 and sum(len(c.channels) for c in hq.categories) == 21
     names = {ch.name for c in hq.categories for ch in c.channels}
-    assert {"📢・staff-news", "🔒・qa-supervisors", "🔒・support-supervisors", "🔒・content-supervisors", "🛠・dev-desk",
-            "📘・handbook", "📜・staff-actions"} <= names
+    assert {"staff-news", "qa-supervisors", "support-supervisors", "content-supervisors", "dev-desk",
+            "handbook", "staff-actions"} <= names
+    assert all(n.isascii() for n in names), "HQ channel names stay plain (Kian 2026-12-05: no emojis)"
     keys = {ch.key for c in hq.categories for ch in c.channels}
     assert "livery_review" not in keys and {"crew_notices", "qa_leads", "media_leads", "ops_log"} <= keys
     assert sync.layout_file(1515668090619428917) == sync.HQ_LAYOUT_FILE

@@ -208,10 +208,29 @@ class Desk(commands.Cog):
         crew.tables()
         bot.add_dynamic_items(HelpButton, LeaveButton, DeskButton, HandbookSelect)
         self.board_dirty = True
+        points.duty_listeners.append(self.mark_board)   # old main-server duty buttons change who's on too
         self.loop.start()
 
     def cog_unload(self):
         self.loop.cancel()
+        if self.mark_board in points.duty_listeners:
+            points.duty_listeners.remove(self.mark_board)
+
+    def mark_board(self) -> None:
+        """Something on the duty board changed: redraw it in ~1.5 s (the 5-min loop is only the backup).
+        The Control Tower status card shows who's on duty too, so it follows."""
+        self.board_dirty = True
+        cards.soon("hq_board", self.redraw_board)
+        tower = self.bot.get_cog("Tower")
+        if tower:
+            tower.kick_status()
+
+    async def redraw_board(self) -> None:
+        g = self.hq()
+        ch = channel_by_key(g, "duty_board") if g else None
+        if ch:
+            self.board_dirty = False
+            await cards.post_card("hq_board", ch, self.board_view(), banners=("board_duty",))
 
     def hq(self) -> discord.Guild | None:
         gid = hqmod.conf().get("guild_id")
@@ -387,14 +406,14 @@ class Desk(commands.Cog):
             return "You're already signed on."
         points.go_on_duty(uid, hours=crew.SHIFT_CAP_H)
         await self.on_duty_role(uid, True)
-        self.board_dirty = True
+        self.mark_board()
         return "Signed on ✈ New tickets and incidents ping you first. Press Sign off when you stop."
 
     async def sign_off(self, uid: int, why: str, end_at: float | None = None) -> str:
         hours = crew.sign_off(uid, end_at)
         points.go_off_duty(uid)
         await self.on_duty_role(uid, False)
-        self.board_dirty = True
+        self.mark_board()
         if hours is None:
             return "You weren't signed on."
         return f"Signed off ({why}). Shift: {hours:.1f} h."

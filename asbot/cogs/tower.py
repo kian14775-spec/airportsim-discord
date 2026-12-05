@@ -178,7 +178,12 @@ class Tower(commands.Cog):
             await self.refresh(iid)
         return iid
 
+    def kick_status(self) -> None:
+        """Incident or on-duty change: redraw the pinned status card in ~1.5 s (it edits only if it changed)."""
+        cards.soon("tower_status", lambda: self.status_card(db.now()))
+
     async def post(self, iid: int) -> None:
+        self.kick_status()
         g = self.hq()
         ch = channel(g, "control_tower") if g else None
         if ch is None:
@@ -196,6 +201,7 @@ class Tower(commands.Cog):
             log.warning("tower card %s: %s", iid, e)
 
     async def refresh(self, iid: int) -> None:
+        self.kick_status()
         inc = tw.get(iid)
         if not inc or not inc["msg_id"]:
             return

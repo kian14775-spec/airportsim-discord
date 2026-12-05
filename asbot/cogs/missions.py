@@ -199,7 +199,7 @@ class Missions(commands.Cog):
     def dirty(self) -> None:
         d = self.bot.get_cog("Desk")
         if d:
-            d.board_dirty = True
+            d.mark_board()
 
     def may_approve(self, actor: int, uid: int | None) -> bool:
         return bool(uid) and ms.may_approve(actor, uid, crew.all_seats(), hqmod.director(), hqmod.founders())

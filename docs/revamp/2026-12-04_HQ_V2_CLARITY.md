@@ -11,8 +11,7 @@ HANDOFF). Nothing below is live until he says yes.
 
 ## The 6 rules HQ v2 follows
 1. **One sentence per channel.** If a channel can't be said in one plain sentence, it's merged or removed.
-2. **Every channel opens with a guide.** Text channels: a pinned "About this channel" card at the top (banner for
-   the team's first channel). Forums: a pinned "How this works" post. Each guide has the same 3 parts:
+2. **Every channel opens with a guide.** Text channels: a pinned "About this channel" card at the top. Forums: a pinned "How this works" post. Each guide has the same 3 parts:
    *What it's for* · *Who uses it* · *What you do here*. No empty channel, ever.
 3. **The Handbook holds everything.** A read-only forum, one page per post: the staff basics for everyone, one
    page per team, one for leaders. Each team's channels link to their page.
@@ -27,7 +26,7 @@ Emoji + "・" prefix so the list scans at a glance. Renames keep every message (
 
 | Category | Channel | One sentence | Who sees it | Pinned |
 |---|---|---|---|---|
-| WELCOME | 👋・start-here (start-here) | Your first 5 minutes: sign the Crew Agreement, read your team page, open My Desk. | all staff | Welcome card (banner) with 3 steps + Crew Agreement card |
+| WELCOME | 👋・start-here (start-here) | Your first 5 minutes: sign the Crew Agreement, read your team page, open My Desk. | all staff | Welcome card (sign strip) with 3 steps + Crew Agreement card |
 | | 📘・handbook (NEW forum) | Everything about working here, one page per post. | all staff, read-only | the pages themselves |
 | | 📢・staff-news (crew-notices) | Promotions, Staff of the Week and changes for everyone. Only the bot and Kian post. | all staff | guide |
 | CREW | 💬・crew-chat (crew-room) | Talk to the rest of the staff: questions, ideas, off-topic. | all staff | guide (one line) |
@@ -56,11 +55,11 @@ MANAGEMENT -> LEADERSHIP. Channel topics = the one sentence above.
 ## "Media" -> **Content Team**
 They make clips, shorts, posts and trailers for the game's socials. Renamed everywhere: HQ role Media -> Content,
 main role Media Team -> Content Team (`was:` keeps holders), config `hq.teams.media` label "Content" (the internal
-key stays `media` so seats/tables don't move), all texts, banner, launch message. Ranks read "Senior Content",
+key stays `media` so seats/tables don't move), all texts, launch message. Ranks read "Senior Content",
 "Head of Content".
 
 ## 👋 start-here
-1. **Welcome card** (banner WELCOME): "Welcome to Staff HQ, the place where Airport Simulator's staff work."
+1. **Welcome card** (slim HQ sign strip): "Welcome to Staff HQ, the place where Airport Simulator's staff work."
    Three numbered steps, each one line + its button:
    - Sign the Crew Agreement → **Read & agree** (opens the Agreement; your team channels open after).
    - Read your team's page → link buttons: **QA** · **Support** · **Content** · **Leaders** (to the handbook posts).
@@ -69,7 +68,7 @@ key stays `media` so seats/tables don't move), all texts, banner, launch message
    Talking to players, Your commitment), each 1-2 lines; **I agree** button; agreed people see "✓ Agreed on <date>".
 The old "Open a Handbook page" select goes (the handbook forum replaces it; My Desk keeps a Handbook link).
 
-## 📘 handbook (forum, read-only, bot-owned; one Components-V2 card per post, banner on the first)
+## 📘 handbook (forum, read-only, bot-owned; one Components-V2 card per post, each with a numbered sign strip)
 Everyone:
 1. **Welcome aboard**: what Staff HQ is, your first day (Agreement → team page → My Desk → Sign on), who to ask.
 2. **Map of Staff HQ**: every channel above, one line each, grouped by category.
@@ -106,13 +105,19 @@ Leaders:
   (screenshot or clip, optional upload). The post shows them as labelled lines. QA guide post explains a good report.
 - **Test sessions**: #test-sessions shows only "Upcoming sessions" (date in your own time, focus, 3/8 joined, Join).
   **Plan a session** moves to My Desk (Senior QA and up) and the qa-supervisors guide. The stray empty message goes.
-- **Supervisors channels + leadership + logs**: "About this channel" guide card (banner LEADERSHIP / TOWER).
+- **Supervisors channels + leadership + logs**: "About this channel" guide card.
 - **Forums (tickets, player-reports, appeals, dev-board)**: pinned "How this works" post; before launch it also says
   "Tickets arrive here from launch day."
 
-## Banners (hand-built renders, same pipeline as the main server)
-`python -I tools/make_banners.py --hq` → assets/banners/hq/: welcome, handbook, duty, qa, support, content, tower,
-leads, dev. Title behind the jet on sky shots; in front with darker air on aerial shots (`front=True`).
+## No plane banners (Kian, 2026-12-04)
+Kian doesn't like the big plane banners (main server ones too), so HQ uses none. Instead: a slim airport gate-sign
+strip (hqart.sign: yellow code block + title) on the Welcome card and each handbook page, and the drawn boards.
+Signs and boards are drawn at runtime into assets/banners/sign_*.png / board_*.png (git-ignored).
+
+## Built 2026-12-04 (commit 477db5b)
+Texts: config/hq_guide.yaml. Code: asbot/hqguide.py + cogs/hqguide.py (start-here, handbook, guides),
+desk/tower/devdesk boards (hqart), cogs/qa.py Report a bug form, cogs/qasessions.py upcoming board, tickets forums
+explain themselves before launch. Layout applied live from the PC (backups/), livery-review deleted (it was empty).
 
 ## Build order (after Kian's OK)
 1. Layout: hq.yaml renames + handbook forum + livery-review out; server.yaml Media Team → Content Team.
