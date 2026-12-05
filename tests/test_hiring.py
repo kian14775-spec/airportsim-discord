@@ -260,14 +260,23 @@ def test_open_posts_the_cards():
     assert ids == [f"asbot:hire:apply:{r['id']}", "asbot:hire:info:qa", "asbot:hire:mine"]
     assert "Robux" not in sent[0]["embed"].description or "no Robux" in sent[0]["embed"].description, \
         "never promise prizes"
-    assert [x.custom_id.split(":")[3] for x in sent[2]["view"].children] == ["review", "close", "help"]
+    assert [x.split(":")[3] for x in ids_of(sent[2]["view"])] == ["review", "close", "help"]
     assert r["post_msg"] and r["card_msg"]
+
+
+def ids_of(view) -> list[str]:
+    return [i.custom_id for i in view.walk_children() if (getattr(i, "custom_id", "") or "").startswith("asbot:hire:")
+            and ":full:" not in i.custom_id]
+
+
+def text_of(view) -> str:
+    return " ".join(getattr(i, "content", "") or "" for i in view.walk_children()).strip()
 
 
 def test_round_view_by_state():
     fresh()
     rid = open_qa()
-    acts = lambda: [x.custom_id.split(":")[3] for x in hmod.round_view(hr.get_round(rid)).children]  # noqa: E731
+    acts = lambda: [x.split(":")[3] for x in ids_of(hmod.round_card(hr.get_round(rid)))]  # noqa: E731
     assert acts() == ["review", "close", "help"]
     hr.close_round(rid, NOW)
     assert acts() == ["review", "rank", "rest", "help"]
@@ -279,15 +288,42 @@ def test_decide_view_by_state():
     fresh()
     rid = open_qa()
     aid = apply(A1, rid)
-    acts = lambda: [x.custom_id.split(":")[2:4] for x in hmod.decide_view(hr.get_app(aid)).children]  # noqa: E731
+    acts = lambda: [x.split(":")[2:4] for x in ids_of(hmod.decide_view(hr.get_app(aid), hr.get_round(rid)))]  # noqa: E731
     assert acts() == [["d", "short"], ["d", "no"], ["r", "rank"]]
     hr.close_round(rid, NOW)
     hr.shortlist(aid, True)
     assert [a[1] for a in acts()] == ["talk", "hire", "no", "unshort", "rank"]
-    card = hmod.app_card(hr.get_app(aid), hr.get_round(rid), reveal=False, votes=False)
-    assert "Applicant #1" in card.title and not any(f.name == "Who" for f in card.fields), "blind"
-    card = hmod.app_card(hr.get_app(aid), hr.get_round(rid), reveal=True, votes=True)
-    assert any(f.name == "Who" and str(A1) in f.value for f in card.fields)
+    card = text_of(hmod.vote_view(hr.get_app(aid), hr.get_round(rid), 3))
+    assert "Applicant #1" in card and str(A1) not in card and "Blind review" in card, "blind"
+    assert "Quick read" in card and "Clean record" in card
+    card = text_of(hmod.decide_view(hr.get_app(aid), hr.get_round(rid)))
+    assert f"<@{A1}>" in card and "Votes" in card
+
+
+def test_long_application_fits_one_card():
+    fresh()
+    rid = open_qa()
+    long = ("I test every update on PC and phone and write down the steps. " * 12).strip()
+    aid = hr.add_app(rid, A1, [(f"Question {i}", long) for i in range(9)], hr.facts(A1, OLD, OLD, NOW), NOW)
+    v = hmod.decide_view(hr.get_app(aid), hr.get_round(rid))
+    assert len(text_of(v)) < 4000, "Components V2: 4000 characters per message"
+    assert any((getattr(i, "custom_id", "") or "").startswith("asbot:hire:full:") for i in v.walk_children())
+    short = hr.add_app(rid, A2, [("a", "yes"), ("b", "ok"), ("c", "ok")], hr.facts(A2, OLD, OLD, NOW), NOW)
+    assert "3 very short answers" in text_of(hmod.vote_view(hr.get_app(short), hr.get_round(rid), 1))
+
+
+def test_done_round_card_is_removed():
+    fresh()
+    c = make_cog(fake_hq())
+    rid = open_qa()
+    hr.set_round(rid, card_ch=5, card_msg=6, state="done")
+    msg = NS(delete=mock.AsyncMock(), edit=mock.AsyncMock())
+    c.bot = NS(get_channel=lambda i: NS(get_partial_message=lambda m: msg))
+    c.hq_log = mock.AsyncMock()
+    asyncio.run(c.refresh_round(rid))
+    msg.delete.assert_awaited()
+    msg.edit.assert_not_awaited()
+    assert hr.get_round(rid)["card_msg"] is None and "/records" in c.hq_log.call_args.args[0]
 
 
 def test_hire_gives_a_trainee_seat():
@@ -338,9 +374,9 @@ def test_review_flow_edits_to_the_next_one():
         edits.append(kw)
     i = NS(user=NS(id=SUP), response=NS(edit_message=edit, send_message=mock.AsyncMock()))
     asyncio.run(c.cast(i, a, "yes", None))
-    assert "Applicant #2" in edits[-1]["embed"].title and "1 left" in edits[-1]["content"]
+    assert "Applicant #2" in text_of(edits[-1]["view"]) and "1 left" in text_of(edits[-1]["view"])
     asyncio.run(c.cast(i, b, "no", "copied answers"))
-    assert edits[-1]["content"].startswith("✅ You've reviewed every application")
+    assert text_of(edits[-1]["view"]).startswith("You've reviewed every application")
     j = NS(user=NS(id=SEN), response=NS(edit_message=edit, send_message=mock.AsyncMock()))
     asyncio.run(c.cast(j, a, "yes", None))
     assert "Supervisors and Head" in j.response.send_message.call_args.args[0], "Seniors don't review"

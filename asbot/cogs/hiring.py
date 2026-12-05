@@ -13,7 +13,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import crew, db, hiring as hr, ui
+from .. import cards, crew, db, hiring as hr, ui
 from ..core import cfg, channel, guarded, log, main_guild_id, role
 from . import hq as hqmod
 
@@ -55,78 +55,151 @@ def member_view(r) -> discord.ui.View:
     return v
 
 
-def round_card(r) -> discord.Embed:
+def round_card(r) -> cards.CardView:
+    """The one card per round in the team's supervisors channel: where it stands + what to press."""
     n = hr.count(r["id"])
     short = hr.count(r["id"], ("short", "interview", "hired"))
     hired = hr.count(r["id"], ("hired",))
     waiting = hr.count(r["id"], hr.LIVE)
     if r["state"] == "open":
         st = f"Open · closes <t:{int(r['closes'])}:R>"
+        how = "**Review next** shows one application at a time, no names. Vote Yes, Maybe or No."
     elif r["state"] == "closed":
         st = ("Closed early (full)" if r["early"] == "full" else "Closed") + \
              f" · everyone hears back by <t:{int(hr.answer_by(r))}:D>"
+        how = "**Ranking**: shortlist the best (names show then), interview, then Hire or Not this time."
     else:
-        st = "Done"
-    body = ui.kv(("Status", st), ("Applications", f"{n}" + (f" / {hr.settings()['cap']}" if r["state"] == "open" else "")),
-                 ("Shortlist", f"{short} / {r['seats'] * hr.settings()['short_factor']}"),
-                 ("Hired", f"{hired} / {r['seats']}"), ("Waiting for an answer", str(waiting)))
-    how = ("**Review next** shows one application at a time, without the name. Vote Yes / Maybe / No."
-           if r["state"] == "open" else
-           "**Ranking**: shortlist the best (that shows the name), interview, then Hire or Not this time. "
-           "**Answer the rest** tells everyone who wasn't shortlisted.")
-    return ui.card(f"Hiring: {team_name(r['team'])} · {r['seats']} seat{'s' if r['seats'] != 1 else ''}",
-                   body + ("\n\n" + how if r["state"] in ("open", "closed") else ""),
-                   tone="good" if r["state"] == "done" else "brand")
-
-
-def round_view(r) -> discord.ui.View:
-    v = discord.ui.View(timeout=None)
+        st, how = "Done", ""
+    nums = (f"**{n}** applied" + (f" of {hr.settings()['cap']} max" if r["state"] == "open" else "")
+            + f" · **{short}** shortlisted · **{hired}** of {r['seats']} hired · **{waiting}** waiting")
+    parts = [cards.title(f"Hiring · {team_name(r['team'])} · {r['seats']} seat{'s' if r['seats'] != 1 else ''}", st),
+             cards.divider(), cards.text(nums)]
+    if how:
+        parts.append(cards.small(how))
     if r["state"] in ("open", "closed"):
-        v.add_item(RoundButton("review", r["id"]))
-        if r["state"] == "open":
-            v.add_item(RoundButton("close", r["id"]))
-        else:
-            v.add_item(RoundButton("rank", r["id"]))
-            v.add_item(RoundButton("rest", r["id"]))
-        v.add_item(RoundButton("help", r["id"]))
-    return v
+        btns = [RoundButton("review", r["id"])]
+        btns += [RoundButton("close", r["id"])] if r["state"] == "open" else \
+            [RoundButton("rank", r["id"]), RoundButton("rest", r["id"])]
+        parts.append(cards.row(*btns, RoundButton("help", r["id"])))
+    return cards.CardView(cards.container(*parts))
 
 
-def app_card(a, r, reveal: bool, votes: bool) -> discord.Embed:
-    who = f"Applicant #{a['no']}"
+def _age(days: int) -> str:
+    if days < 60:
+        return f"{days} days"
+    if days < 730:
+        return f"{days // 30} months"
+    return f"{days // 365} years"
+
+
+def glance(f: dict) -> str:
+    bits = [f"Discord {_age(f['account_days'])}", f"in the server {_age(f['server_days'])}"]
+    if f.get("chat_days") is not None:
+        bits.append(f"chatted {f['chat_days']} of 7 days")
+    bits += [f"{f['strikes']} strike{'s' if f['strikes'] != 1 else ''}", "Roblox linked"]
+    return " · ".join(bits)
+
+
+def quick_read(a, f: dict) -> list[str]:
+    """Plain signals a reviewer would spot anyway, up front (✓ good, ! look closer). Never a verdict."""
+    out = []
+    out.append("✓ Clean record" if not f["strikes"] else f"! {f['strikes']} strike{'s' if f['strikes'] != 1 else ''}")
+    cd = f.get("chat_days")
+    if cd is not None:
+        out.append(f"✓ Active this week ({cd} of 7 days)" if cd >= 3 else f"! Quiet in chat ({cd} of 7 days)")
+    if f["server_days"] < 30:
+        out.append(f"! New to the server ({f['server_days']} days)")
+    answers = [ans or "" for _q, ans in hr.answers(a)]
+    words = [len(x.split()) for x in answers if x]
+    short = sum(1 for x in answers if len(x.split()) < 5)
+    if short >= 2:
+        out.append(f"! {short} very short answers")
+    elif words and sum(words) / len(words) >= 25:
+        out.append("✓ Detailed answers")
+    seen = [x.strip().lower() for x in answers if len(x.strip()) > 15]
+    if len(seen) != len(set(seen)):
+        out.append("! The same answer twice")
+    return out
+
+
+ANSWER_BUDGET = 2600       # Components V2: 4000 characters per message in all
+
+
+def _quote(text: str, cap: int) -> tuple[str, bool]:
+    t = (text or "-").strip()
+    cut = len(t) > cap
+    if cut:
+        t = t[:cap].rsplit(" ", 1)[0] + " …"
+    return "> " + t.replace("\n", "\n> "), cut
+
+
+def app_card(a, r, reveal: bool, votes: bool, top: str | None = None) -> list:
+    """One application as a tidy file: who (only after the shortlist), at a glance, quick read, the answers as
+    quotes (about them, then the team's questions), the votes. Buttons go in with with_buttons()."""
+    f = json.loads(a["facts"])
+    intro = top or ("Blind review: no name until the shortlist" if not reveal else hr.STATE_NAMES[a["state"]])
     if reveal:
-        who += f" · {hr.STATE_NAMES[a['state']]}"
-    e = ui.card(f"{who} · {team_name(r['team'])}", hr.facts_text(json.loads(a["facts"])), tone="brand")
-    if reveal:
-        e.add_field(name="Who", value=f"<@{a['user_id']}>" + (
-            f" · [Roblox](https://www.roblox.com/users/{a['roblox_id']}/profile)" if a["roblox_id"] else ""), inline=False)
-    for q, ans in hr.answers(a)[:20]:
-        e.add_field(name=q[:256], value=(ans or "-")[:1024], inline=False)
+        intro += f" · <@{a['user_id']}>" + (f" · [Roblox profile](https://www.roblox.com/users/{a['roblox_id']}/profile)"
+                                           if a["roblox_id"] else "")
+    parts = [cards.title(f"Applicant #{a['no']} · {team_name(r['team'])}", intro), cards.small(glance(f)),
+             cards.section("Quick read", "\n".join(quick_read(a, f)))]
+    qa = hr.answers(a)[:20]
+    n1 = len(hr.text(r["team"]).get("page1") or [])
+    cap = max(120, ANSWER_BUDGET // max(len(qa), 1))
+    cut_any = False
+    for i, (q, ans) in enumerate(qa):
+        if i in (0, n1):
+            parts.append(cards.divider())
+            parts.append(cards.small("About them" if i == 0 and n1 else f"{team_name(r['team'])} questions"))
+        body, cut = _quote(ans, cap)
+        cut_any |= cut
+        parts.append(cards.text(f"**{q[:120]}**\n{body}"))
     if votes:
-        s, n = hr.score(a["id"])
+        s, _n = hr.score(a["id"])
         reasons = [f"No: {v['reason']}" for v in hr.votes(a["id"]) if v["vote"] == "no" and v["reason"]]
-        e.add_field(name="Votes", value=hr.tally(a["id"]) + (f" · score {s:.1f} / 2" if s is not None else "")
-                    + ("\n" + "\n".join(reasons[:5]) if reasons else ""), inline=False)
+        parts += [cards.divider(), cards.section("Votes", hr.tally(a["id"]) + (f" · score {s:.1f} of 2" if s is not None
+                                                                              else "")
+                                                 + ("\n" + "\n".join(reasons[:4]) if reasons else ""))]
         if a["note"]:
-            e.add_field(name="Feedback sent", value=a["note"], inline=False)
-    return e
+            parts.append(cards.small(f"Feedback sent: {a['note'][:150]}"))
+    parts.append(("cut", cut_any))
+    return parts
 
 
-def vote_view(aid: int) -> discord.ui.View:
-    v = discord.ui.View(timeout=None)
-    for k in ("yes", "maybe", "no", "know"):
-        v.add_item(VoteButton(k, aid))
+def with_buttons(parts: list, *rows) -> cards.CardView:
+    cut = False
+    if parts and isinstance(parts[-1], tuple):
+        cut = parts.pop()[1]
+    out = list(parts)
+    for r in rows:
+        if r:
+            out.append(cards.row(*r))
+    return cards.CardView(cards.container(*out), timeout=None), cut
+
+
+def vote_view(a, r, left: int) -> cards.CardView:
+    parts = app_card(a, r, False, False, top=f"Blind review · {left} left for you")
+    cut = parts[-1][1]
+    v, _ = with_buttons(parts, [VoteButton(k, a["id"]) for k in ("yes", "maybe", "no", "know")],
+                        [FullButton(a["id"])] if cut else None)
     return v
 
 
-def decide_view(a) -> discord.ui.View:
-    v = discord.ui.View(timeout=None)
+def decide_view(a, r, note: str | None = None) -> cards.CardView:
+    parts = app_card(a, r, a["state"] != "review", True)
+    cut = parts[-1][1]
+    if note:
+        parts.insert(1, cards.text(f"**{note}**"))
     acts = {"review": ("short", "no"), "short": ("talk", "hire", "no", "unshort"),
             "interview": ("hire", "no")}.get(a["state"], ())
-    for act in acts:
-        v.add_item(DecideButton(act, a["id"]))
-    v.add_item(RoundButton("rank", a["round_id"], label="Back to ranking"))
+    v, _ = with_buttons(parts, [DecideButton(act, a["id"]) for act in acts] or None,
+                        [RoundButton("rank", a["round_id"], label="Back to ranking")]
+                        + ([FullButton(a["id"])] if cut else []))
     return v
+
+
+def note_view(text: str) -> cards.CardView:
+    return cards.CardView(cards.container(cards.text(text)))
 
 
 # ---------------- the form (2 pages) ----------------
@@ -304,6 +377,38 @@ class DecideButton(discord.ui.DynamicItem[discord.ui.Button],
         await interaction.client.get_cog("Hiring").decide_act(interaction, self.aid, self.act, None)
 
 
+class FullButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hire:full:(?P<aid>\d+)"):
+    """Long answers are cut on the card; this sends them whole (privately, no name)."""
+    def __init__(self, aid: int):
+        super().__init__(discord.ui.Button(label="Read in full", style=discord.ButtonStyle.secondary,
+                                           custom_id=f"asbot:hire:full:{aid}"))
+        self.aid = aid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["aid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        a = hr.get_app(self.aid)
+        r = hr.get_round(a["round_id"]) if a else None
+        if not r or not hr.can_review(interaction.user.id, r["team"], crew.all_seats(),
+                                      hqmod.is_boss(interaction.user.id)):
+            return await interaction.response.send_message("Reviews are for that team's Supervisors and Head.",
+                                                           ephemeral=True)
+        chunks, cur = [], f"**Applicant #{a['no']} · every answer**"
+        for q, ans in hr.answers(a):
+            block = f"\n\n**{q}**\n{ans or '-'}"
+            if len(cur) + len(block) > 1900:
+                chunks.append(cur)
+                cur = block.strip()
+            else:
+                cur += block
+        chunks.append(cur)
+        await interaction.response.send_message(chunks[0][:2000], ephemeral=True, allowed_mentions=NONE)
+        for c in chunks[1:4]:
+            await interaction.followup.send(c[:2000], ephemeral=True, allowed_mentions=NONE)
+
+
 class PickApp(discord.ui.Select):
     def __init__(self, apps: list):
         opts = []
@@ -340,7 +445,7 @@ class Hiring(commands.Cog):
         self.bot = bot
         hr.tables()
         self.drafts: dict[tuple[int, int], list] = {}
-        bot.add_dynamic_items(ApplyButton, InfoButton, MineButton, RoundButton, VoteButton, DecideButton)
+        bot.add_dynamic_items(ApplyButton, InfoButton, MineButton, RoundButton, VoteButton, DecideButton, FullButton)
         self.loop.start()
 
     def cog_unload(self):
@@ -448,7 +553,9 @@ class Hiring(commands.Cog):
         lead = (channel(g, f"{team}_leads") or channel(g, "ops_log")) if g else None
         if lead:
             try:
-                card = await lead.send(embed=round_card(r), view=round_view(r), allowed_mentions=NONE)
+                for old in hr.cards_of(team, rid):          # v4: last round's card goes (Records keeps it)
+                    await self.drop_card(old)
+                card = await lead.send(view=round_card(r), allowed_mentions=NONE)
                 hr.set_round(rid, card_ch=lead.id, card_msg=card.id)
             except discord.HTTPException as e:
                 log.warning("hiring round card %s: %s", rid, e)
@@ -458,13 +565,29 @@ class Hiring(commands.Cog):
                 f"The card is in {ch.mention}; reviews happen on the card in " +
                 (lead.mention if lead else "the -leads channel") + ".")
 
+    async def drop_card(self, r) -> None:
+        """Delete a round's card in the supervisors channel (the round itself stays in Records)."""
+        if not r or not r["card_msg"]:
+            return
+        try:
+            ch = self.bot.get_channel(r["card_ch"]) or await self.bot.fetch_channel(r["card_ch"])
+            await ch.get_partial_message(r["card_msg"]).delete()
+        except discord.HTTPException as e:
+            log.info("hiring card delete %s: %s", r["id"], e)
+        hr.set_round(r["id"], card_msg=None)
+
     async def refresh_round(self, rid: int) -> None:
         r = hr.get_round(rid)
         if not r or not r["card_msg"]:
             return
         try:
             ch = self.bot.get_channel(r["card_ch"]) or await self.bot.fetch_channel(r["card_ch"])
-            await ch.get_partial_message(r["card_msg"]).edit(embed=round_card(r), view=round_view(r))
+            if r["state"] == "done":                       # v4: the round is over: the card goes, a line stays
+                await self.drop_card(r)
+                await self.hq_log(f"Hiring round #{rid} done: {team_name(r['team'])}, {hr.count(rid)} applied, "
+                                  f"{hr.count(rid, ('hired',))} hired. Full record: /records > Hiring rounds")
+                return
+            await ch.get_partial_message(r["card_msg"]).edit(embed=None, view=round_card(r))
         except discord.HTTPException as e:
             log.warning("hiring round refresh %s: %s", rid, e)
 
@@ -555,17 +678,15 @@ class Hiring(commands.Cog):
         r = hr.get_round(rid)
         reply = interaction.response.edit_message if edit else (lambda **kw: send_private(interaction, **kw))
         if not r or r["state"] not in ("open", "closed"):
-            return await reply(content="This round is finished.", embed=None, view=None)
+            return await reply(view=note_view("This round is finished."))
         if not hr.can_review(interaction.user.id, r["team"], crew.all_seats(), hqmod.is_boss(interaction.user.id)):
-            return await reply(content="Reviews are for that team's Supervisors and Head (and Kian).", embed=None,
-                               view=None)
+            return await reply(view=note_view("Reviews are for that team's Supervisors and Head (and Kian)."))
         a = hr.next_to_review(rid, interaction.user.id)
         if a is None:
             more = " New ones come in until it closes." if r["state"] == "open" else ""
-            return await reply(content=f"✅ You've reviewed every application so far.{more}", embed=None, view=None)
+            return await reply(view=note_view(f"You've reviewed every application so far.{more}"))
         left = hr.left_to_review(rid, interaction.user.id)
-        await reply(content=f"{left} left for you · blind: no names until the shortlist", embed=app_card(a, r, False, False),
-                    view=vote_view(a["id"]))
+        await reply(view=vote_view(a, r, left))
 
     async def cast(self, interaction: discord.Interaction, aid: int, v: str, reason: str | None):
         a = hr.get_app(aid)
@@ -600,24 +721,24 @@ class Hiring(commands.Cog):
         body = "\n".join(lines) or "Nobody applied."
         if len(apps) > 25:
             body += f"\n…and {len(apps) - 25} more (lowest scores)."
-        e = ui.card(f"Ranking · {team_name(r['team'])}", body, fields=[(
-            "How", "Score = Yes 2 · Maybe 1 · No 0, averaged. Open one to Shortlist (shows the name), interview, "
-            "then Hire or Not this time.", False)])
-        v = discord.ui.View(timeout=600)
+        parts = [cards.title(f"Ranking · {team_name(r['team'])}", "Best first. Open one to decide."), cards.divider(),
+                 cards.text(body)]
         if apps:
-            v.add_item(PickApp(apps))
+            parts.append(cards.row(PickApp(apps)))
+        parts.append(cards.small("Score: Yes 2 · Maybe 1 · No 0, averaged. Shortlisting shows the name; then "
+                                 "interview, then Hire or Not this time."))
+        v = cards.CardView(cards.container(*parts), timeout=600)
         if interaction.message and interaction.message.flags.ephemeral:
-            await interaction.response.edit_message(content=None, embed=e, view=v, allowed_mentions=NONE)
+            await interaction.response.edit_message(view=v, allowed_mentions=NONE)
         else:
-            await interaction.response.send_message(embed=e, view=v, ephemeral=True, allowed_mentions=NONE)
+            await interaction.response.send_message(view=v, ephemeral=True, allowed_mentions=NONE)
 
     async def show_decide(self, interaction: discord.Interaction, aid: int, note: str | None = None):
         a = hr.get_app(aid)
         r = hr.get_round(a["round_id"]) if a else None
         if not r:
-            return await interaction.response.edit_message(content="Not found.", embed=None, view=None)
-        await interaction.response.edit_message(content=note, embed=app_card(a, r, a["state"] != "review", True),
-                                                view=decide_view(a), allowed_mentions=NONE)
+            return await interaction.response.edit_message(view=note_view("Not found."))
+        await interaction.response.edit_message(view=decide_view(a, r, note), allowed_mentions=NONE)
 
     async def decide_act(self, interaction: discord.Interaction, aid: int, act: str, note: str | None):
         a = hr.get_app(aid)
@@ -641,8 +762,7 @@ class Hiring(commands.Cog):
             msg = await self.decline(interaction.user, aid, note)
         a = hr.get_app(aid)
         try:
-            await interaction.edit_original_response(content=msg, embed=app_card(a, r, a["state"] != "review", True),
-                                                     view=decide_view(a), allowed_mentions=NONE)
+            await interaction.edit_original_response(view=decide_view(a, r, msg), allowed_mentions=NONE)
         except discord.HTTPException:
             await interaction.followup.send(msg, ephemeral=True, allowed_mentions=NONE)
 

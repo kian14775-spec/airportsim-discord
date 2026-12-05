@@ -130,6 +130,12 @@ def set_round(rid: int, **cols) -> None:
     db.run(f"UPDATE hq_rounds SET {keys} WHERE id=?", *cols.values(), rid)
 
 
+def cards_of(team: str, but: int) -> list:
+    """Older rounds of this team whose card is still up (a new round replaces them)."""
+    tables()
+    return db.q("SELECT * FROM hq_rounds WHERE team=? AND id!=? AND card_msg IS NOT NULL AND state='done'", team, but)
+
+
 def maybe_done(rid: int) -> bool:
     """A closed round with every applicant answered is done."""
     r = get_round(rid)

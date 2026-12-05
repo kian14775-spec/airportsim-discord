@@ -12,7 +12,6 @@ a deleted message is taken off again).
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 
 import discord
 from discord import app_commands

@@ -9,7 +9,6 @@ A Records menu also sits on the #leadership guide card (cogs/hqguide.py adds Rec
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 
 import discord
 from discord import app_commands
