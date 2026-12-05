@@ -101,7 +101,7 @@ class MissionButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:
 
 class MediaButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:media:(?P<act>submit|ok|no):(?P<rid>\d+)"):
     def __init__(self, act: str, rid: int = 0):
-        label, style = {"submit": ("Submit a clip or post", discord.ButtonStyle.primary),
+        label, style = {"submit": ("Submit content", discord.ButtonStyle.primary),
                         "ok": ("Approve + post", discord.ButtonStyle.success),
                         "no": ("Not this one", discord.ButtonStyle.secondary)}[act]
         super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:media:{act}:{rid}"))

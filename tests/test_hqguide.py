@@ -95,7 +95,14 @@ def test_cards_fit_discord_limits():
     for key in hqguide.data()["guides"]:
         views.append((f"guide {key}", cog.guide_view(G, key)))
     for key, fg in hqguide.data()["forum_guides"].items():
-        views.append((f"forum {key}", cog.forum_guide_view(G, fg)))
+        views.append((f"forum {key}", cog.forum_guide_view(G, fg, key)))
+    for key, ex in hqguide.data()["examples"].items():
+        assert CHANNELS[key].get("type") == "forum", key
+        assert ex["thread"] in ("qa_guide_thread", f"desk_{key}", f"guide:{key}"), key
+        views.append((f"example {key}", cog.example_view(G, ex)))
+    media = [getattr(i, "custom_id", "") for i in cog.forum_guide_view(G, hqguide.data()["forum_guides"]["media_desk"],
+                                                                      "media_desk").walk_children()]
+    assert "asbot:media:submit:0" in media and "asbot:help:hb_content" in media
     for name, v in views:
         assert text_len(v) < 4000, (name, text_len(v))
         assert count(v) <= 40, (name, count(v))

@@ -55,7 +55,8 @@ categories:
         name: bug-reports
         was: [qa-bugs, "🐞・bug-reports"]
         type: forum
-        topic: "Every bug is one post: report it, reproduce it, verify the fix."
+        perms: qa_forum
+        topic: "Posts come from Log a bug in the pinned post (an example is inside it). One bug per post. Reply inside a post to add what you found."
         tags: [S1, S2, S3, S4, New, Reproduced, Confirmed, With devs, Fixed, Verified, Needs info]
       - {key: test_sessions, name: test-sessions, was: [test-sessions, "🧪・test-sessions"], topic: "Upcoming test sessions: join one, get reminders, test together."}
       - {key: qa_leads, name: qa-supervisors, was: [qa-leads, "🔒・qa-supervisors"], perms: leads, topic: "For QA Supervisors and the Head of QA: approvals, Monday reports, planning test sessions."}
@@ -69,13 +70,15 @@ categories:
         name: tickets
         was: [help-desk, "🎫・tickets"]
         type: forum
-        topic: "Player help tickets (help, purchases, bugs): take the next one, reply through the bot."
+        perms: support_forum
+        topic: "The bot makes a post for every player ticket. Take next in the pinned post, then reply inside the ticket: the bot sends it to the player."
         tags: [Open, Claimed, Waiting, Urgent, Purchase, Ask a dev]
       - key: reports
         name: player-reports
         was: [reports, "🚩・player-reports"]
         type: forum
-        topic: "Reports about players or members: check the proof, act, close."
+        perms: support_forum
+        topic: "The bot makes a post for every report about a player. Check the proof, act with a reason, close. An example is in the pinned post."
         tags: [Open, Claimed, Closed]
       - key: appeals
         name: appeals
@@ -95,7 +98,8 @@ categories:
         name: content-desk
         was: [media-desk, "🎬・content-desk"]
         type: forum
-        topic: "This week's brief and where you send your clips and posts."
+        perms: media_forum
+        topic: "Press Submit content in the pinned post: every clip or post gets its own post here. Reply inside to talk about it."
         tags: [Brief, Submitted, Approved, Posted]
       - {key: media_leads, name: content-supervisors, was: [media-leads, "🔒・content-supervisors"], perms: leads, topic: "For Content Supervisors and the Head of Content: approvals and Monday reports."}
 
@@ -130,16 +134,33 @@ categories:
         name: dev-board
         was: [dev-board, "📋・dev-board"]
         type: forum
-        topic: One post per dev item, searchable. The bot keeps each post up to date.
+        perms: dev_forum
+        topic: "One post per dev item, made by the bot (Add item on #dev-desk). Reply inside a post to add info; the buttons on it change its status."
         tags: [Bug, Question, Idea, Note, P1, New, Planned, Doing, Ready, Shipped, Won't fix]
       # livery-review comes back with step 9 (needs the Roblox Open Cloud key)
 
 presets:
-  handbook:       # read-only forum: the bot writes the pages
+  # forums (v3): the bot makes every post from a form, so the format is always right; staff reply inside posts.
+  # In a forum, send_messages = Create Posts, send_messages_in_threads = reply.
+  qa_forum:
     "@everyone": {deny: [view_channel]}
-    crew:        {allow: [view_channel, read_message_history],
-                  deny: [send_messages, send_messages_in_threads, create_public_threads, create_private_threads, add_reactions]}
-    bosses:      {allow: [view_channel, read_message_history]}
+    qa:          {allow: [view_channel, send_messages_in_threads, read_message_history, attach_files, embed_links],
+                  deny: [send_messages, create_public_threads, create_private_threads]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  support_forum:
+    "@everyone": {deny: [view_channel]}
+    support:     {allow: [view_channel, send_messages_in_threads, read_message_history, attach_files, embed_links],
+                  deny: [send_messages, create_public_threads, create_private_threads]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  media_forum:
+    "@everyone": {deny: [view_channel]}
+    media:       {allow: [view_channel, send_messages_in_threads, read_message_history, attach_files, embed_links],
+                  deny: [send_messages, create_public_threads, create_private_threads]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  dev_forum:
+    "@everyone": {deny: [view_channel]}
+    devs:        {allow: [view_channel, send_messages_in_threads, read_message_history, attach_files, embed_links],
+                  deny: [send_messages, create_public_threads, create_private_threads]}
   start:          # everyone on staff reads, only the bosses post
     "@everyone": {deny: [view_channel]}
     crew:        {allow: [view_channel, read_message_history],

@@ -82,6 +82,12 @@ guides:
 
 # Pinned "how this works" posts in forums that have no queue card of their own.
 forum_guides:
+  media_desk:
+    title: How the content desk works
+    sections:
+      - ["Send something", "Post your clip or post on your own account first. Then press **Submit content** below and paste the link. It becomes its own post here, so it never gets lost."]
+      - ["What happens next", "A Content Supervisor checks it: **Approve + post** shares it in the main server's #socials, **Not this one** sends you the reason by DM. Sending it already counts as an active day."]
+      - ["The brief", "Every Monday the bot posts what shipped and ideas for what to make. Missions and the brief start on launch day."]
   staff_files:
     title: How staff files work
     sections:
@@ -92,3 +98,61 @@ forum_guides:
     sections:
       - ["What's here", "Every bug, idea and question for the game: one post each, with its status as a tag."]
       - ["What you do", "Press the buttons on a post (I'll take it, Planned, Fixed...). Delete a post you don't need: its item closes by itself."]
+
+# One worked example per forum, posted as the 2nd message inside its pinned how-to post (one pin per forum, so it
+# never sinks). thread = the kv key that holds that how-to post's id. Made-up content, clearly an example.
+examples:
+  qa_bugs:
+    thread: qa_guide_thread
+    title: "Example: a perfect bug report"
+    intro: Made up, so you can copy the shape. Yours comes from the Log a bug form.
+    sections:
+      - ["Title", "A320 cargo door stays open after landing at La Palma"]
+      - ["Steps", "1. Spawn an A320 at any La Palma gate.\n2. Fly a circuit and land on runway 01.\n3. At the gate, open the cargo door from the ground crew menu, then press Close."]
+      - ["What happens / what should happen", "Close does nothing: the door stays open until you respawn. It should close like at every other airport."]
+      - ["Device + how often", "PC · every time (3 of 3 tries)"]
+      - ["Proof", "A 20-second clip, added as a reply right after posting."]
+  help_desk:
+    thread: desk_help_desk
+    title: "Example: a good ticket reply"
+    intro: Made up. The shape works for every ticket.
+    sections:
+      - ["The player wrote", "\"i bought the 737 gamepass but i dont have it\""]
+      - ["A good reply", "Hi! Sorry about that, let's sort it out. Could you send a screenshot of the purchase from your Roblox transaction history, and your Roblox username? Then I'll check it right away."]
+      - ["Why it's good", "Friendly, no blame, one clear ask, says what happens next. Never ask for a password or login."]
+      - ["Then", "Waiting on them? The ticket shows Waiting. Solved? Press **Close** and pick how it was solved."]
+  reports:
+    thread: desk_reports
+    title: "Example: a good report decision"
+    intro: Made up. Every report goes through the same 3 steps.
+    sections:
+      - ["The report", "\"This person keeps pinging everyone in #general\" + 3 screenshots."]
+      - ["1. Check", "The screenshots match {#member_log} (deleted messages show there). It's 6 pings in 2 minutes."]
+      - ["2. Act", "Timeout 1 hour. Reason: *Spam pings in #general, 6 in 2 min (report 0012)*."]
+      - ["3. Close", "Note: *Checked the chat log, timed out 1 h.* The reporter gets a thank-you by the bot."]
+  appeals:
+    thread: desk_appeals
+    title: "Example: a good appeal decision"
+    intro: Made up. Never decide an appeal about a punishment you gave yourself.
+    sections:
+      - ["The appeal", "\"I was banned for spamming links but my account was hacked.\""]
+      - ["Check", "{#ops_log} shows the ban and its reason. The links match a hacked-account pattern, and they say 2-step verification is on now."]
+      - ["Decide", "**Accept**: unban. Note: *Hacked-account link spam; account secured. Unbanned.* Not sure? Raise it to your Head first."]
+  dev_board:
+    thread: "guide:dev_board"
+    title: "Example: a good dev item"
+    intro: Made up. Items come from tickets, QA and Raise it, already in this shape.
+    sections:
+      - ["Title", "Pushback tug gets stuck after a full pushback (B737, La Palma)"]
+      - ["Steps", "1. B737 at gate 3.\n2. Request pushback, let it finish.\n3. The tug stays attached; Disconnect does nothing."]
+      - ["Reports", "4 tickets + QA-12 (reproduced by 2 testers)."]
+      - ["Priority", "**P2** (next update): many players hit it, and respawning is a workaround."]
+  media_desk:
+    thread: "guide:media_desk"
+    title: "Example: a good submission"
+    intro: Made up. Submit content asks for exactly this.
+    sections:
+      - ["Link", "Your post, already live on your own account."]
+      - ["Note", "15 s short: pushback and takeoff at sunset, with the new lights from Saturday's update."]
+      - ["Where", "TikTok"]
+      - ["Why it's good", "Live already, shows the newest update, one clear idea, nothing from test builds or Staff HQ."]

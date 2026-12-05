@@ -8,6 +8,7 @@
 Agreement + guide texts: config/hq_guide.yaml (asbot/hqguide.py). The ticket desks keep their own cards."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -259,9 +260,19 @@ class Guide(commands.Cog):
         parts.insert(-1, cards.row(*tail))
         return cards.CardView(cards.container(*parts))
 
-    def forum_guide_view(self, g: discord.Guild, fg: dict) -> cards.CardView:
+    def forum_guide_view(self, g: discord.Guild, fg: dict, key: str = "") -> cards.CardView:
         parts = [cards.title(fg["title"])]
         parts += [cards.section(h, hqguide.links(b, g.id)) for h, b in fg.get("sections") or []]
+        if key == "media_desk":
+            from .missions import MediaButton
+            parts.append(cards.row(MediaButton("submit"), _desk().HelpButton("hb_content")))
+        if key in (hqguide.data().get("examples") or {}):
+            parts.append(cards.small("A worked example is the next message in this post."))
+        return cards.CardView(cards.container(*parts))
+
+    def example_view(self, g: discord.Guild, ex: dict) -> cards.CardView:
+        parts = [cards.title(ex["title"], ex.get("intro")), cards.divider()]
+        parts += [cards.section(h, hqguide.links(b, g.id)) for h, b in ex.get("sections") or []]
         return cards.CardView(cards.container(*parts))
 
     # ---------- posting ----------
@@ -302,9 +313,36 @@ class Guide(commands.Cog):
             forum = channel(g, key)
             if isinstance(forum, discord.ForumChannel):
                 try:
-                    await cards.forum_card(f"guide:{key}", forum, fg["title"], self.forum_guide_view(g, fg))
+                    await cards.forum_card(f"guide:{key}", forum, fg["title"], self.forum_guide_view(g, fg, key))
                 except discord.HTTPException as e:
                     log.warning("forum guide %s: %s", key, e)
+
+    async def post_examples(self, g: discord.Guild) -> None:
+        """The worked example inside each forum's pinned how-to post (made by other cogs: run a bit later)."""
+        for key, ex in (hqguide.data().get("examples") or {}).items():
+            tid = db.kv_get(ex["thread"])
+            th = g.get_thread(int(tid)) if tid else None
+            if th is None and tid:
+                try:
+                    th = await g.fetch_channel(int(tid))
+                except discord.HTTPException:
+                    th = None
+            if not isinstance(th, discord.Thread):
+                log.info("example %s: its how-to post isn't there yet", key)
+                continue
+            try:
+                if th.archived:
+                    await th.edit(archived=False)
+                await cards.post_card(f"example_{key}", th, self.example_view(g, ex))
+            except discord.HTTPException as e:
+                log.warning("example %s: %s", key, e)
+
+    async def examples_later(self, g: discord.Guild) -> None:
+        await asyncio.sleep(45)          # the desks / QA / dev board make their how-to posts on ready too
+        try:
+            await self.post_examples(g)
+        except Exception as e:  # noqa: BLE001
+            log.warning("examples: %s", e)
 
     @guarded
     async def post_all(self) -> None:
@@ -314,6 +352,7 @@ class Guide(commands.Cog):
         await self.post_start(g)
         await self.post_handbook(g)
         await self.post_guides(g)
+        asyncio.get_running_loop().create_task(self.examples_later(g))
 
     @commands.Cog.listener()
     async def on_ready(self):

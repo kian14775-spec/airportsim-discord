@@ -30,7 +30,7 @@
   },
   "ch:qa_bugs": {
     "name": "bug-reports",
-    "topic": "Every bug is one post: report it, reproduce it, verify the fix."
+    "topic": "Posts come from Log a bug in the pinned post (an example is inside it). One bug per post. Reply inside a post to add what you found."
   },
   "ch:test_sessions": {
     "name": "test-sessions",
@@ -45,11 +45,11 @@
   },
   "ch:help_desk": {
     "name": "tickets",
-    "topic": "Player help tickets (help, purchases, bugs): take the next one, reply through the bot."
+    "topic": "The bot makes a post for every player ticket. Take next in the pinned post, then reply inside the ticket: the bot sends it to the player."
   },
   "ch:reports": {
     "name": "player-reports",
-    "topic": "Reports about players or members: check the proof, act, close."
+    "topic": "The bot makes a post for every report about a player. Check the proof, act with a reason, close. An example is in the pinned post."
   },
   "ch:appeals": {
     "name": "appeals",
@@ -64,7 +64,7 @@
   },
   "ch:media_desk": {
     "name": "content-desk",
-    "topic": "This week's brief and where you send your clips and posts."
+    "topic": "Press Submit content in the pinned post: every clip or post gets its own post here. Reply inside to talk about it."
   },
   "ch:media_leads": {
     "name": "content-supervisors",
@@ -105,6 +105,6 @@
   },
   "ch:dev_board": {
     "name": "dev-board",
-    "topic": "One post per dev item, searchable. The bot keeps each post up to date."
+    "topic": "One post per dev item, made by the bot (Add item on #dev-desk). Reply inside a post to add info; the buttons on it change its status."
   }
 }
