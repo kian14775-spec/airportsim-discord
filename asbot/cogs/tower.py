@@ -26,8 +26,17 @@ HELP = ("**Claim** it so nobody does the same thing twice (idle 30 min = back in
         "**Resolve** with one line: what happened and what you did. SEV-1/2 = Senior Support and up.")
 
 
+TIDY_S = 600   # a solved card stays 10 minutes, then goes (v4 clean channels)
+
+
 def incident_card(inc) -> discord.Embed:
     sev, name, _ = tw.KINDS[inc["kind"]]
+    if inc["status"] == "resolved":          # v4: a solved card shrinks to one line, then tidies itself away
+        gone = int((inc["resolved_at"] or 0) + TIDY_S)
+        return ui.card(f"SEV-{inc['sev']} · {name} · resolved",
+                       f"Resolved by <@{inc['resolved_by']}>: {inc['note'] or '-'}\n"
+                       f"-# Leaves this channel <t:{gone}:R>. The full record stays in `/records` > Incidents.",
+                       tone="neutral", footer=f"Incident #{inc['id']}")
     d = tw.data(inc)
     lines = [inc["summary"]] if inc["summary"] else []
     if inc["subject_id"]:
@@ -463,16 +472,34 @@ class Tower(commands.Cog):
         await self.raise_("honeypot", m.guild, m.author.id, f"Posted in {pot.mention}",
                           f"Contained by the bot: {done}", {"evidence": text[:500]})
 
-    # ---- clock: idle claims, status card ----
+    # ---- clock: idle claims, tidy solved cards, status card ----
     @tasks.loop(minutes=1)
     @guarded
     async def loop(self):
         now = db.now()
         for iid in tw.idle(now):
             await self.refresh(iid)
+        await self.tidy(now)
         if int(now // 60) % 5 == 0 or not db.kv_get("tower_status_shown"):
             await self.status_card(now)
         await self.honeypot_card()
+
+    async def tidy(self, now: float) -> int:
+        """v4: solved incident cards leave #control-tower 10 minutes after Resolve (Records keeps everything)."""
+        n = 0
+        for r in db.q("SELECT id, ch_id, msg_id FROM tower_incidents WHERE status='resolved' AND msg_id IS NOT NULL "
+                      "AND resolved_at<?", now - TIDY_S):
+            try:
+                ch = self.bot.get_channel(r["ch_id"]) or await self.bot.fetch_channel(r["ch_id"])
+                await ch.get_partial_message(r["msg_id"]).delete()
+            except discord.NotFound:
+                pass
+            except discord.HTTPException as e:
+                log.warning("tower tidy %s: %s", r["id"], e)
+                continue
+            db.run("UPDATE tower_incidents SET msg_id=NULL WHERE id=?", r["id"])
+            n += 1
+        return n
 
     async def honeypot_card(self) -> None:
         """The pinned warning in #dont-post-here (main). Posted once per channel; the listener ignores bot posts."""

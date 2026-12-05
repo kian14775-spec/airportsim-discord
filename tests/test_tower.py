@@ -446,6 +446,23 @@ def test_wiring():
     assert discord.ButtonStyle.danger == tmod.TowerButton.LOOK["ban"][1]
 
 
+def test_solved_cards_shrink_then_leave():
+    fresh()
+    iid = new()
+    db.run("UPDATE tower_incidents SET ch_id=5, msg_id=6 WHERE id=?", iid)
+    assert tw.resolve(iid, SSEN, "timed out 1h", NOW)
+    card = tmod.incident_card(tw.get(iid))
+    assert "resolved" in card.title and "/records" in card.description and not card.fields, "one line"
+    c = tmod.Tower.__new__(tmod.Tower)
+    msg = NS(delete=mock.AsyncMock())
+    c.bot = NS(get_channel=lambda i: NS(get_partial_message=lambda m: msg))
+    assert run(c.tidy(NOW + 300)) == 0, "stays 10 minutes"
+    assert run(c.tidy(NOW + 601)) == 1
+    msg.delete.assert_awaited()
+    assert tw.get(iid)["msg_id"] is None and tw.get(iid)["status"] == "resolved", "the record stays"
+    assert run(c.tidy(NOW + 900)) == 0
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
