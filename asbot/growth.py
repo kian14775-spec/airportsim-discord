@@ -96,8 +96,10 @@ def ready(uid: int, seats: dict, now: float) -> tuple[str | None, str]:
         return "junior", f"Training done + {len(green)} green weeks."
     weeks = crew.prev_weeks(crew.this_week(now), st["senior_window"])
     green = [w for w in weeks if crew.week_bounds(w)[1] > s.since and crew.week_status(uid, w) == "green"]
-    if len(green) < st["senior_green"]:
-        return None, f"{len(green)} of {st['senior_green']} green weeks in the last {st['senior_window']}."
+    from . import teamset
+    need = min(st["senior_window"], int((teamset.get(s.team, "promo") or {}).get("senior_green", st["senior_green"])))
+    if len(green) < need:
+        return None, f"{len(green)} of {need} green weeks in the last {st['senior_window']}."
     tops = [w for w in green if top_half(uid, team_miles(s.team, w, seats))]
     if len(tops) < st["senior_top_weeks"]:
         return None, f"Top half of the team's Miles in {len(tops)} of {st['senior_top_weeks']} weeks."
@@ -185,6 +187,18 @@ def waiting_promos(uid: int, seats: dict, is_boss: bool) -> list:
 
 
 # ---------- Staff of the Week ----------
+def work_kinds(uid: int, a: float, b: float) -> int:
+    """How many different kinds of real work someone did between a and b (Tickets, Bugs, Content...)."""
+    from .opsdata import LABELS
+    kinds = {r["kind"] for r in db.q("SELECT kind FROM hq_work WHERE user_id=? AND at>=? AND at<?", uid, a, b)}
+    try:
+        kinds |= {r["kind"] for r in db.q("SELECT kind FROM duty_points WHERE user_id=? AND at>=? AND at<? AND pts>0 "
+                                          "AND kind NOT IN ('chat_day','manual')", uid, a, b)}
+    except Exception:  # noqa: BLE001
+        pass
+    return len({LABELS.get(k, k) for k in kinds})
+
+
 def sotw_rank(week: str, seats: dict, now: float) -> list[tuple[int, float]]:
     """Everyone eligible this week, best first: (uid, score = Miles / the team's median)."""
     st = settings()
@@ -200,6 +214,8 @@ def sotw_rank(week: str, seats: dict, now: float) -> list[tuple[int, float]]:
         mid = vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2
         for uid, m in sc.items():
             if m <= 0 or crew.week_status(uid, week) != "green" or crew.on_leave_now(uid, _day(now)):
+                continue
+            if work_kinds(uid, a, b) < 2:   # v4: farming one thing (votes, fast replies) never wins it
                 continue
             if crew.warned_since(uid, now - st["sotw_clean_days"] * 86400):
                 continue

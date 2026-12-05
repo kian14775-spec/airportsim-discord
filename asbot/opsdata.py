@@ -70,8 +70,15 @@ def first_reply_min(now: float, uid: int | None = None) -> int | None:
 # ---------- shifts ----------
 def shifts(since: float, until: float) -> list:
     crew.tables()
-    return db.q("SELECT user_id, start, COALESCE(end_at, last_action) e, end_at FROM hq_shifts WHERE start<? AND "
-                "(end_at IS NULL OR end_at>?)", until, since)
+    return db.q("SELECT user_id, start, COALESCE(end_at, last_action) e, end_at, last_action FROM hq_shifts "
+                "WHERE start<? AND (end_at IS NULL OR end_at>?)", until, since)
+
+
+def _end(r, now: float) -> float:
+    """v4 (no AFK credit): an open shift counts up to 20 min after its last real action, not up to now."""
+    if r["end_at"] is not None:
+        return r["e"]
+    return min(now, max(r["last_action"], r["start"]) + crew.AUTO_END_MIN * 60)
 
 
 def people_per_hour(since: float, hours: int, now: float) -> list[int]:
@@ -79,7 +86,7 @@ def people_per_hour(since: float, hours: int, now: float) -> list[int]:
     seen: list[set] = [set() for _ in range(hours)]
     until = since + hours * 3600
     for r in shifts(since, until):
-        end = now if r["end_at"] is None else r["e"]
+        end = _end(r, now)
         t = max(r["start"], since)
         while t < min(end, until):
             seen[int((t - since) // 3600)].add(r["user_id"])
@@ -93,7 +100,7 @@ def minutes_grid(uid: int | None, since: float, until: float, now: float) -> lis
     for r in shifts(since, until):
         if uid is not None and r["user_id"] != uid:
             continue
-        end = now if r["end_at"] is None else r["e"]
+        end = _end(r, now)
         t = max(r["start"], since)
         while t < min(end, until):
             d = _dt(t)

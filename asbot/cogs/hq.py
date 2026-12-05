@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import crew, db, ui
+from .. import crew, db, records, ui
 from ..core import cfg, guarded, log_staff, role as role_by_key, channel as channel_by_key, switch
 
 log = logging.getLogger(__name__)
@@ -41,6 +41,12 @@ def founders() -> list[int]:
 
 def devs() -> list[int]:
     return [int(x) for x in conf().get("devs") or []]
+
+
+def _training_state(uid: int) -> str | None:
+    from .. import training
+    t = training.get(uid)
+    return t["state"] if t else None
 
 
 def is_boss(uid: int) -> bool:
@@ -338,9 +344,12 @@ class HQ(commands.Cog):
             return why
         if member.bot:
             return "Bots can't hold a seat."
-        problem = crew.check_unique(team, rank, seats, member.id)
+        problem = crew.check_unique(team, rank, seats, member.id) or crew.roblox_clash(member.id, seats)
         if problem:
             return problem
+        if before and before.status == "active":   # v4: a promotion / move can be undone for 7 days
+            records.add("seat_change", actor.id, member.id, {"team": before.team, "rank": before.rank},
+                        f"{crew.title(before.team, before.rank, teams())} -> {crew.title(team, rank, teams())}")
         s = crew.Seat(member.id, team, rank, before.staff_no if before else 0, None,
                       before.tz_min if before else 0, before.since if before and before.status == "active" else 0)
         if rank in crew.CREW_RANKS:
@@ -390,19 +399,25 @@ class HQ(commands.Cog):
         return f"<@{member.id}> is now **{now}** ({crew.staff_no_text(s.staff_no)}), reporting to " + \
                (f"<@{boss}>." if boss else "Kian.")
 
-    async def remove_seat(self, actor_id: int, uid: int, reason: str | None, auto: bool = False) -> str:
+    async def remove_seat(self, actor_id: int, uid: int, reason: str | None, auto: bool = False,
+                          why: str = "stepped") -> str:
+        """why (v4): fired = the 180-day wait to apply; stepped / resigned / mistake = no wait. Undo for 7 days."""
         seats = crew.all_seats()
         s = seats.get(uid)
         if s is None or s.status != "active":
             return "They don't hold a seat."
         if not auto:
-            ok, why = crew.can_remove(actor_id, seats.get(actor_id), is_boss(actor_id), s)
+            ok, why_not = crew.can_remove(actor_id, seats.get(actor_id), is_boss(actor_id), s)
             if not ok:
-                return why
+                return why_not
         was = crew.title(s.team, s.rank, teams())
+        snap = {"team": s.team, "rank": s.rank, "staff_no": s.staff_no, "manager_id": s.manager_id, "tz_min": s.tz_min,
+                "since": s.since, "training": _training_state(uid)}
         s.status = "former"
         crew.save(s)
         crew.log_seat(uid, actor_id, f"{was} -> removed", reason)
+        records.set_why(records.last_seat_log_id(uid), why)
+        records.add("seat_remove", actor_id, uid, snap, f"Removed {was} ({records.WHY.get(why, why)})")
         grow = self.bot.get_cog("Growth")
         if grow:
             grow.stop_training(uid, "left")
@@ -413,8 +428,39 @@ class HQ(commands.Cog):
         for r in db.q("SELECT id, to_ids FROM raises WHERE status='open'"):   # their open raises move up
             if uid in crew.jload(r["to_ids"]):
                 await self.pass_raise(r["id"], None, f"{was} left the seat")
-        await self.hq_log(f"Seat removed: <@{uid}> ({was}) by <@{actor_id}>" + (f" · {reason}" if reason else ""))
-        return f"<@{uid}> no longer holds a seat ({was})."
+        await self.hq_log(f"Seat removed: <@{uid}> ({was}) by <@{actor_id}> · {records.WHY.get(why, why)}"
+                          + (f" · {reason}" if reason else ""))
+        tail = " They can apply again after 180 days (a Head or Kian can lift that)." if why == "fired" else ""
+        return f"<@{uid}> no longer holds a seat ({was}).{tail} Changed your mind? `/undo` works for 7 days."
+
+    async def restore_seat(self, actor_id: int, uid: int, snap: dict) -> str:
+        """Undo a removal: the same seat, number, manager and training back; the seat log says so."""
+        cur = crew.get(uid)
+        if cur and cur.status == "active":
+            return "They already hold a seat again."
+        seats = crew.all_seats()
+        problem = crew.check_unique(snap["team"], snap["rank"], seats, uid)
+        if problem:
+            return problem
+        s = crew.Seat(uid, snap["team"], snap["rank"], snap["staff_no"], snap.get("manager_id"), snap.get("tz_min", 0),
+                      snap.get("since") or db.now())
+        mgr = seats.get(s.manager_id) if s.manager_id else None
+        if s.rank in crew.CREW_RANKS and not (mgr and mgr.status == "active"):
+            s.manager_id = crew.pick_supervisor(s.team, s.tz_min, seats, int(conf().get("max_crew", 6)), exclude=uid)
+        crew.save(s)
+        db.run("UPDATE seat_log SET why='undone' WHERE user_id=? AND what LIKE '% -> removed' AND id=(SELECT MAX(id) "
+               "FROM seat_log WHERE user_id=? AND what LIKE '% -> removed')", uid, uid)
+        crew.log_seat(uid, actor_id, f"{crew.title(s.team, s.rank, teams())} -> restored (undo)", None)
+        if snap.get("training") == "on":
+            from .. import training
+            if training.get(uid):
+                db.run("UPDATE hq_training SET state='on', ended=NULL WHERE user_id=?", uid)
+        await self.sync_roles(uid, s)
+        await self.sync_access()
+        await self.hq_log(f"Seat restored (undo): <@{uid}> by <@{actor_id}>")
+        await self.dm(uid, embed=ui.card("Your seat is back", "That removal was undone. Everything is as it was.",
+                                         tone="good"))
+        return f"<@{uid}>'s seat is back."
 
     async def rehome_crew(self, sup_id: int) -> None:
         """A Supervisor left or moved: their crew goes to the next Supervisor with room, each gets a DM."""
@@ -572,7 +618,7 @@ class HQ(commands.Cog):
             if not row["gone_since"]:
                 db.run("UPDATE crew SET gone_since=? WHERE user_id=?", now, s.user_id)
             elif now - row["gone_since"] > 24 * 3600:
-                await self.remove_seat(self.bot.user.id, s.user_id, "left Staff HQ (24 h)", auto=True)
+                await self.remove_seat(self.bot.user.id, s.user_id, "left Staff HQ (24 h)", auto=True, why="stepped")
         if switch("mirror_enforce"):
             await self.enforce_mirror()
 
@@ -694,9 +740,14 @@ class HQ(commands.Cog):
         await interaction.response.send_message(msg, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @seat.command(name="remove", description="Take someone's seat away (every staff role in both servers)")
-    async def seat_remove(self, interaction: discord.Interaction, member: discord.User, reason: str):
+    @app_commands.describe(why="Only Fired starts the 180-day wait to apply again")
+    @app_commands.choices(why=[app_commands.Choice(name="Mistake or test (nothing kept against them)", value="mistake"),
+                               app_commands.Choice(name="Stepped down / left", value="stepped"),
+                               app_commands.Choice(name="Fired (180-day wait to apply)", value="fired")])
+    async def seat_remove(self, interaction: discord.Interaction, member: discord.User,
+                          why: app_commands.Choice[str], reason: str):
         await interaction.response.defer(ephemeral=True)
-        msg = await self.remove_seat(interaction.user.id, member.id, reason)
+        msg = await self.remove_seat(interaction.user.id, member.id, reason, why=why.value)
         await interaction.followup.send(msg, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @seat.command(name="warn", description="Add a Note (private) or a Warning (they get a DM) to someone's staff file")
@@ -711,6 +762,7 @@ class HQ(commands.Cog):
                 "Notes and Warnings come from a Supervisor or higher above them in the chain.", ephemeral=True)
         word = crew.WARN_KINDS[kind.value]
         crew.log_seat(uid, me, word, reason[:300])
+        records.add("warn", me, uid, {"log_id": records.last_seat_log_id(uid)}, f"{word} for <@{uid}>")
         dm = ""
         if kind.value == "warning":
             ok = await self.dm(uid, embed=ui.card("A Warning from your lead", f"{reason[:1000]}\n\nIt's in your "

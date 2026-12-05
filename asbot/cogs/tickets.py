@@ -534,6 +534,7 @@ class RateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:rat
         await log_staff(cog.guild, f"Ticket {self.tid:04d} rated {'★' * self.score} by the member", kind="Tickets",
                         event="ticket_rated")
         if self.score <= 2:
+            points.revoke(f"fast:{self.tid}")   # v4: a fast reply that ended in a 1-2 star ticket earns nothing
             await cog.low_rating(t, self.score)
 
 
@@ -1039,6 +1040,7 @@ class Tickets(commands.Cog):
             return await interaction.followup.send("That ticket is too old to reopen. Open a new one in #support.",
                                                    ephemeral=True)
         points.revoke(f"ticket:{old['id']}")   # a reopen cancels the close credit
+        points.revoke(f"fast:{old['id']}")
         d = card_data(old["id"])
         await self.open(interaction, old["topic"], f"(Reopened from ticket {old['id']:04d}) {d.get('problem', '')}"[:1500],
                         d.get("extra", ""), "")
@@ -1513,6 +1515,10 @@ class Tickets(commands.Cog):
         m = self.guild.get_member(t["claimed_by"]) if self.guild else None
         if replied and m:
             points.award(m, "ticket_closed", f"ticket:{t['id']}")
+            fast = db.kv_get(f"fast_pending:{t['id']}")
+            fm = self.guild.get_member(int(fast)) if fast and self.guild else None
+            if fm:
+                points.award(fm, "fast_reply", f"fast:{t['id']}")
 
     async def ping_on_duty(self, thread, tid: int) -> None:
         """A ticket that needs a person pings whoever pressed Go on duty (nobody else). The 30-minute nudge
@@ -1648,7 +1654,7 @@ class Tickets(commands.Cog):
         now = db.now()
         fresh = ticket(t["id"])
         if fresh and fresh["first_reply"] is None and now - (fresh["handed"] or fresh["created"]) <= 15 * 60:
-            points.award(author, "fast_reply", f"fast:{t['id']}")
+            db.kv_set(f"fast_pending:{t['id']}", author.id)   # v4: paid only when the ticket closes well
         db.run("UPDATE tickets SET status='waiting', last_activity=?, first_reply=COALESCE(first_reply, ?), "
                "claimed_by=COALESCE(claimed_by, ?) WHERE id=?", now, now, author.id, t["id"])
         await self.refresh(t["id"])

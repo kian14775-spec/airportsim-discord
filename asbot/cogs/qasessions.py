@@ -17,6 +17,7 @@ from ..core import channel, guarded, log
 from .qa import LogModal, hq_id, level, people
 
 NONE = discord.AllowedMentions.none()
+DONE_AFTER_MIN = 20   # v4: "Done" on a test session counts only after this long on the roll call
 
 
 def can_plan(uid: int) -> bool:
@@ -201,11 +202,18 @@ class SessionButton(discord.ui.DynamicItem[discord.ui.Button],
             if r["state"] != "live":
                 return await interaction.response.send_message("The session isn't live.", ephemeral=True)
             return await interaction.response.send_modal(LogModal(session_id=self.sid))
+        if act == "done":   # v4: Done only after 20+ minutes on the roll call (no tap-in, tap-out)
+            here = db.one("SELECT at FROM hq_work WHERE ref=?", f"qasession:{self.sid}:here:{uid}")
+            if here and db.now() - here["at"] < DONE_AFTER_MIN * 60:
+                left = int((here["at"] + DONE_AFTER_MIN * 60 - db.now()) // 60) + 1
+                return await interaction.response.send_message(
+                    f"Keep testing a little longer: Done opens {left} min from now.", ephemeral=True)
         fn = {"join": qs.join, "leave": qs.leave, "here": qs.here, "done": qs.tested}[act]
         err = fn(self.sid, uid)
         if err:
             return await interaction.response.send_message(err, ephemeral=True)
-        crew.work(uid, "qa", f"qasession:{self.sid}:{act}:{uid}")
+        if act in ("here", "done"):   # v4: joining or leaving the list isn't work; the roll call while live is
+            crew.work(uid, "qa", f"qasession:{self.sid}:{act}:{uid}")
         reply = {"join": f"You're in. Reminders come by DM. Starts <t:{int(r['start'])}:R>.",
                  "leave": "You left this session.", "here": "You're on the roll call. Happy testing!",
                  "done": "Nice, marked as finished."}[act]

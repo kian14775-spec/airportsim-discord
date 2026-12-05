@@ -321,7 +321,8 @@ class Growth(commands.Cog):
                 return await it.response.send_message("Training isn't overdue.", ephemeral=True)
             await it.response.defer(ephemeral=True)
             c = self.hqcog()
-            msg = await c.remove_seat(actor, uid, "Training not finished in 21 days", auto=True) if c else "HQ is off."
+            msg = await c.remove_seat(actor, uid, "Training not finished in 21 days", auto=True,
+                                     why="stepped") if c else "HQ is off."
             tr.stop(uid, "stopped")
             await self.dm(uid, embed=ui.card("Training ended", "You didn't finish training in time, so your seat ended. "
                                              "No hard feelings: you can apply again in a future hiring round.",

@@ -183,7 +183,8 @@ class Exits(commands.Cog):
             c = self.hqcog()
             if c is None:
                 return
-            await c.remove_seat(uid, uid, "Resigned" + (f": {r['reason']}" if r["reason"] else ""), auto=True)
+            await c.remove_seat(uid, uid, "Resigned" + (f": {r['reason']}" if r["reason"] else ""), auto=True,
+                                 why="resigned")
         ex.done(r["id"])
         if r["alumni"]:
             db.kv_set(f"alumni:{uid}", 1)

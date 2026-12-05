@@ -213,8 +213,16 @@ def sotw_week():
     w = wk(1)
     for u, m in ((SEN1, 10), (SEN2, 5), (JUN, 1), (SJUN, 4), (SJUN2, 2), (HEAD, 50)):
         work_days(u, w)
+        crew.work(u, "qa", f"q:{u}:{w}", at=crew.week_bounds(w)[0] + DAY + 7200)   # v4: 2+ kinds of work
         miles(u, w, m)
     return w
+
+
+def test_sotw_needs_two_kinds_of_work():
+    fresh()
+    w = sotw_week()
+    db.run("DELETE FROM hq_work WHERE ref=?", f"q:{SEN2}:{w}")   # SEN2 only did one kind of thing
+    assert SEN2 not in [u for u, _ in gr.sotw_rank(w, crew.all_seats(), NOW)]
 
 
 def test_sotw_fair_across_teams():
@@ -361,6 +369,7 @@ def test_sotw_clock_heads_up_sunday_posts_monday_once():
         this = crew.this_week(NOW)
         for u in (SEN1, SEN2):
             work_days(u, this)
+            crew.work(u, "qa", f"q:{u}:{this}", at=monday + DAY + 7200)
             miles(u, this, 3)
         asyncio.run(c.sotw_clock(monday + 6 * DAY + 18 * 3600))
         assert gr.sotw_get(this)["state"] == "picked" and c.heads_up.called, "Sunday 18:00: the Head's heads-up"

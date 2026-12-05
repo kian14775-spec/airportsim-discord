@@ -357,8 +357,8 @@ class Desk(commands.Cog):
             return await it.response.send_message(await self.sign_on(u), ephemeral=True)
         if act in ("off", "stop"):
             return await it.response.send_message(await self.sign_off(u, "you signed off"), ephemeral=True)
-        if act == "still":
-            crew.touch_shift(u, db.now())
+        if act == "still":   # v4: answering "Still on?" isn't work: the shift still only counts real actions
+            db.run("UPDATE hq_shifts SET asked=NULL, still=? WHERE user_id=? AND end_at IS NULL", db.now(), u)
             return await it.response.send_message("Great, you're still on.", ephemeral=True)
         if act == "leave":
             if not seated:
@@ -526,7 +526,7 @@ class Desk(commands.Cog):
         if clash:
             return f"You already have leave {clash['start']} to {clash['end_day']} ({clash['status']})."
         recent = crew.leaves_recent(user.id, now)
-        who = crew.leave_approver(days)
+        who = crew.leave_approver_for(user.id, days, now)
         status = "approved" if who == "auto" else "pending"
         lid = db.run("INSERT INTO hq_leave(user_id, start, end_day, category, status, created) VALUES(?,?,?,?,?,?)",
                      user.id, first, last, why, status, now)
@@ -596,6 +596,9 @@ class Desk(commands.Cog):
                           "approved" if ok else "denied", by.id, lid):
             return "Already decided."
         crew.work(by.id, "leave_decided", f"leave:{lid}")
+        from .. import records
+        records.add("leave", by.id, r["user_id"], {"lid": lid},
+                    f"Leave {'approved' if ok else 'denied'} {r['start']} to {r['end_day']} for <@{r['user_id']}>")
         await self.dm(r["user_id"], embed=ui.card(
             "Leave approved" if ok else "Leave not approved",
             f"{r['start']} to {r['end_day']}." + ("" if ok else " Talk to your Supervisor if you need it anyway."),
@@ -787,7 +790,7 @@ class Desk(commands.Cog):
                 await self.sign_off(uid, "no answer to Still on?", end_at=sh["last_action"])
                 await self.dm(uid, embed=ui.card("Signed off", "No answer to Still on?, so you're signed off. The "
                                                  "shift counts until your last action.", tone="brand"))
-            elif not sh["asked"] and now - sh["last_action"] >= crew.IDLE_ASK_MIN * 60:
+            elif not sh["asked"] and now - max(sh["last_action"], sh["still"] or 0) >= crew.IDLE_ASK_MIN * 60:
                 db.run("UPDATE hq_shifts SET asked=? WHERE id=?", now, sh["id"])
                 v = discord.ui.View(timeout=None)
                 v.add_item(DeskButton("still"))

@@ -138,15 +138,10 @@ class QAButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qab:(
             return await interaction.response.send_message("This bug isn't tracked any more.", ephemeral=True)
         if lv < 1:
             return await interaction.response.send_message("These buttons are for the QA team.", ephemeral=True)
-        if self.act in ("yes", "no"):
-            err, _ = qa.vote(self.bid, uid, self.act == "yes")
-            if err:
-                return await interaction.response.send_message(err, ephemeral=True)
-            crew.work(uid, "qa", f"qa:{self.bid}:vote:{uid}")
-            got = points.award(interaction.user, "bug_confirmed", f"qabug:{self.bid}:{uid}", note=r["title"][:80])
-            await interaction.response.send_message("Thanks for testing!" + (f" +{got} Miles." if got else ""),
-                                                    ephemeral=True)
-            return await cog.refresh(self.bid)
+        if self.act in ("yes", "no"):   # v4: a vote needs a one-line note (no proof-free clicks)
+            if r["state"] not in qa.VOTING:
+                return await interaction.response.send_message("This bug isn't open for testing.", ephemeral=True)
+            return await interaction.response.send_modal(VoteModal(self.bid, self.act == "yes"))
         if self.act == "dup":
             if r["state"] not in qa.VOTING:
                 return await interaction.response.send_message("This bug isn't open.", ephemeral=True)
@@ -167,6 +162,27 @@ class QAButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qab:(
         crew.work(uid, "qa", f"qa:{self.bid}:verify:{uid}")
         await interaction.response.send_message("Thanks for re-testing!", ephemeral=True)
         await cog.after_verify(self.bid, uid, self.act == "works")
+
+
+class VoteModal(discord.ui.Modal, title="What did you try?"):
+    note = discord.ui.TextInput(label="Device + what you did", min_length=10, max_length=200,
+                                placeholder="PC, A320 at La Palma gate 3, closed the cargo door twice")
+
+    def __init__(self, bid: int, yes: bool):
+        super().__init__(title="I can reproduce" if yes else "Can't reproduce")
+        self.bid, self.yes = bid, yes
+
+    async def on_submit(self, interaction: discord.Interaction):
+        cog: QA = interaction.client.get_cog("QA")
+        uid = interaction.user.id
+        err, _ = qa.vote(self.bid, uid, self.yes)
+        if err:
+            return await interaction.response.send_message(err, ephemeral=True)
+        qa.log(self.bid, f"note: {str(self.note).strip()[:200]}", uid)
+        crew.work(uid, "qa", f"qa:{self.bid}:vote:{uid}")
+        await interaction.response.send_message(
+            "Thanks for testing! Miles come when the bug's result matches your check.", ephemeral=True)
+        await cog.refresh(self.bid)
 
 
 class SevButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qas:(?P<id>\d+):(?P<s>[1-4])"):
@@ -288,6 +304,19 @@ class QA(commands.Cog):
     def hq(self) -> discord.Guild | None:
         return self.bot.get_guild(hq_id()) if hq_id() else None
 
+    async def pay_votes(self, bid: int, real: bool) -> None:
+        """v4: Miles for a repro check only when it matched the result (confirmed = the yes votes were right,
+        closed as can't-reproduce = the no votes were right)."""
+        r = qa.get(bid)
+        if r is None:
+            return
+        for uid in qa.jl(r["repro"] if real else r["norepro"]):
+            user = getattr(self.bot, "get_user", lambda _u: None)(uid) or discord.Object(uid)
+            try:
+                points.award(user, "bug_confirmed", f"qabug:{bid}:{uid}", note=r["title"][:80])
+            except Exception as e:  # noqa: BLE001
+                log.warning("qa miles %s: %s", uid, e)
+
     def forum(self) -> discord.ForumChannel | None:
         g = self.hq()
         f = channel(g, "qa_bugs") if g else None
@@ -372,6 +401,7 @@ class QA(commands.Cog):
         db.run("UPDATE dev_items SET reporters=? WHERE id=?", json.dumps(list(dict.fromkeys(have + reps))), item["id"])
         qa.confirm(bid, sev, by.id, item["id"])
         crew.work(by.id, "qa", f"qa:{bid}:confirm")
+        await self.pay_votes(bid, True)
         await self.refresh(bid)
         return (f"Confirmed as **S{sev}** and " + (f"added to {dv.code(item['id'])} (same bug)." if merged else
                                                    f"sent to the devs as {dv.code(item['id'])}."))
@@ -581,6 +611,7 @@ class QA(commands.Cog):
             await self.import_v3()
         for bid in qa.stale_needs_info(db.now()):
             qa.close(bid, f"Nobody could reproduce it in {qa.settings()['needs_info_days']} days.")
+            await self.pay_votes(bid, False)
             await self.refresh(bid)
 
     @loop.before_loop

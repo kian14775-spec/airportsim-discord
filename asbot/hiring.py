@@ -196,10 +196,11 @@ def check(uid: int, rid: int, joined: float | None, created: float, now: float) 
         return (f"You had a strike in the last {s['strike_free_days']} days. You can apply from "
                 f"{when(last + s['strike_free_days'] * DAY)}.")
     no = db.one("SELECT MAX(decided) t FROM hq_apps WHERE user_id=? AND state='declined'", uid)
-    if no and no["t"] and now - no["t"] < s["cooldown_days"] * DAY:
+    from . import records
+    if no and no["t"] and now - no["t"] < s["cooldown_days"] * DAY and \
+            not records.lifted_after(uid, "declined", no["t"]):
         return f"Your last application was a no. You can apply again from {when(no['t'] + s['cooldown_days'] * DAY)}."
-    rm = db.one("SELECT at, reason FROM seat_log WHERE user_id=? AND what LIKE '% -> removed' ORDER BY id DESC LIMIT 1",
-                uid)
+    rm = records.fired_wait(uid)   # v4: only a "Fired" removal blocks, and a Head / Kian can lift it
     from .exits import SELF_LEFT
     if rm and not any((rm["reason"] or "").startswith(x) for x in SELF_LEFT) and \
             now - rm["at"] < s["removed_days"] * DAY:

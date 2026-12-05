@@ -173,7 +173,7 @@ def test_reopen_window():
     c.open = fake_open
     with mock.patch.object(points, "revoke") as rv:
         asyncio.run(c.reopen(NS(followup=NS(send=mock.AsyncMock())), tk.ticket(t)))
-    rv.assert_called_once_with(f"ticket:{t}")
+    assert [c.args for c in rv.call_args_list] == [(f"ticket:{t}",), (f"fast:{t}",)]   # v4: fast reply goes too
     assert seen["topic"] == "help" and f"Reopened from ticket {t:04d}" in seen["text"]
 
 

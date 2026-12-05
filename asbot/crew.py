@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS hq_leave (id INTEGER PRIMARY KEY AUTOINCREMENT, user_
     welcomed INTEGER NOT NULL DEFAULT 0, msg TEXT);
 """
 MIGRATIONS = ["ALTER TABLE crew ADD COLUMN agreed REAL",
-              "ALTER TABLE hq_shifts ADD COLUMN auto INTEGER NOT NULL DEFAULT 0"]   # v3 auto sign-on
+              "ALTER TABLE hq_shifts ADD COLUMN auto INTEGER NOT NULL DEFAULT 0",   # v3 auto sign-on
+              "ALTER TABLE hq_shifts ADD COLUMN still REAL"]   # v4: "Yes, still on" time (never counts as work)
 _ready = False
 
 
@@ -225,6 +226,21 @@ def can_remove(actor_id: int, actor: Seat | None, is_boss: bool, target: Seat) -
     if actor.rank == "ops" or (actor.rank == "head" and actor.team == target.team):
         return True, ""
     return False, "Removal is the Head's call (or Kian's)."
+
+
+def roblox_clash(user_id: int, seats: dict[int, Seat]) -> str | None:
+    """v4: one Roblox account = one seat (no second Discord account in a second seat)."""
+    try:
+        me = db.one("SELECT roblox_id FROM links WHERE discord_id=?", user_id)
+    except Exception:  # noqa: BLE001
+        return None
+    if not me:
+        return None
+    for r in db.q("SELECT discord_id FROM links WHERE roblox_id=? AND discord_id!=?", me["roblox_id"], user_id):
+        o = seats.get(r["discord_id"])
+        if o and o.status == "active":
+            return f"Their Roblox account already holds a seat (<@{o.user_id}>). One Roblox account = one seat."
+    return None
 
 
 def check_unique(team: str | None, rank: str, seats: dict[int, Seat], user_id: int) -> str | None:
@@ -461,6 +477,27 @@ def leave_approver(days: int) -> str:
     return "auto" if days <= 14 else "supervisor" if days <= 30 else "director"
 
 
+AUTO_LEAVE_DAYS, AUTO_LEAVE_WINDOW = 14, 60   # v4: self-approved leave days allowed per 60 days
+
+
+def auto_leave_used(user_id: int, now: float) -> int:
+    """Days of self-approved (auto) leave asked in the last 60 days."""
+    tables()
+    n = 0
+    for r in db.q("SELECT start, end_day FROM hq_leave WHERE user_id=? AND created>=? AND status='approved' AND "
+                  "decided_by IS NULL", user_id, now - AUTO_LEAVE_WINDOW * 86400):
+        n += leave_check(r["start"], r["end_day"], r["start"])[1]
+    return n
+
+
+def leave_approver_for(user_id: int, days: int, now: float) -> str:
+    """leave_approver, plus the cap: more than 14 self-approved days in 60 goes to the Supervisor."""
+    who = leave_approver(days)
+    if who == "auto" and auto_leave_used(user_id, now) + days > AUTO_LEAVE_DAYS:
+        return "supervisor"
+    return who
+
+
 def leaves_recent(user_id: int, now: float, window_days: int = 60) -> int:
     tables()
     return db.one("SELECT COUNT(*) n FROM hq_leave WHERE user_id=? AND created>=? AND status IN ('approved','pending')",
@@ -509,7 +546,9 @@ def sign_off(user_id: int, end_at: float | None = None) -> float | None:
     s = open_shift(user_id)
     if not s:
         return None
-    end = min(end_at or db.now(), s["start"] + SHIFT_CAP_H * 3600)
+    # v4 (no AFK credit): a shift only counts up to 20 min after its last REAL action, whoever ends it
+    end = min(end_at or db.now(), s["start"] + SHIFT_CAP_H * 3600,
+              max(s["last_action"], s["start"]) + AUTO_END_MIN * 60)
     end = max(end, s["start"])
     db.run("UPDATE hq_shifts SET end_at=? WHERE id=?", end, s["id"])
     return (end - s["start"]) / 3600
