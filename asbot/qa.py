@@ -22,7 +22,9 @@ OPEN = ("new", "reproduced", "devs", "fixed", "needs_info")
 VOTING = ("new", "reproduced", "needs_info")          # reproduce / can't / duplicate / confirm
 SEVERITY = {1: "S1 · game-breaking, exploit or data loss", 2: "S2 · a major feature is broken",
             3: "S3 · minor", 4: "S4 · looks wrong (cosmetic)"}
-SOURCES = {"tester": "a tester", "ticket": "a player ticket", "import": "the old QA server"}
+SOURCES = {"tester": "a tester", "ticket": "a player ticket", "import": "the old QA server",
+           "retest": "the old QA server (an old build: check it still happens)", "player": "a player post in #ideas",
+           "oldhub": "the old staff hub"}
 TAG_OF_STATE = {"new": "New", "reproduced": "Reproduced", "devs": "With devs", "fixed": "Fixed",
                 "verified": "Verified", "needs_info": "Needs info"}
 EXPLOIT_WORDS = ("exploit", "hack", "cheat", "dupe", "duping", "infinite money", "free robux")
@@ -238,6 +240,19 @@ def merge(bid: int, into: int, by: int) -> str | None:
     _set(bid, state="dup", dup_of=into)
     log(bid, f"duplicate of {code(into)}", by)
     log(into, f"{code(bid)} merged in", by)
+    return None
+
+
+def same_open(bid: int) -> int | None:
+    """An older open bug with the same title (a hint for testers; merging stays a person's Duplicate press)."""
+    from .devboard import same_request
+    r = get(bid)
+    if r is None:
+        return None
+    for o in db.q("SELECT id, title FROM qa_bugs WHERE id<? AND state IN ('new','reproduced','devs','fixed',"
+                  "'needs_info') ORDER BY id", bid):
+        if same_request(o["title"], r["title"]):
+            return o["id"]
     return None
 
 

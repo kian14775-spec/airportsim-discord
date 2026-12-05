@@ -192,16 +192,22 @@ def test_send_to_qa_from_a_ticket_once():
 def test_import_takes_only_open_posts_once():
     fresh()
     c, _ = make_cog()
-    forum = NS(id=5, name="bug-reports")
-
-    def th(tid, tags=(), pinned=False, parent=5):
+    def th(tid, tags=(), pinned=False, parent=5, archived=False):
         return NS(id=tid, parent_id=parent, flags=NS(pinned=pinned), applied_tags=[NS(name=x) for x in tags],
-                  name=f"t{tid}")
+                  name=f"t{tid}", archived=archived)
     threads = [th(1, pinned=True), th(2, ("New",)), th(3, ("Fixed",)), th(4), th(5, parent=9), th(6, ("Duplicate",))]
-    src = NS(forums=[forum], active_threads=mock.AsyncMock(return_value=threads))
+    old = [th(0, ("New",), archived=True), th(7, ("Fixed",), archived=True)]    # archived: the old import missed these
+
+    async def archived(limit=None):
+        for x in old:
+            yield x
+    src = NS(active_threads=mock.AsyncMock(return_value=threads))
+    forum = NS(id=5, name="bug-reports", guild=src, archived_threads=archived)
+    src.forums = [forum]
     c.bot = NS(get_guild=lambda gid: src if gid == 1559237080322678804 else None)
     todo, err = asyncio.run(c.import_list())
-    assert not err and [t.id for t in todo] == [2, 4]
+    assert not err and [t.id for t in todo] == [0, 2, 4]
+    qa.add("t0", "x", reporter=1, source="retest", origin=0)
     qa.add("t2", "x", reporter=1, source="import", origin=2)
     assert [t.id for t in asyncio.run(c.import_list())[0]] == [4], "never copied twice"
 
@@ -234,6 +240,77 @@ def test_qa_command_in_staff_hq_only():
         for cog in list(bot.cogs):
             await bot.remove_cog(cog)
     asyncio.run(run())
+
+
+def tag(name):
+    return NS(name=name, id=hash(name) & 0xFFFF)
+
+
+def post(tid, name, tags=(), archived=False, pinned=False):
+    return NS(id=tid, name=name, applied_tags=[tag(x) for x in tags], archived=archived,
+              flags=NS(pinned=pinned), owner_id=REP, sent=[], send=None)
+
+
+def test_import_v3_once():
+    """Staff HQ v3: every bug outside HQ comes over once: Retest / From players tags, a reply on #ideas posts,
+    duplicate hints, DEV-3 "Test" closed, a summary for QA supervisors; a second run does nothing."""
+    fresh()
+    forum = NS(available_tags=[tag(x) for x in ("New", "S2", "Retest", "From players", "Reproduced")])
+    old = [post(101, "landing issue", ["New"], archived=True), post(102, "Landing issue", archived=True)]
+    ideas_posts = [post(201, "Passengers not spawning", ["New", "Bug"]), post(202, "More planes", ["Suggestion"]),
+                   post(203, "Old one", ["Bug", "Done"])]
+    hub_posts = [post(301, "EXAMPLE REPORT", ["Moderate", "Example"]), post(302, "Jetway gets stuck", ["Moderate"])]
+    ideas = mock.MagicMock(spec=discord.ForumChannel)
+    hub = mock.MagicMock(spec=discord.ForumChannel)
+    for p_ in ideas_posts:
+        p_.send = mock.AsyncMock(side_effect=lambda m, _p=p_, **k: _p.sent.append(m))
+    sent_hints, lead_cards = [], []
+    threads = {}
+    db.run("DELETE FROM sqlite_sequence WHERE name='dev_items'")
+    other = dv.add("note", "Another")[0]["id"]                # DEV-1, DEV-2, then DEV-3 "Test"
+    dv.add("note", "Another two")
+    test_item = dv.add("question", "Test", merge=False)[0]["id"]
+    assert test_item == 3
+    with mock.patch.object(qmod.QA, "__init__", lambda self, bot: None):
+        c = qmod.QA(None)
+
+    async def import_one(th, source="import"):
+        r = qa.add(th.name, "body", reporter=th.owner_id, source=source, origin=th.id)
+        qa.set_thread(r["id"], 9000 + r["id"], 1)
+        threads[9000 + r["id"]] = NS(send=mock.AsyncMock(side_effect=lambda m, **k: sent_hints.append(m)))
+        return r["id"]
+
+    async def forum_threads(f):
+        return ideas_posts if f is ideas else hub_posts
+
+    async def import_list():
+        return [t for t in old if qmod.wanted(t)], ""
+    lead = NS(send=mock.AsyncMock(side_effect=lambda **k: lead_cards.append(k["embed"])))
+    c.bot = NS(get_guild=lambda gid: NS(id=gid), get_channel=lambda cid: hub if cid == 1559696203019718726
+               else threads.get(cid), get_cog=lambda n: None)
+    c.forum, c.import_list, c.import_one, c.hq = (lambda: forum), import_list, import_one, (lambda: NS(id=1))
+
+    def chan(g, key):
+        return {"feedback": ideas, "qa_leads": lead}.get(key)
+    with mock.patch.object(qmod, "forum_threads", forum_threads), mock.patch.object(qmod, "channel", chan), \
+            mock.patch.object(qmod.asyncio, "sleep", mock.AsyncMock()):
+        asyncio.run(c.import_v3())
+        made = db.q("SELECT id, title, source FROM qa_bugs ORDER BY id")
+        assert [(r["title"], r["source"]) for r in made] == [("landing issue", "retest"), ("Landing issue", "retest"),
+                                                            ("Passengers not spawning", "player"),
+                                                            ("Jetway gets stuck", "oldhub")]
+        ids = [r["id"] for r in made]
+        assert ideas_posts[0].sent == [f"Thanks for reporting this! It's now with the QA team as **{qa.code(ids[2])}**."]
+        assert not ideas_posts[1].sent and not ideas_posts[2].sent
+        assert len(sent_hints) == 1 and f"same bug as **{qa.code(ids[0])}**" in sent_hints[0]
+        assert dv.get(test_item)["status"] == "wontfix" and dv.get(other)["status"] != "wontfix"
+        assert len(lead_cards) == 1 and lead_cards[0].title == "4 older bugs are now in #bug-reports"
+        asyncio.run(c.import_v3())                               # once only
+        assert len(db.q("SELECT id FROM qa_bugs")) == 4 and len(lead_cards) == 1
+    names = lambda r: {t.name for t in qmod.QA.tags_for(forum, r)}   # noqa: E731
+    assert names(qa.get(ids[0])) == {"New", "Retest"} and names(qa.get(ids[2])) == {"New", "From players"}
+    db.run("UPDATE qa_bugs SET state='reproduced' WHERE id=?", ids[0])
+    assert names(qa.get(ids[0])) == {"Reproduced"}                   # reproduced: no longer "Retest"
 
 
 if __name__ == "__main__":

@@ -31,7 +31,9 @@ def set_icon(url: str | None) -> None:
 def card(title: str | None = None, body: str | None = None, *, tone: str | int = "neutral",
          fields: list[tuple[str, str, bool]] | None = None, footer: str | None = FOOTER,
          thumb: str | None = None, image: str | None = None) -> discord.Embed:
-    colour = TONES[tone] if isinstance(tone, str) else tone
+    # Kian's rule (2026-11-16): no coloured side stripe on any card, the status goes in the words. Every named
+    # tone blends into the chat; only an explicit colour number (none today) still shows one.
+    colour = NEUTRAL if isinstance(tone, str) else tone
     e = discord.Embed(title=title, description=body, colour=discord.Colour(colour))
     for name, value, inline in fields or []:
         e.add_field(name=name, value=value or "-", inline=inline)

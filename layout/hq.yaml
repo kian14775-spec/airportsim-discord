@@ -57,7 +57,7 @@ categories:
         type: forum
         perms: qa_forum
         topic: "Posts come from Log a bug in the pinned post (an example is inside it). One bug per post. Reply inside a post to add what you found."
-        tags: [S1, S2, S3, S4, New, Reproduced, Confirmed, With devs, Fixed, Verified, Needs info]
+        tags: [S1, S2, S3, S4, New, Reproduced, Confirmed, With devs, Fixed, Verified, Needs info, Retest, From players]
       - {key: test_sessions, name: test-sessions, was: [test-sessions, "🧪・test-sessions"], topic: "Upcoming test sessions: join one, get reminders, test together."}
       - {key: qa_leads, name: qa-supervisors, was: [qa-leads, "🔒・qa-supervisors"], perms: leads, topic: "For QA Supervisors and the Head of QA: approvals, Monday reports, planning test sessions."}
 
