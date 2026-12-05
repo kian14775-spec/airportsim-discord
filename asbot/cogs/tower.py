@@ -533,7 +533,7 @@ class Tower(commands.Cog):
             *([cards.text(head)] if rows else []), cards.text(duty), cards.divider(),
             *hqguide.guide_section("control_tower", g.id),
             cards.row(_help("tower")),
-            cards.small("Updates by itself."), banner_name=art))
+            cards.small(f"Live · last change <t:{int(now)}:R>"), banner_name=art))
         msg = await cards.post_card("tower_status", ch, view, banners=(art,))
         db.kv_set("tower_status_shown", shown)
         await cards.pin_quietly(msg)

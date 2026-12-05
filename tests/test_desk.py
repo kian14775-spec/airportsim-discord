@@ -259,6 +259,27 @@ def test_desk_commands_only_in_staff_hq():
     asyncio.run(run())
 
 
+def test_live_board_ticks_while_someone_is_on():
+    crew.tables()
+    db.run("DELETE FROM hq_shifts")
+    t0 = 1_800_000_000 - 1_800_000_000 % 300          # a whole 5-minute mark
+    assert deskmod.Desk.live_due(t0) and not deskmod.Desk.live_due(t0 + 60), "nobody on: every 5 minutes"
+    db.run("INSERT INTO hq_shifts(user_id, start, last_action, auto) VALUES(1, ?, ?, 1)", t0, t0)
+    assert deskmod.Desk.live_due(t0 + 60), "someone on: every minute"
+    db.run("DELETE FROM hq_shifts")
+    b = deskmod.RefreshButton("roster", 0)
+    assert b.item.custom_id == "asbot:opsre:roster:0" and b.item.label == "Refresh"
+
+
+def test_pictures_are_small():
+    from asbot import opsart
+    c = opsart.Canvas(1100, 600) if hasattr(opsart, "Canvas") else None
+    if c is None:
+        return
+    png = c.png()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) < 60_000
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

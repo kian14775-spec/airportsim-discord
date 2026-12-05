@@ -109,7 +109,10 @@ class Canvas:
         return 108
 
     def png(self) -> bytes:
-        im = self.im.resize((self.w, self.h), Image.LANCZOS)
+        im = self.im.resize((self.w, self.h), Image.LANCZOS).convert("RGB")
+        # v4 live boards: 256 colours look the same on these flat dark cards and are ~60% smaller, so a board can
+        # redraw every minute for cents a month (Railway egress)
+        im = im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
         buf = io.BytesIO()
         im.save(buf, "PNG", optimize=True)
         return buf.getvalue()

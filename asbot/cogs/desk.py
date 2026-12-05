@@ -134,6 +134,23 @@ class OpsViewSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:
         await cog.show_view(interaction, self.item.values[0] if self.item.values else "me")
 
 
+class RefreshButton(discord.ui.DynamicItem[discord.ui.Button],
+                    template=r"asbot:opsre:(?P<what>me|coverage|roster|file):(?P<t>\d+)"):
+    """Redraw a private picture in place (the same checks as opening it)."""
+    def __init__(self, what: str, target: int):
+        super().__init__(discord.ui.Button(label="Refresh", style=discord.ButtonStyle.secondary,
+                                           custom_id=f"asbot:opsre:{what}:{target}"))
+        self.what, self.target = what, target
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["what"], int(match["t"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: Desk = interaction.client.get_cog("Desk")
+        await cog.show_view(interaction, self.what, self.target or None, refresh=True)
+
+
 class FilePick(discord.ui.DynamicItem[discord.ui.UserSelect], template=r"asbot:opsfile"):
     def __init__(self):
         super().__init__(discord.ui.UserSelect(custom_id="asbot:opsfile", placeholder="Pick a staff member"))
@@ -258,14 +275,16 @@ class Desk(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         crew.tables()
-        bot.add_dynamic_items(HelpButton, LeaveButton, DeskButton, OpsViewSelect, FilePick)
+        bot.add_dynamic_items(HelpButton, LeaveButton, DeskButton, OpsViewSelect, FilePick, RefreshButton)
         self.board_dirty = True
         points.duty_listeners.append(self.mark_board)   # old main-server duty buttons change who's on too
         crew.shift_listeners.append(self.auto_started)  # real work signed someone on by itself
         self.loop.start()
+        self.live.start()
 
     def cog_unload(self):
         self.loop.cancel()
+        self.live.cancel()
         if self.mark_board in points.duty_listeners:
             points.duty_listeners.remove(self.mark_board)
         if self.auto_started in crew.shift_listeners:
@@ -729,6 +748,7 @@ class Desk(commands.Cog):
             *([cards.section("Missions open", self._missions_line(teams))] if switch("crew_work") else []),
             cards.row(DeskButton("open", main=True), DeskButton("on"), DeskButton("off"), HelpButton("board")),
             cards.row(OpsViewSelect()),
+            cards.small(f"Live · updated <t:{int(db.now())}:R>"),
             banner_name=art))
 
     def is_lead(self, uid: int) -> bool:
@@ -744,7 +764,9 @@ class Desk(commands.Cog):
         return opsart.staff_card(opsdata.staff_card(uid, now or db.now(), self.name_of, self.rank_of,
                                                     self.manager_text(uid)))
 
-    async def show_view(self, it: discord.Interaction, what: str, target: int | None = None) -> None:
+    async def show_view(self, it: discord.Interaction, what: str, target: int | None = None,
+                        refresh: bool = False) -> None:
+        """A private picture (My file, Coverage, Roster, Staff file). v4: with Refresh, which redraws it in place."""
         u = it.user.id
         s = crew.get(u)
         if not (hqmod.is_boss(u) or (s and s.status == "active")):
@@ -759,7 +781,10 @@ class Desk(commands.Cog):
         if what == "file" and not (can_see(u, target) and crew.get(target)):
             return await it.response.send_message("Only their own managers can open that file (or they have no "
                                                   "staff seat).", ephemeral=True)
-        await it.response.defer(ephemeral=True, thinking=True)
+        if refresh:
+            await it.response.defer()
+        else:
+            await it.response.defer(ephemeral=True, thinking=True)
         now = db.now()
         t = datetime.fromtimestamp(now, timezone.utc)
         if what == "me":
@@ -771,7 +796,14 @@ class Desk(commands.Cog):
         else:
             only = {x for x in crew.all_seats() if can_see(u, x)}
             png = opsart.roster(opsdata.roster(now, self.name_of, self.rank_of, only=only), t.hour + t.minute / 60)
-        await it.followup.send(file=discord.File(io.BytesIO(png), f"{what}.png"), ephemeral=True)
+        f = discord.File(io.BytesIO(png), f"{what}.png")
+        v = discord.ui.View(timeout=None)
+        v.add_item(RefreshButton(what, target or 0))
+        text = f"Drawn <t:{int(now)}:R>"
+        if refresh:
+            await it.edit_original_response(content=text, attachments=[f], view=v)
+        else:
+            await it.followup.send(text, file=f, view=v, ephemeral=True)
 
     @staticmethod
     def _missions_line(teams: dict[str, str]) -> str:
@@ -801,6 +833,24 @@ class Desk(commands.Cog):
         if board:
             await cards.post_card("hq_board", board, self.board_view(), banners=(BOARD_ART,))
             self.board_dirty = False
+
+    # ---------------- v4 live board: a tick every minute while someone is on ----------------
+    @tasks.loop(seconds=60)
+    @guarded
+    async def live(self):
+        """The Ops Center clock and everyone's "on for" time move every minute while anyone is signed on;
+        with nobody on, every 5 minutes. The picture only re-uploads when it changed."""
+        if self.live_due(db.now()):
+            await self.redraw_board()
+
+    @staticmethod
+    def live_due(now: float) -> bool:
+        anyone = db.one("SELECT 1 FROM hq_shifts WHERE end_at IS NULL") is not None
+        return anyone or int(now // 60) % 5 == 0
+
+    @live.before_loop
+    async def _live_wait(self):
+        await self.bot.wait_until_ready()
 
     # ---------------- loop: idle check, shift cap, welcome back, board ----------------
     @tasks.loop(minutes=5)

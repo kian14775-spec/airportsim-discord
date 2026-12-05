@@ -9,7 +9,7 @@ import discord
 from discord.ext import commands, tasks
 
 from .. import cards, crew, db, hqguide, mentor, records, staffprofile as sp, teamset
-from ..core import cfg, channel
+from ..core import cfg, channel, guarded
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
@@ -314,6 +314,7 @@ class Mentor(commands.Cog):
                                [where], ephemeral=True)
 
     @tasks.loop(minutes=30)
+    @guarded
     async def remind(self):
         await self.reminders()
 

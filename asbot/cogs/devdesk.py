@@ -547,6 +547,7 @@ class DevDesk(commands.Cog):
         from .desk import HelpButton
         parts += [cards.row(BoardButton("add"), BoardButton("mine"), HelpButton("devdesk")), cards.divider(),
                   *hqguide.guide_section("dev_desk", g.id if g else None)]
+        parts.append(cards.small(f"Live · last change <t:{int(db.now())}:R>"))
         return cards.CardView(cards.container(*parts, banner_name=art))
 
     def short_name(self, uid: int) -> str:

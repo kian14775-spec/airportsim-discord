@@ -18,7 +18,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import cards, crew, db, records, teamset
-from ..core import channel
+from ..core import channel, guarded
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
@@ -441,6 +441,7 @@ class TeamSettings(commands.Cog):
 
     # ---- Monday: new weekly goals go out in #staff-news ----
     @tasks.loop(minutes=15)
+    @guarded
     async def monday(self):
         await self.post_news()
 
