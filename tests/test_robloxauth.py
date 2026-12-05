@@ -1,0 +1,150 @@
+"""Sign in with Roblox (asbot/robloxauth.py): one-time links, PKCE, testers-only until Roblox's review."""
+import asyncio
+import base64
+import hashlib
+import os
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("ASBOT_DATA", tempfile.mkdtemp())
+os.environ.setdefault("GUILD_ID", "1347984080842788914")
+
+from asbot import db, robloxauth as ra  # noqa: E402
+
+ENV = {"ROBLOX_CLIENT_ID": "123", "ROBLOX_CLIENT_SECRET": "shh", "PUBLIC_URL": "https://bot.example.app/"}
+
+
+def setup_env(**over):
+    for k in ("ROBLOX_CLIENT_ID", "ROBLOX_CLIENT_SECRET", "PUBLIC_URL", "RAILWAY_PUBLIC_DOMAIN"):
+        os.environ.pop(k, None)
+    os.environ.update({**ENV, **over})
+
+
+def test_configured_needs_all_three_and_railway_domain_works():
+    setup_env()
+    assert ra.configured() and ra.redirect_uri() == "https://bot.example.app/roblox/callback"
+    os.environ.pop("PUBLIC_URL")
+    assert not ra.configured()
+    os.environ["RAILWAY_PUBLIC_DOMAIN"] = "asbot-production.up.railway.app"
+    assert ra.configured() and ra.redirect_uri() == "https://asbot-production.up.railway.app/roblox/callback"
+    os.environ.pop("ROBLOX_CLIENT_SECRET")
+    assert not ra.configured()
+
+
+def test_testers_only_until_review():
+    setup_env()
+    s = {"oauth": False, "oauth_testers": [42]}
+    assert ra.offered_to(42, s) and not ra.offered_to(7, s)
+    assert ra.offered_to(7, {"oauth": True})
+    os.environ.pop("ROBLOX_CLIENT_ID")
+    assert not ra.offered_to(42, s) and not ra.offered_to(7, {"oauth": True})   # not set up = never shown
+
+
+def test_link_has_pkce_state_and_scopes():
+    setup_env()
+    url, state = ra.start(99, 1000.0)
+    q = {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
+    assert url.startswith(ra.AUTH_URL) and q["state"] == state and q["scope"] == "openid profile"
+    assert q["client_id"] == "123" and q["redirect_uri"] == "https://bot.example.app/roblox/callback"
+    row = db.one("SELECT * FROM oauth_pending WHERE state=?", state)
+    want = base64.urlsafe_b64encode(hashlib.sha256(row["verifier"].encode()).digest()).rstrip(b"=").decode()
+    assert q["code_challenge"] == want and q["code_challenge_method"] == "S256"
+    assert "shh" not in url                                   # the secret never leaves the server
+
+
+def test_state_is_one_time_and_expires():
+    setup_env()
+    _, s1 = ra.start(5, 1000.0)
+    assert ra.take(s1, 1001.0)["discord_id"] == 5
+    assert ra.take(s1, 1002.0) is None                        # used
+    _, s2 = ra.start(5, 2000.0)
+    assert ra.take(s2, 2000.0 + ra.TTL + 1) is None           # too old
+    _, s3 = ra.start(6, 3000.0)
+    _, s4 = ra.start(6, 3001.0)                               # a new click: the older link stops working
+    assert ra.take(s3, 3002.0) is None and ra.take(s4, 3002.0)["discord_id"] == 6
+    assert ra.take("", 1.0) is None and ra.take("x" * 500, 1.0) is None
+
+
+class FakeResp:
+    def __init__(self, status, data):
+        self.status, self.data = status, data
+
+    async def json(self):
+        return self.data
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class FakeSession:
+    def __init__(self, token_status=200, info=None):
+        self.token_status, self.info, self.sent = token_status, info, {}
+
+    def post(self, url, data=None):
+        self.sent = data
+        return FakeResp(self.token_status, {"access_token": "tok"} if self.token_status == 200 else {})
+
+    def get(self, url, headers=None):
+        assert headers["Authorization"] == "Bearer tok"
+        return FakeResp(200 if self.info else 401, self.info or {})
+
+
+def test_who_reads_id_and_name():
+    setup_env()
+    s = FakeSession(info={"sub": "1234567", "preferred_username": "Builderman", "name": "Bob"})
+    assert asyncio.run(ra.who(s, "code1", "ver1")) == (1234567, "Builderman")
+    assert s.sent["code_verifier"] == "ver1" and s.sent["grant_type"] == "authorization_code"
+    assert asyncio.run(ra.who(FakeSession(token_status=400), "c", "v")) is None
+    assert asyncio.run(ra.who(FakeSession(info={"name": "no sub"}), "c", "v")) is None
+
+
+def test_callback_page_cancel_expired_and_success():
+    """The real web page (cogs/webauth.py) on a local test server, Roblox + Discord faked."""
+    from types import SimpleNamespace as NS
+    from unittest import mock
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from asbot.cogs import webauth, verify
+    setup_env()
+    member = NS(id=77)
+    bot = NS(guild_id=1, get_guild=lambda gid: NS(get_member=lambda uid: member if uid == 77 else None))
+    cog = webauth.WebAuth(bot)
+    done = []
+
+    async def fake_done(client, m, rid, name, state):
+        done.append((m.id, rid, name))
+
+    async def go():
+        app = web.Application()
+        app.add_routes([web.get(ra.CALLBACK, cog.callback), web.get("/privacy", cog.privacy)])
+        async with TestClient(TestServer(app)) as c:
+            r = await c.get(ra.CALLBACK + "?error=access_denied")
+            assert r.status == 200 and "Nothing was linked" in await r.text()
+            r = await c.get(ra.CALLBACK + "?state=nope&code=x")
+            assert r.status == 400 and "expired" in await r.text()
+            _, state = ra.start(77, db.now())
+            with mock.patch.object(ra, "who", mock.AsyncMock(return_value=(555, "Pilot<b>"))),                     mock.patch.object(verify, "oauth_done", fake_done):
+                r = await c.get(f"{ra.CALLBACK}?state={state}&code=abc")
+                body = await r.text()
+            assert r.status == 200 and "verified" in body and "Pilot&lt;b&gt;" in body and "<b>" not in body.split("<h1")[1][:80]
+            assert done == [(77, 555, "Pilot<b>")]
+            r = await c.get(f"{ra.CALLBACK}?state={state}&code=abc")      # same link twice: refused
+            assert r.status == 400
+            assert "password" in await (await c.get("/privacy")).text()
+        from asbot import core
+        if core._session:
+            await core._session.close()
+    asyncio.run(go())
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)

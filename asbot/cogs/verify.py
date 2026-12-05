@@ -1,9 +1,10 @@
-"""Roblox verify (code in profile About), welcome panel, ping-roles panel.
+"""Roblox verify, the #rules-and-verify card (welcome, rules, verify + ping menus).
 
-Verify: member enters their Roblox username -> bot gives a short code -> they paste it
-in their Roblox profile About -> bot checks the public profile -> link saved,
-Traveler role given, Unverified removed, nickname set to the Roblox name.
-No keys or OAuth needed. Members already verified by Bloxlink keep their roles.
+Verify, two ways (both end in link_member: link saved, Traveler, Unverified off, nickname = Roblox name):
+  * Sign in with Roblox (asbot/robloxauth.py + cogs/webauth.py): 2 clicks, no codes. Shown when the Roblox app is
+    set up (testers only until Roblox reviews it: config `verify`).
+  * Other way: Roblox username -> short code -> paste it in the Roblox profile About -> bot checks it. Always there
+    (under-13 Roblox accounts can't use Roblox sign-in).
 """
 from __future__ import annotations
 
@@ -12,10 +13,12 @@ import random
 import discord
 from discord.ext import commands
 
-from .. import cards, db, timeline, ui
+from .. import cards, db, robloxauth, timeline, ui
 from ..core import (cfg, channel, embed, log_card, log_staff, main_guild_id, role, role_named, roblox_headshot,
                     roblox_user, roblox_user_by_name)
 from ..panels import drop_panel
+
+WAITING: dict[str, discord.Interaction] = {}   # sign-in state -> the private "Link your Roblox" reply (15 min max)
 
 WORDS = ["runway", "taxi", "gate", "cabin", "jet", "tower", "cargo", "radar", "flaps", "pilot",
          "hangar", "apron", "boarding", "terminal", "jetway", "cockpit", "landing", "takeoff"]
@@ -63,28 +66,73 @@ class CheckView(discord.ui.View):
         await finish_link(interaction, row["roblox_id"], row["roblox_name"])
 
 
-async def finish_link(interaction: discord.Interaction, roblox_id: int, roblox_name: str):
-    member = interaction.user
+async def link_member(client, member: discord.Member, roblox_id: int, roblox_name: str, via: str) -> list[str]:
+    """Both verify ways end here: save the link, roles + nickname, log, welcome DM. Returns problems."""
     db.run("DELETE FROM pending_verify WHERE discord_id=?", member.id)
     db.run("INSERT INTO links VALUES(?, ?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET roblox_id=excluded.roblox_id, "
            "roblox_name=excluded.roblox_name, linked_at=excluded.linked_at", member.id, roblox_id, roblox_name, db.now())
     problems = await apply_verified(member, roblox_id, roblox_name)
-    e = embed("You're verified", f"Linked to **{roblox_name}**. You can remove the code from your About now.")
+    timeline.add(member.id, "member", f"Verified as {roblox_name} ({via})")
+    await log_staff(member.guild, "", kind="Verifications", event="verified", embed=log_card(
+        "Verified", f"{member.mention} as [{roblox_name}](https://www.roblox.com/users/{roblox_id}/profile) "
+        f"(`{roblox_id}`) · {via}", tone="good", user=member))
+    await welcome_dm(member)
+    client.dispatch("roblox_linked", member, roblox_id)
+    return problems
+
+
+async def verified_embed(roblox_id: int, roblox_name: str, problems: list[str], extra: str = "") -> discord.Embed:
+    e = embed("You're verified ✅", f"Linked to **{roblox_name}**.{extra}")
     thumb = await roblox_headshot(roblox_id)
     if thumb:
         e.set_thumbnail(url=thumb)
     if problems:
         e.add_field(name="Heads up", value="\n".join(problems), inline=False)
-    roles_ch = channel(member.guild, "welcome")
-    if roles_ch:
-        e.add_field(name="Next", value=f"Pick your ping roles in {roles_ch.mention}.", inline=False)
+    return e
+
+
+async def finish_link(interaction: discord.Interaction, roblox_id: int, roblox_name: str):
+    problems = await link_member(interaction.client, interaction.user, roblox_id, roblox_name, "code in About")
+    e = await verified_embed(roblox_id, roblox_name, problems, " You can remove the code from your About now.")
     await interaction.followup.send(embed=e, ephemeral=True)
-    timeline.add(member.id, "member", f"Verified as {roblox_name}")
-    await log_staff(member.guild, "", kind="Verifications", event="verified", embed=log_card(
-        "Verified", f"{member.mention} as [{roblox_name}](https://www.roblox.com/users/{roblox_id}/profile) (`{roblox_id}`)",
-        tone="good", user=member))
-    await welcome_dm(member)
-    interaction.client.dispatch("roblox_linked", member, roblox_id)
+
+
+async def oauth_done(client, member: discord.Member, roblox_id: int, roblox_name: str, state: str) -> None:
+    """Called by the web page after Roblox said who they are. Turns their private reply into the ✅ card."""
+    inter = WAITING.pop(state, None)
+    problems = await link_member(client, member, roblox_id, roblox_name, "Sign in with Roblox")
+    if inter:
+        try:
+            await inter.edit_original_response(embed=await verified_embed(roblox_id, roblox_name, problems), view=None)
+        except discord.HTTPException:
+            pass                                  # reply older than 15 min or dismissed: the welcome DM still went
+
+
+class OtherWayButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="Other way (code in your Roblox bio)", style=discord.ButtonStyle.secondary)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(UsernameModal())
+
+
+async def ask_link(interaction: discord.Interaction) -> None:
+    """Sign in with Roblox when it's on for this member, else straight to the code-in-About form."""
+    if not robloxauth.offered_to(interaction.user.id, cfg().get("verify")):
+        return await interaction.response.send_modal(UsernameModal())
+    url, state = robloxauth.start(interaction.user.id, db.now())
+    v = discord.ui.View(timeout=robloxauth.TTL)
+    v.add_item(discord.ui.Button(label="Sign in with Roblox", url=url))
+    v.add_item(OtherWayButton())
+    e = embed("Link your Roblox",
+              "**1.** Press **Sign in with Roblox** (it opens roblox.com)\n"
+              "**2.** Press **Allow**\n"
+              "**3.** Come back here. That's it!\n\n"
+              "-# We only see your Roblox name and id, never your password. The button works once, for 10 minutes.")
+    await interaction.response.send_message(embed=e, view=v, ephemeral=True)
+    WAITING[state] = interaction
+    for s in [s for s, i in WAITING.items() if i.is_expired()]:
+        WAITING.pop(s, None)
 
 
 async def welcome_dm(member: discord.Member) -> None:
@@ -141,7 +189,7 @@ async def start_verify(interaction: discord.Interaction):
         return await interaction.response.send_message(
             "You're already verified, nothing to do. You can still link your Roblox account here so "
             "support can see it in your tickets.", view=LinkAnywayView(), ephemeral=True)
-    await interaction.response.send_modal(UsernameModal())
+    await ask_link(interaction)
 
 
 class VerifyButton(discord.ui.Button):
@@ -163,9 +211,12 @@ class HelpButton(discord.ui.Button):
         await interaction.response.send_message(view=help_card(), files=cards.files_for("help"), ephemeral=True)
 
 
+CARD_BANNERS = ("welcome", "rules", "verify")
+
+
 class WelcomeCard(cards.CardView):
-    """rules-and-verify, one message: the welcome card, then one card that reads top to bottom:
-    rules -> get started (verify + help) -> pings and platform menus."""
+    """#rules-and-verify, one message, three cards that read top to bottom (Kian's pictures, 2026-12-05):
+    Welcome (what this place is + Play) -> Rules -> Verify (Link Roblox, what you get, pings + platform menus)."""
 
     def __init__(self, guild: discord.Guild | None = None):
         w = cfg()["welcome"]
@@ -174,17 +225,19 @@ class WelcomeCard(cards.CardView):
         menus = [cards.row(RoleGroupSelect(g)) for g, (key, _, _) in ROLE_GROUPS.items() if cfg().get(key)]
         super().__init__(
             cards.container(cards.title(w["title"], w["intro"]),
+                            cards.text(w.get("what", "")) if w.get("what") else None,
                             cards.row(*links) if links else None, banner_name="welcome"),
-            cards.container(cards.title("Rules"), cards.text(rules),
-                            cards.small("Breaking the rules can mean a strike, a timeout or a ban."),
-                            cards.divider(big=True),
-                            cards.title("Get started", "You can chat everywhere already. Two optional extras:"),
-                            cards.text("**1.** Press **Link Roblox** for the Traveler role and your /profile card\n"
-                                       "**2.** Pick what pings you and what you play on"),
+            cards.container(cards.title("Rules", "Short and simple. Please read them once."),
+                            cards.text(rules),
+                            cards.small("Breaking the rules can mean a strike, a timeout or a ban."), banner_name="rules"),
+            cards.container(cards.title("Verify", "Link your Roblox account so everyone knows who you are in game."),
+                            cards.text("**You get:** the **Traveler** role · your Roblox name as your nickname · "
+                                       "your **/profile** card · the right to apply for staff"),
                             cards.row(VerifyButton(), HelpButton()),
                             cards.divider(),
                             *menus,
-                            cards.small("You can change these any time."), banner_name="rules"))
+                            cards.small("Pick what pings you and what you play on. Change it any time."),
+                            banner_name="verify"))
 
 
 class LinkAnywayView(discord.ui.View):
@@ -193,7 +246,7 @@ class LinkAnywayView(discord.ui.View):
 
     @discord.ui.button(label="Link my Roblox account", style=discord.ButtonStyle.secondary)
     async def link(self, interaction: discord.Interaction, _):
-        await interaction.response.send_modal(UsernameModal())
+        await ask_link(interaction)
 
 
 # Role menus under the verify panel in rules-and-verify. "pings" lets you pick several, "platform" one.
@@ -250,7 +303,7 @@ class Verify(commands.Cog):
         if guild is None:
             return
         await cards.post_card("welcome", channel(guild, "welcome"), WelcomeCard(guild),
-                              banners=("welcome", "rules"))
+                              banners=CARD_BANNERS)
         await drop_panel(guild, "roles")   # roles used to be a second message; now part of the welcome one
 
     @commands.Cog.listener()

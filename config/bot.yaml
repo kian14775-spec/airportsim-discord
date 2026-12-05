@@ -12,6 +12,7 @@ welcome:
   title: Welcome to Airport Simulator
   intro: >-
     The official community for Airport Simulator on Roblox.
+  what: Chat with other players, get help, show off your liveries and hear about updates first.
   rules:
     - Be respectful. No harassment, hate speech or discrimination.
     - No spam, self-promo or advertising outside the channels made for it.
@@ -24,6 +25,14 @@ welcome:
   links:
     Play the game: https://www.roblox.com/games/96895507707354
     Roblox group: https://www.roblox.com/communities/35719109
+
+# Verify (cogs/verify.py + asbot/robloxauth.py). Sign in with Roblox shows only when the Roblox OAuth app is set
+# up (Railway: ROBLOX_CLIENT_ID, ROBLOX_CLIENT_SECRET, a public domain). Until Roblox reviews the app it is
+# private (max 10 different people) -> only oauth_testers see it. After the review: oauth: true = everyone.
+# The code-in-About way always stays as "Other way" (under-13 Roblox accounts can't use Roblox sign-in).
+verify:
+  oauth: false
+  oauth_testers: [1324764902451314698]   # Kian
 
 # Ping roles in the roles menu (layout role keys)
 ping_roles:

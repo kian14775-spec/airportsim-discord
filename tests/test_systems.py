@@ -212,7 +212,9 @@ def test_cards_have_no_side_stripe_and_rules_are_whole():
     assert any("#chat. What do you do" in q for q in qs)
     from asbot.cogs import verify
     view = verify.WelcomeCard()
-    assert len(view.children) == 2                               # welcome + (rules -> get started -> menus)
+    assert len(view.children) == 3                               # welcome -> rules -> verify (+ menus), 12-05
+    assert verify.CARD_BANNERS == ("welcome", "rules", "verify")
+    assert all((cards.BANNERS / f"{b}.png").exists() for b in verify.CARD_BANNERS)
     ids = [getattr(i, "custom_id", None) for i in view.walk_children()]
     assert "asbot:verify:start" in ids and "asbot:welcome:help" in ids
     assert not hasattr(points, "bar")                             # Kian: no progress bar on the board
