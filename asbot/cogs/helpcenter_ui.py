@@ -15,6 +15,7 @@ from .. import cards, helpcenter as hc, ui
 from ..core import channel, is_staff, log
 
 MORE = "_more"
+PICKER_ANSWERS = {"livery_templates", "custom_livery_how"}   # answers that carry the template menu itself
 ACTIONS = {"bug": "Report it", "report": "Report a player", "appeal": "Appeal", "apply": "Apply"}
 BUTTONS = {"fix": ("That fixed it", discord.ButtonStyle.success),
            "still": ("Still not working", discord.ButtonStyle.secondary),
@@ -59,7 +60,11 @@ def answer_card(aid: str, topic: str, guild) -> cards.CardView:
     else:
         buttons = [HCButton("fix", topic, aid), HCButton("still", topic, aid)]
     buttons.append(HCButton("back", topic, ""))
-    return _card(cards.title(a["title"]), cards.text(hc.render(a["text"], guild)[:3500]),
+    extra = []
+    if aid in PICKER_ANSWERS:   # 12-05 ticket 0046: the templates post is locked, members read "only moderators"
+        from .community import LiveryPick
+        extra.append(cards.row(LiveryPick()))
+    return _card(cards.title(a["title"]), cards.text(hc.render(a["text"], guild)[:3500]), *extra,
                  cards.row(*[b for b in buttons if b is not None]))
 
 

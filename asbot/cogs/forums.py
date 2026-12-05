@@ -1,7 +1,7 @@
 """Player Hub forums: feedback, rp-servers and liveries.
 
 Feedback: /suggest and /bug check for similar posts first, new posts get the New tag,
-titles show live votes ("[+42] Add the A350"), and staff get a weekly top-10.
+titles stay clean (no vote numbers, Dalz 12-05), and staff get a weekly top-10.
 RP servers: /rp create makes one tidy post per owner; posts quiet for 30 days get a
 "still active?" ping and are archived 7 days later.
 Liveries: Showcase posts without an image get a reminder; during Livery of the Month
@@ -208,8 +208,8 @@ class Forums(commands.Cog):
         fb = channel(self.guild, "feedback")
         if not th or not fb or th.parent_id != fb.id or p.message_id != th.id:
             return
-        n = await votes(th)
-        rename_soon(th, (f"[+{n}] " if n else "") + base_title(th.name))
+        if VOTE_PREFIX.match(th.name):   # Dalz 12-05: no vote numbers in titles; an old "[+4]" goes on the next vote
+            rename_soon(th, base_title(th.name))
 
     # ---------- timers ----------
     @tasks.loop(hours=6)

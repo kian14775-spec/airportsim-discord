@@ -254,8 +254,9 @@ answers:
 - id: livery_templates
   title: Where are the livery templates?
   text: |
+    - **Right here:** pick a plane or vehicle in the menu below and you get its template + an example.
     - In game: open the livery editor and press **TEMPLATE**.
-    - In Discord: the **Livery templates** post in {#liveries}.
+    - In Discord: the **Livery templates** post in {#liveries} (use its menu: the post is closed for replies, that's normal).
   examples: [where are the templates, where do i get the livery template, livery template link, download template,
              template for 737, a320 template, find the template]
   must: [[template, templates]]
