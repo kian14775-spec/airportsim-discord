@@ -110,7 +110,7 @@ categories:
     channels:
       - {key: control_tower, name: control-tower, was: [control-tower, "🛰・control-tower"], topic: "Live safety incidents in the main server (raids, hacked accounts, reports): claim, act, resolve."}
       - {key: ops_log,       name: staff-actions, was: [ops-log, "📜・staff-actions"], perms: opslog, topic: "A record of every action staff and the bot take, so anything can be checked later. Read-only."}
-      - {key: member_log,    name: chat-log, was: [member-log, "👁・chat-log"], perms: tower, topic: "Deleted and edited messages, joins and leaves in the main server (from launch day). Read-only."}
+      - {key: member_log,    name: chat-log, was: [member-log, "👁・chat-log"], perms: tower, topic: "Deleted and edited messages, joins and leaves in the main server. Read-only."}
 
   - key: hq_mgmt
     name: LEADERSHIP

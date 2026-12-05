@@ -202,10 +202,10 @@ def test_unlisted_overwrites_survive_an_apply():
     media.overwrites[traveler] = (0, 0)                                                            # drift
     devlogs.overwrites[EVERYONE] = (0, 0)                                                          # drift
     lay2 = copy.deepcopy(lay)
-    next(c for cat in lay2.categories for c in cat.channels if c.key == "stats").topic = "New topic"
+    next(c for cat in lay2.categories for c in cat.channels if c.key == "socials").topic = "New topic"
     p = plan(lay2, snap, state)
     texts = {a.key: a for a in p.changes}
-    assert set(texts) == {"chat", "media", "devlogs", "stats"}, [a.text for a in p.changes]
+    assert set(texts) == {"chat", "media", "devlogs", "socials"}, [a.text for a in p.changes]
     assert texts["chat"].text == "~ #general: perms (@everyone)"
     assert texts["chat"].details[0] == "@everyone: allow -manage_events"
     assert texts["chat"].details[-1] == "left as they are: @Server Booster"

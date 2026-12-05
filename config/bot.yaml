@@ -365,9 +365,9 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   # Launch-day switches (fresh start). Off while only Kian + Dalz build in HQ.
   mirror_enforce: false                  # true = main team roles follow HQ only (hand-given ones are removed)
   lock_door: false                       # true = anyone joining HQ who wasn't hired is removed
-  desks_live: false                      # true = new tickets go to the HQ desks (help-desk, reports, appeals) instead of #inbox
-  tower_only: false                      # true = raids/anti-nuke/hacked cards go to HQ #control-tower only, not main #alerts
-  logs_to_hq: false                      # true = main #alerts/#actions -> HQ #staff-actions, #activity -> HQ #chat-log
+  desks_live: true                       # ON 2026-12-05 (Kian: move staff work to HQ now) - true = new tickets go to the HQ desks (help-desk, reports, appeals) instead of #inbox
+  tower_only: true                       # ON 2026-12-05 - true = raids/anti-nuke/hacked cards go to HQ #control-tower only, not main #alerts
+  logs_to_hq: true                       # ON 2026-12-05 - true = main #alerts/#actions -> HQ #staff-actions, #activity -> HQ #chat-log
   crew_work: false                       # true = Missions, the Media desk and the Monday reports run (step 10)
   # (all 6 switches above also turn on for good when Kian presses Launch: core.LAUNCH_SWITCHES)
   # Launch day (asbot/launch.py + cogs/launch.py, step 8 part 3): /launch preview, /launch go in Staff HQ.

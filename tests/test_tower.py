@@ -404,7 +404,7 @@ def test_guard_contain_opens_staff_nuke():
     with mock.patch.object(gmod, "log_staff", new=mock.AsyncMock()) as ls, \
             mock.patch.object(gmod, "alert_ping", return_value=("", None)), \
             mock.patch.object(gmod, "log_card", return_value=None), \
-            mock.patch.object(gmod, "is_staff", return_value=False):
+            mock.patch.object(gmod, "is_staff", return_value=False),             mock.patch.object(gmod, "switch", return_value=False):
         run(gc.contain(g, SSEN, "5 bans in 10 s"))
         run(gc.contain(g, 4242, "a stranger"))
     assert [r[0] for r in t.raised] == ["staff_nuke", "nuke"]
@@ -439,7 +439,7 @@ def test_wiring():
     assert "@guarded" in (ROOT / "asbot/cogs/tower.py").read_text(encoding="utf-8")
     assert tw.settings()["bans_per_hour"] == 5 and tw.settings()["idle_min"] == 30
     from asbot.core import cfg
-    assert cfg()["hq"]["tower_only"] is False
+    assert cfg()["hq"]["tower_only"] is True        # on early 2026-12-05 (staff work moved to Staff HQ)
     g = (ROOT / "asbot/cogs/guard.py").read_text(encoding="utf-8")
     for hook in ('self.tower("hacked"', 'self.tower("raid"', '"staff_nuke" if staffish', "tw.note_noise("):
         assert hook in g, hook

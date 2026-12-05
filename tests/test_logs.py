@@ -28,10 +28,13 @@ def audit(action, user_id=1, target_id=2, bot=False, reason=None):
     return NS(action=action, user_id=user_id, user=NS(bot=bot), target=NS(id=target_id), reason=reason)
 
 
-def test_three_channels_in_the_layout():
-    logs = next(c for c in model.load(ROOT / "layout" / "server.yaml").categories if c.key == "logs_cat")
-    assert {c.key: c.name for c in logs.channels} == {"log_security": "alerts", "log_mod": "actions", "log_messages": "activity"}
-    assert set(core.LOG_CHANNELS.values()) == {c.key for c in logs.channels}
+def test_three_log_keys_all_go_to_staff_hq():
+    # 2026-12-05: main LOGS moved to Staff HQ (logs_to_hq on); the old channels sit in the main ARCHIVE, not the yaml
+    lay = model.load(ROOT / "layout" / "server.yaml")
+    keys = {c.key for cat in lay.categories for c in cat.channels} | {c.key for c in lay.categories}
+    assert not keys & {"logs_cat", "log_security", "log_mod", "log_messages", "staff", "staff_chat", "stats", "inbox"}
+    assert set(core.LOG_CHANNELS.values()) == {"log_security", "log_mod", "log_messages"} == set(core.HQ_LOGS)
+    assert core.cfg()["hq"]["logs_to_hq"] is True
 
 
 def test_routing():

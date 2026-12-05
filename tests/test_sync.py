@@ -51,8 +51,8 @@ def test_manual_topic_survives_every_apply():
     yaml_topic = media.topic
     media.topic = "Hand-written topic"                            # staff edit it in Discord
     for n in range(3):                                           # each apply has some other yaml change
-        p = apply(with_topic("stats", f"Stats topic {n}"), snap)
-        assert [a.key for a in p.changes] == ["stats"], [a.text for a in p.changes]
+        p = apply(with_topic("socials", f"Socials topic {n}"), snap)
+        assert [a.key for a in p.changes] == ["socials"], [a.text for a in p.changes]
         assert p.kept and "media topic" in p.kept[0]
         assert media.topic == "Hand-written topic"
         assert sync.load_applied(G)["ch:media"]["topic"] == yaml_topic   # the yaml's value, not the hand edit

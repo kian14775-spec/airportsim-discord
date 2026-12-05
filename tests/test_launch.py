@@ -47,15 +47,20 @@ def run(c):
 # ---------- switches + logs ----------
 def test_switches_off_until_launch_then_on_for_good():
     fresh()
-    for s in core.LAUNCH_SWITCHES:
-        assert core.switch(s) is False, s
-    assert core.switch("not_a_switch") is False
-    db.kv_set("hq:launched", NOW)
-    assert all(core.switch(s) for s in core.LAUNCH_SWITCHES)
-    assert core.switch("not_a_switch") is False, "only the launch switches"
-    db.kv_set("hq:launched", None)
-    hq = dict(core.cfg()["hq"])
-    with mock.patch.object(core, "cfg", return_value={**core.cfg(), "hq": {**hq, "desks_live": True}}):
+    real = core.cfg()
+    # 2026-12-05 Kian: staff work moved to HQ early = these 3 on in config; the fresh-start ones wait for Launch
+    assert all(real["hq"][s] for s in ("desks_live", "tower_only", "logs_to_hq"))
+    assert not any(real["hq"][s] for s in ("mirror_enforce", "lock_door", "crew_work"))
+    hq = {**real["hq"], **{s: False for s in core.LAUNCH_SWITCHES}}
+    with mock.patch.object(core, "cfg", return_value={**real, "hq": hq}):
+        for s in core.LAUNCH_SWITCHES:
+            assert core.switch(s) is False, s
+        assert core.switch("not_a_switch") is False
+        db.kv_set("hq:launched", NOW)
+        assert all(core.switch(s) for s in core.LAUNCH_SWITCHES)
+        assert core.switch("not_a_switch") is False, "only the launch switches"
+        db.kv_set("hq:launched", None)
+    with mock.patch.object(core, "cfg", return_value={**real, "hq": {**hq, "desks_live": True}}):
         assert core.switch("desks_live") and not core.switch("tower_only"), "config still works before launch"
 
 
@@ -72,7 +77,9 @@ def test_main_logs_move_to_hq_after_launch():
 
     with mock.patch.object(core, "channel", side_effect=fake_channel), \
             mock.patch.object(core.discord, "TextChannel", Text):
-        before = core.log_channel(main, "Messages")
+        real = core.cfg()
+        with mock.patch.object(core, "cfg", return_value={**real, "hq": {**real["hq"], "logs_to_hq": False}}):
+            before = core.log_channel(main, "Messages")          # switch off: main keeps its own log channel
         db.kv_set("hq:launched", NOW)
         after = {k: core.log_channel(main, k) for k in ("Security", "Moderation", "Messages")}
         other = core.log_channel(NS(id=999, _state=None), "Moderation")
@@ -150,9 +157,9 @@ def test_run_does_the_steps_in_order_and_resumes():
 def test_switch_step_turns_everything_on():
     fresh()
     c = lmod.Launch.__new__(lmod.Launch)
-    assert not core.switch("desks_live")
+    assert not core.switch("lock_door") and not core.switch("mirror_enforce")   # the fresh-start ones wait for Launch
     run(c.step_switches(None, None))
-    assert core.switch("desks_live") and core.switch("lock_door") and core.launched()
+    assert core.switch("desks_live") and core.switch("lock_door") and core.switch("mirror_enforce") and core.launched()
 
 
 def test_wiring():

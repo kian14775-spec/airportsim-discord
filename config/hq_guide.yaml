@@ -114,7 +114,7 @@ handbook:
     preview: Tickets, replies, reports, appeals, the Control Tower.
     sections:
       - ["What Support does", "We answer every player who asks for help, check reports about players, and handle safety incidents in the main server."]
-      - ["Tickets", "From launch day every ticket is a post in {#help_desk}. Press **Take next ticket** to get the oldest one you're allowed to handle. You type in the post; the bot sends it to the player. Start a message with `//` for a staff-only note."]
+      - ["Tickets", "Every ticket is a post in {#help_desk}. Press **Take next ticket** to get the oldest one you're allowed to handle. You type in the post; the bot sends it to the player. Start a message with `//` for a staff-only note."]
       - ["Replies", "Aim to answer within 2 hours. Friendly, short, no blame. Stuck? Press **Ask a dev**. A bug? **Send to QA**."]
       - ["Closing", "Press **Close** and pick how it was solved. The player rates it 1 to 5. Fixed it with an answer others will need? Save it as an instant answer."]
       - ["Reports and appeals", "Reports about players are in {#reports}: check the proof, act with a reason, close. Appeals in {#appeals} are for Senior Support and up, and never for the person who gave the punishment."]
@@ -180,7 +180,7 @@ guides:
     todo: Check what happened when someone asks "who did this?". Spot a wrong action? Raise it.
   member_log:
     title: About this channel
-    what: What people deleted or edited in the main server, and who joined or left. It starts on launch day.
+    what: What people deleted or edited in the main server, and who joined or left.
     who: Support and Management. Read-only.
     todo: Use it to check a report ("what did they say before they deleted it?"). Never share it outside Staff HQ.
   management:
