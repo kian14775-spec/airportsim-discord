@@ -1,0 +1,482 @@
+"""Staff HQ v3 pictures, the "ops console" look (2026-12-05, Kian: no yellow, futuristic, like real analytics).
+
+Dark navy ground, one cyan accent, green = live, orange/red only for problems. No emojis, no banners.
+Drawn at 2x and scaled down so edges stay smooth. Each function takes plain data and returns PNG bytes
+(about 40-80 ms, so a redraw after every change is cheap on Railway's free plan).
+"""
+from __future__ import annotations
+
+import io
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+FONTS = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+S = 2
+W = 1100
+PAD = 32
+
+BG = (10, 15, 22)
+PANEL = (16, 23, 33)
+PANEL2 = (22, 31, 45)
+LINE = (33, 45, 62)
+INK = (234, 240, 246)
+MUTED = (138, 151, 168)
+DIM = (82, 95, 113)
+CYAN = (91, 211, 245)
+GREEN = (52, 211, 153)
+ORANGE = (251, 146, 60)
+RED = (248, 113, 113)
+TEAM = {"support": (52, 211, 153), "qa": (96, 165, 250), "content": (251, 113, 133), "dev": (167, 139, 250)}
+TEAM_NAME = {"support": "SUPPORT", "qa": "QA", "content": "CONTENT", "dev": "DEV"}
+TEAM_ORDER = ("support", "qa", "content", "dev", None)
+DAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+
+
+@lru_cache(None)
+def _font(kind: str, size: int) -> ImageFont.FreeTypeFont:
+    name = {"label": "Michroma-Regular.ttf", "num": "Montserrat-Bold.ttf", "text": "RobotoCondensed-Regular.ttf"}[kind]
+    try:
+        return ImageFont.truetype(str(FONTS / name), size * S)
+    except OSError:
+        return ImageFont.load_default(size=size * S)
+
+
+def team_colour(team: str | None) -> tuple:
+    return TEAM.get(team or "", MUTED)
+
+
+class Canvas:
+    """Design units are 1100 px wide; everything is multiplied by S when drawn."""
+
+    def __init__(self, h: int, w: int = W):
+        self.w, self.h = w, h
+        self.im = Image.new("RGB", (w * S, h * S), BG)
+        self.d = ImageDraw.Draw(self.im, "RGBA")
+
+    def rect(self, x, y, w, h, fill=None, outline=None, r=12, width=1):
+        self.d.rounded_rectangle([x * S, y * S, (x + w) * S - 1, (y + h) * S - 1], radius=r * S,
+                                 fill=fill, outline=outline, width=width * S)
+
+    def line(self, pts, fill, width=1):
+        self.d.line([(x * S, y * S) for x, y in pts], fill=fill, width=max(1, int(width * S)), joint="curve")
+
+    def dot(self, x, y, r, fill, ring=None):
+        self.d.ellipse([(x - r) * S, (y - r) * S, (x + r) * S, (y + r) * S], fill=fill, outline=ring,
+                       width=S if ring else 0)
+
+    def text(self, x, y, s, kind, size, fill, anchor="lm"):
+        self.d.text((x * S, y * S), s, font=_font(kind, size), fill=fill, anchor=anchor)
+
+    def tw(self, s, kind, size) -> float:
+        return self.d.textlength(s, font=_font(kind, size)) / S
+
+    def fit(self, s, kind, size, maxw) -> str:
+        if self.tw(s, kind, size) <= maxw:
+            return s
+        while s and self.tw(s + "…", kind, size) > maxw:
+            s = s[:-1]
+        return s.rstrip() + "…"
+
+    def chip(self, x, y, label, colour, size=13) -> float:
+        """Outlined pill, centred on y. Returns its width."""
+        w = self.tw(label, "label", size) + 22
+        self.rect(x, y - 13, w, 26, fill=colour + (28,), outline=colour + (150,), r=13)
+        self.text(x + w / 2, y + 1, label, "label", size, colour, anchor="mm")
+        return w
+
+    def panel(self, x, y, w, h, title="", right=""):
+        self.rect(x, y, w, h, fill=PANEL, outline=LINE, r=16)
+        if title:
+            self.text(x + 22, y + 30, title, "label", 13, MUTED)
+        if right:
+            self.text(x + w - 22, y + 30, right, "text", 19, MUTED, anchor="rm")
+
+    def header(self, title, right="", sample=False, live=False) -> int:
+        self.text(PAD, 46, title, "label", 22, INK)
+        x = self.w - PAD
+        if right:
+            self.text(x, 46, right, "num", 26, INK, anchor="rm")
+            x -= self.tw(right, "num", 26) + 16
+        if live:
+            self.dot(x - 6, 46, 6, GREEN)
+            x -= 28
+        if sample:
+            self.text(x, 47, "SAMPLE DATA", "label", 11, DIM, anchor="rm")
+        self.line([(PAD, 88), (self.w - PAD, 88)], LINE)
+        return 108
+
+    def png(self) -> bytes:
+        im = self.im.resize((self.w, self.h), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "PNG", optimize=True)
+        return buf.getvalue()
+
+
+def spark(c: Canvas, x, y, w, h, vals, colour=CYAN):
+    if len(vals) < 2:
+        return
+    top = max(vals) or 1
+    pts = [(x + i * w / (len(vals) - 1), y + h - (v / top) * h) for i, v in enumerate(vals)]
+    c.d.polygon([(px * S, py * S) for px, py in pts + [(x + w, y + h), (x, y + h)]], fill=colour + (34,))
+    c.line(pts, colour + (230,), 2)
+    c.dot(*pts[-1], 3.5, colour)
+
+
+def ago(hours: float | None) -> tuple[str, tuple]:
+    if hours is None:
+        return "never", RED
+    if hours < 1:
+        return "now", GREEN
+    if hours < 24:
+        return f"{int(hours)}h ago", INK
+    days = int(hours // 24)
+    return f"{days}d ago", RED if days >= 10 else ORANGE if days >= 5 else INK
+
+
+def hh(h: int) -> str:
+    return f"{h % 24:02d}:00"
+
+
+# ---------------------------------------------------------------- Ops Center (#ops-center, live)
+@dataclass
+class OnDuty:
+    name: str
+    team: str | None
+    rank: str
+    local: str              # "19:33"
+    minutes_on: int
+    doing: str = ""         # "Ticket 0041", "" = free
+
+
+@dataclass
+class Ops:
+    clock: str                              # "14:33 UTC"
+    now_hour: float                         # 14.55
+    on: list[OnDuty]
+    queue: dict[str, int]                   # {"tickets": 4, "bugs": 2, "incidents": 1}
+    first_reply_min: int | None
+    staff_total: int
+    today: list[int]                        # people on, per UTC hour today
+    forecast: list[int]                     # people usually on, per UTC hour (staff profiles)
+    on_spark: list[int] = field(default_factory=list)
+    queue_spark: list[int] = field(default_factory=list)
+    sample: bool = False
+
+
+def next_gap(forecast: list[int], now_hour: float, ahead: int = 12) -> tuple[int, int] | None:
+    start = None
+    for i in range(int(now_hour) + 1, int(now_hour) + 1 + ahead):
+        empty = forecast[i % 24] == 0
+        if empty and start is None:
+            start = i
+        elif not empty and start is not None:
+            return start, i
+    return (start, int(now_hour) + 1 + ahead) if start is not None else None
+
+
+def ops_center(o: Ops) -> bytes:
+    rows = o.on[:5]
+    now_h = 64 + max(1, len(rows)) * 60 + (34 if len(o.on) > 5 else 0)
+    h = 108 + 150 + 22 + now_h + 22 + 268 + PAD
+    c = Canvas(h)
+    y = c.header("OPS CENTER", o.clock, o.sample, live=True)
+
+    # KPI tiles
+    q = sum(o.queue.values())
+    done_h = int(o.now_hour) + 1
+    covered = sum(1 for i in range(done_h) if o.today[i] > 0)
+    tiles = [("ON DUTY", str(len(o.on)), f"of {o.staff_total} staff", GREEN if o.on else MUTED, o.on_spark),
+             ("QUEUE", str(q), "waiting for staff" if q else "all clear", INK if q else GREEN, []),
+             ("FIRST REPLY", f"{o.first_reply_min}m" if o.first_reply_min is not None else "-", "median, last 24 h",
+              ORANGE if (o.first_reply_min or 0) > 60 else INK, []),
+             ("COVERED TODAY", f"{covered}/{done_h}h", "hours with someone on",
+              GREEN if covered == done_h else INK, [])]
+    tw = (c.w - 2 * PAD - 3 * 16) / 4
+    for i, (label, val, sub, col, sp) in enumerate(tiles):
+        x = PAD + i * (tw + 16)
+        c.rect(x, y, tw, 150, fill=PANEL, outline=LINE, r=16)
+        c.text(x + 20, y + 28, label, "label", 12, MUTED)
+        c.text(x + 20, y + 78, val, "num", 46, col)
+        c.text(x + 20, y + 124, c.fit(sub, "text", 18, tw - 40), "text", 18, MUTED)
+        if sp:
+            spark(c, x + tw - 104, y + 56, 84, 40, sp)
+        if label == "QUEUE":
+            for j, (k, v) in enumerate(list(o.queue.items())[:3]):
+                c.text(x + tw - 20, y + 54 + j * 24, f"{v} {k if v != 1 else k.rstrip('s')}", "text", 17,
+                       INK if v else DIM, anchor="rm")
+    y += 150 + 22
+
+    # Who is on now
+    c.panel(PAD, y, c.w - 2 * PAD, now_h, "ON DUTY NOW", "local time · on for")
+    ry = y + 74
+    if not rows:
+        c.text(c.w / 2, ry + 4, "Nobody is signed on right now", "text", 22, MUTED, anchor="mm")
+    for p in rows:
+        col = team_colour(p.team)
+        c.dot(PAD + 32, ry, 6, GREEN)
+        c.text(PAD + 50, ry, c.fit(p.name, "num", 21, 230), "num", 21, INK)
+        cx = PAD + 50 + min(230, c.tw(p.name, "num", 21)) + 14
+        cw = c.chip(cx, ry, TEAM_NAME.get(p.team or "", "STAFF"), col)
+        c.text(cx + cw + 12, ry, p.rank, "text", 20, MUTED)
+        if p.doing:
+            c.rect(560, ry - 16, 8, 32, fill=CYAN + (200,), r=3)
+            c.text(578, ry, c.fit(p.doing, "text", 20, 250), "text", 20, INK)
+        else:
+            c.text(560, ry, "free", "text", 20, DIM)
+        hrs, mins = divmod(p.minutes_on, 60)
+        c.text(c.w - PAD - 150, ry, p.local, "num", 20, INK, anchor="rm")
+        c.text(c.w - PAD - 22, ry, f"{hrs}h {mins:02d}m" if hrs else f"{mins}m", "text", 20, MUTED, anchor="rm")
+        if p is not rows[-1]:
+            c.line([(PAD + 22, ry + 30), (c.w - PAD - 22, ry + 30)], LINE)
+        ry += 60
+    if len(o.on) > 5:
+        c.text(PAD + 50, ry - 4, f"+{len(o.on) - 5} more", "text", 19, MUTED)
+    y += now_h + 22
+
+    # Today, hour by hour (UTC): solid = people were on, outline = usually on later today
+    c.panel(PAD, y, c.w - 2 * PAD, 268, "TODAY · UTC", "")
+    lx = c.w - PAD - 22
+    for label, kind in (("gap", "gap"), ("usually on", "fore"), ("on", "on")):
+        lx -= c.tw(label, "text", 18)
+        c.text(lx, y + 30, label, "text", 18, MUTED)
+        lx -= 22
+        if kind == "on":
+            c.rect(lx, y + 23, 14, 14, fill=CYAN, r=3)
+        elif kind == "fore":
+            c.rect(lx, y + 23, 14, 14, outline=CYAN + (170,), r=3, width=1)
+        else:
+            c.rect(lx, y + 23, 14, 14, outline=RED + (200,), r=3, width=1)
+        lx -= 18
+    gx, gy, gw, gh = PAD + 22, y + 62, c.w - 2 * PAD - 44, 120
+    colw = gw / 24
+    top = max(4, max(o.today + o.forecast))
+    for i in range(24):
+        x = gx + i * colw + 3
+        bw = colw - 6
+        past = i < int(o.now_hour) or i == int(o.now_hour)
+        n = o.today[i] if past else o.forecast[i]
+        bh = max(6, gh * n / top) if n else 0
+        if past and n:
+            c.rect(x, gy + gh - bh, bw, bh, fill=CYAN + (110 + min(145, 36 * n),), r=4)
+        elif not past and n:
+            c.rect(x, gy + gh - bh, bw, bh, outline=CYAN + (170,), r=4, width=1)
+        if not n:
+            c.rect(x, gy + gh - 6, bw, 6, fill=(RED if past else RED[:3]) + (200 if past else 110,), r=2)
+        if i % 3 == 0:
+            c.text(x + bw / 2, gy + gh + 22, f"{i:02d}", "text", 17, DIM, anchor="mm")
+    nx = gx + o.now_hour / 24 * gw
+    c.line([(nx, gy - 8), (nx, gy + gh + 4)], INK + (220,), 2)
+    c.text(nx, gy - 18, "now", "text", 16, INK, anchor="mm")
+    gap = next_gap(o.forecast, o.now_hour)
+    msg, col = ((f"Next gap {hh(gap[0])}-{hh(gap[1])} UTC: nobody is usually on", ORANGE) if gap
+                else ("No gaps in the next 12 hours", GREEN))
+    c.text(gx, y + 268 - 30, msg, "text", 20, col)
+    return c.png()
+
+
+# ---------------------------------------------------------------- Roster (leaders, private view)
+@dataclass
+class RosterRow:
+    name: str
+    team: str | None
+    rank: str
+    local: str
+    usual: list[int]                # 24 flags, UTC
+    last_work_h: float | None
+    week: tuple[int, int]           # (active days, needed)
+    status: str = "off"             # on / off / leave
+
+
+def roster(rows: list[RosterRow], now_hour: float, sample: bool = False) -> bytes:
+    groups = [(t, [r for r in rows if r.team == t]) for t in TEAM_ORDER]
+    groups = [(t, g) for t, g in groups if g]
+    h = 108 + 40 + sum(44 + 52 * len(g) for _, g in groups) + PAD
+    c = Canvas(h)
+    on = sum(1 for r in rows if r.status == "on")
+    y = c.header("STAFF ROSTER", f"{len(rows)} staff · {on} on", sample)
+    cols = {"name": PAD + 34, "rank": 300, "local": 470, "usual": 560, "last": 900, "week": c.w - PAD - 8}
+    for k, label in (("name", "NAME"), ("rank", "RANK"), ("local", "LOCAL"), ("usual", "USUALLY ON (UTC)"),
+                     ("last", "LAST WORK")):
+        c.text(cols[k], y + 8, label, "label", 11, DIM)
+    c.text(cols["week"], y + 8, "WEEK", "label", 11, DIM, anchor="rm")
+    y += 40
+    uw = 310
+    for team, g in groups:
+        col = team_colour(team)
+        c.text(PAD, y + 22, TEAM_NAME.get(team or "", "OTHER"), "label", 12, col)
+        c.line([(PAD + c.tw(TEAM_NAME.get(team or "", "OTHER"), "label", 12) + 14, y + 22), (c.w - PAD, y + 22)], LINE)
+        y += 44
+        for r in g:
+            cy = y + 24
+            c.rect(PAD, y + 2, c.w - 2 * PAD, 46, fill=PANEL, r=10)
+            dot = {"on": GREEN, "leave": DIM}.get(r.status, None)
+            if dot:
+                c.dot(PAD + 16, cy, 5.5, dot)
+            else:
+                c.dot(PAD + 16, cy, 5.5, None, ring=DIM)
+            c.text(cols["name"], cy, c.fit(r.name, "num", 19, 250), "num", 19, INK)
+            c.text(cols["rank"], cy, "On leave" if r.status == "leave" else r.rank, "text", 19,
+                   MUTED if r.status != "leave" else DIM)
+            c.text(cols["local"], cy, r.local, "text", 19, INK)
+            cw = uw / 24
+            for i, f in enumerate(r.usual):
+                c.rect(cols["usual"] + i * cw + 1, cy - 9, cw - 2, 18, fill=(col + (200,)) if f else PANEL2, r=2)
+            nx = cols["usual"] + now_hour / 24 * uw
+            c.line([(nx, cy - 14), (nx, cy + 14)], INK, 1.5)
+            text, tcol = ("on leave", DIM) if r.status == "leave" else ago(r.last_work_h)
+            c.text(cols["last"], cy, text, "text", 19, tcol)
+            d, need = r.week
+            c.text(cols["week"], cy, f"{d}/{need}", "num", 19,
+                   GREEN if d >= need else (DIM if r.status == "leave" else ORANGE if d else RED), anchor="rm")
+            y += 52
+    return c.png()
+
+
+# ---------------------------------------------------------------- Staff card (one person)
+@dataclass
+class StaffCard:
+    name: str
+    team: str | None
+    rank: str
+    staff_no: str
+    since: str
+    manager: str
+    local: str
+    tz: str
+    languages: str
+    devices: str
+    week: tuple[int, int]
+    streak: int
+    last_work_h: float | None
+    first_reply_min: int | None
+    usual: list[list[int]]          # 7 x 24 flags, UTC, from their profile
+    actual: list[list[float]]       # 7 x 24 minutes on (0-60), last 4 weeks averaged
+    weeks8: list[int]               # active days per week, oldest first
+    mix: list[tuple[str, int]]      # work in the last 30 days
+    sample: bool = False
+
+
+def staff_card(p: StaffCard) -> bytes:
+    h = 108 + 560 + PAD
+    c = Canvas(h)
+    col = team_colour(p.team)
+    y = c.header("STAFF FILE", p.staff_no, p.sample)
+    # left: who
+    c.rect(PAD, y, 330, 560, fill=PANEL, outline=LINE, r=16)
+    initials = "".join(w[0] for w in p.name.split()[:2]).upper() or "?"
+    c.dot(PAD + 74, y + 78, 46, PANEL2, ring=col)
+    c.text(PAD + 74, y + 79, initials, "num", 30, col, anchor="mm")
+    c.text(PAD + 138, y + 64, c.fit(p.name, "num", 24, 180), "num", 24, INK)
+    c.text(PAD + 138, y + 96, f"{TEAM_NAME.get(p.team or '', 'Staff').title()} · {p.rank}", "text", 20, col)
+    facts = [("REPORTS TO", p.manager), ("LOCAL TIME", f"{p.local}  ({p.tz})"), ("ON STAFF SINCE", p.since),
+             ("LANGUAGES", p.languages), ("PLAYS ON", p.devices)]
+    fy = y + 160
+    for label, val in facts:
+        c.text(PAD + 26, fy, label, "label", 11, DIM)
+        c.text(PAD + 26, fy + 28, c.fit(val, "text", 21, 280), "text", 21, INK)
+        fy += 76
+    # right: numbers
+    rx = PAD + 330 + 20
+    rw = c.w - PAD - rx
+    d, need = p.week
+    last, lcol = ago(p.last_work_h)
+    kpis = [("THIS WEEK", f"{d}/{need}", "active days", GREEN if d >= need else ORANGE),
+            ("STREAK", f"{p.streak}", "green weeks", INK), ("LAST WORK", last, "real work, not chat", lcol),
+            ("FIRST REPLY", f"{p.first_reply_min}m" if p.first_reply_min is not None else "-", "median, 30 days", INK)]
+    kw = (rw - 3 * 12) / 4
+    for i, (label, val, sub, vcol) in enumerate(kpis):
+        x = rx + i * (kw + 12)
+        c.rect(x, y, kw, 118, fill=PANEL, outline=LINE, r=14)
+        c.text(x + 16, y + 26, label, "label", 10, MUTED)
+        c.text(x + 16, y + 64, c.fit(val, "num", 32, kw - 30), "num", 32, vcol)
+        c.text(x + 16, y + 98, c.fit(sub, "text", 16, kw - 30), "text", 16, MUTED)
+    # usual vs actual week grid
+    gy = y + 118 + 16
+    c.panel(rx, gy, rw, 262, "USUALLY ON VS ACTUAL · UTC", "")
+    c.text(rx + rw - 22, gy + 30, "usual", "text", 17, MUTED, anchor="rm")
+    c.rect(rx + rw - 22 - c.tw("usual", "text", 17) - 22, gy + 23, 14, 14, outline=col + (220,), r=3)
+    ax = rx + rw - 22 - c.tw("usual", "text", 17) - 40
+    c.text(ax, gy + 30, "actual", "text", 17, MUTED, anchor="rm")
+    c.rect(ax - c.tw("actual", "text", 17) - 22, gy + 23, 14, 14, fill=col, r=3)
+    cx0, cy0 = rx + 70, gy + 56
+    cw = (rw - 70 - 22) / 24
+    ch = 24
+    for di in range(7):
+        c.text(rx + 22, cy0 + di * (ch + 4) + ch / 2, DAYS[di], "label", 10, DIM)
+        for hi in range(24):
+            x, yy = cx0 + hi * cw + 1, cy0 + di * (ch + 4)
+            a = p.actual[di][hi]
+            c.rect(x, yy, cw - 2, ch, fill=(col + (int(40 + 215 * min(1, a / 60)),)) if a else PANEL2, r=3)
+            if p.usual[di][hi]:
+                c.rect(x, yy, cw - 2, ch, outline=col + (230,), r=3, width=1)
+    for hi in range(0, 24, 6):
+        c.text(cx0 + hi * cw + cw / 2, cy0 + 7 * (ch + 4) + 8, f"{hi:02d}", "text", 15, DIM, anchor="mm")
+    # last 8 weeks + work mix
+    by = gy + 262 + 16
+    bw_ = (rw - 12) / 2
+    c.panel(rx, by, bw_, 144, "LAST 8 WEEKS", "")
+    colw = (bw_ - 44) / 8
+    for i, v in enumerate(p.weeks8[-8:]):
+        bh = 72 * min(v, 7) / 7
+        x = rx + 22 + i * colw + 4
+        c.rect(x, by + 124 - max(bh, 4), colw - 8, max(bh, 4), fill=(col if v >= need else ORANGE) + (220,), r=3)
+    ty = by + 124 - 72 * need / 7
+    c.line([(rx + 22, ty), (rx + bw_ - 22, ty)], INK + (120,), 1)
+    mx = rx + bw_ + 12
+    c.panel(mx, by, bw_, 144, "WORK · 30 DAYS", "")
+    my = by + 64
+    for i, (label, n) in enumerate(p.mix[:4]):
+        x = mx + 22 + (i % 2) * (bw_ / 2 - 10)
+        yy = my + (i // 2) * 44
+        c.text(x, yy, str(n), "num", 24, INK)
+        c.text(x + c.tw(str(n), "num", 24) + 10, yy + 1, label, "text", 18, MUTED)
+    return c.png()
+
+
+# ---------------------------------------------------------------- Coverage map (4 weeks)
+def coverage_map(avg: list[list[float]], usual: list[int], sample: bool = False) -> bytes:
+    """avg = 7 x 24 average people on (UTC, last 4 weeks); usual = people usually on per hour (profiles)."""
+    h = 108 + 470 + PAD
+    c = Canvas(h)
+    y = c.header("COVERAGE", "last 4 weeks", sample)
+    c.panel(PAD, y, c.w - 2 * PAD, 470, "AVERAGE PEOPLE ON · UTC", "")
+    gx, gy = PAD + 80, y + 64
+    cw = (c.w - 2 * PAD - 80 - 22) / 24
+    ch = 34
+    top = max(1.0, max(max(r) for r in avg))
+    for di in range(7):
+        c.text(PAD + 22, gy + di * (ch + 6) + ch / 2, DAYS[di], "label", 11, DIM)
+        for hi in range(24):
+            v = avg[di][hi]
+            x, yy = gx + hi * cw + 2, gy + di * (ch + 6)
+            if v <= 0.05:
+                c.rect(x, yy, cw - 4, ch, fill=RED + (34,), outline=RED + (120,), r=4)
+            else:
+                c.rect(x, yy, cw - 4, ch, fill=CYAN + (int(50 + 205 * min(1, v / top)),), r=4)
+    ry = gy + 7 * (ch + 6) + 18
+    c.text(PAD + 22, ry + 16, "PLAN", "label", 11, DIM)
+    for hi in range(24):
+        x = gx + hi * cw + 2
+        n = usual[hi]
+        c.rect(x, ry, cw - 4, 32, outline=(CYAN if n else RED) + (170,), r=4)
+        c.text(x + (cw - 4) / 2, ry + 16, str(n), "text", 16, INK if n else RED, anchor="mm")
+        if hi % 3 == 0:
+            c.text(x + (cw - 4) / 2, ry + 54, f"{hi:02d}", "text", 15, DIM, anchor="mm")
+    # biggest hole in the plan (wraps past midnight)
+    best, cur, start, bstart = 0, 0, 0, 0
+    for i in range(48):
+        if usual[i % 24] == 0:
+            if cur == 0:
+                start = i
+            cur += 1
+            if cur > best and cur <= 24:
+                best, bstart = cur, start
+        else:
+            cur = 0
+    msg = (f"Biggest hole: {hh(bstart)}-{hh(bstart + best)} UTC, nobody plans to be on. Hire for it."
+           if best else "Every hour has someone planned")
+    c.text(PAD + 22, y + 470 - 28, msg, "text", 20, ORANGE if best else GREEN)
+    return c.png()
