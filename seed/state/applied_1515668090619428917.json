@@ -83,7 +83,7 @@
   },
   "ch:member_log": {
     "name": "chat-log",
-    "topic": "Deleted and edited messages, joins and leaves in the main server (from launch day). Read-only."
+    "topic": "Deleted and edited messages, joins and leaves in the main server. Read-only."
   },
   "cat:hq_mgmt": {
     "name": "LEADERSHIP"

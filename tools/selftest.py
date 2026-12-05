@@ -85,7 +85,9 @@ async def run(client: discord.Client):
         elif key in public:
             check(anyone.view_channel, f"everyone can see #{c.name}")
         else:
-            check(not anyone.view_channel and not ver.view_channel and stf.view_channel, f"#{c.name} is staff-only")
+            # 2026-12-05: staff + logs moved to Staff HQ; the old channels sit in the locked main ARCHIVE
+            check(not anyone.view_channel and not ver.view_channel and not stf.view_channel,
+                  f"#{c.name} is archived (hidden from members and mods)")
     for key in ("announcements", "devlogs", "socials", "support"):
         check(not perms_for(ch(key), []).send_messages, f"members can't post in #{ch(key).name}")
     check(perms_for(ch("chat"), []).send_messages, "members can chat in #chat")
