@@ -930,6 +930,12 @@ class Hiring(commands.Cog):
             await self.close(r["id"], None)
         if not hr.open_rounds() and db.kv_get(HIRING_CH):
             await self.tidy_channel()
+        if db.kv_get("hire_cards_v") != "4":               # once after the v4 deploy: old cards -> new card, done -> gone
+            hr.tables()
+            for r in db.q("SELECT id FROM hq_rounds WHERE card_msg IS NOT NULL"):
+                hr.maybe_done(r["id"])
+                await self.refresh_round(r["id"])
+            db.kv_set("hire_cards_v", "4")
         day = today()
         for r, waiting, kian in hr.reminders(now):
             key = f"hire_nudge:{r['id']}"
