@@ -178,3 +178,12 @@ hiring, chapter, welcome line) + countable list + chat counter. 6 Departments + 
 4. Heads change settings inside your limits, starting next Monday, logged. OK?
 5. Records (agreements, incidents, hiring) visible to the person's chain, Management and you. OK?
 6. Build it all in one run?
+
+## 13. Build status (2026-12-05, s34)
+- ALL 8 build steps done and live (commits c19cc8a..b3c7e99, fix a7201a5). Deploy success, selftest 50/50, 31 suites ok.
+- Kian's add-on done: Mentor walks every rank (hire + promotion), Heads get the Team Settings how-to with a button;
+  application card redesigned (glance line, quick read, trimmed answers + Full answers, cards leave when done).
+- Week goals switch on Monday 2026-12-07 (W50). Existing staff get no Mentor DMs.
+- New commands: /records, /undo, /lift, /team-settings.
+- Left: the alt hire through the Mentor (Kian's alt; steps in HANDOFF s34).
+
