@@ -1,103 +1,105 @@
-# Staff HQ texts (asbot/hqguide.py + cogs/hqguide.py post them; plan docs/revamp/2026-12-05_STAFF_HQ_V3.md).
-# The handbook lives in config/handbook.yaml.
+# Staff HQ texts (asbot/hqguide.py + cogs/hqguide.py post them). The handbook lives in config/handbook.yaml.
 # {#key} = a clickable link to that HQ channel (layout/hq.yaml key). Edit here, the bot updates the posts by itself.
-# Rule: only describe what the bot really does. No promised rewards (Miles never turn into prizes).
+# v4 text diet: a guide is 3 short lines (what / who / you). Only describe what the bot really does. No prizes.
 
 start:
   title: Staff HQ
   intro: "Where Airport Simulator's staff work. Players never come here."
-  steps_title: Your first 10 minutes
+  steps_title: Your setup
   steps:
-    - "**Read the Crew Agreement** and press I agree. Your team's channels open."
-    - "**Set up your staff profile**: time zone, usual days and hours. 2 minutes, no typing."
-    - "**Read your team's chapter** in the Handbook."
-    - "**Open My Desk** in {#duty_board}. Doing real work signs you on by itself."
-  small: "Everything here opens privately, only you see it. Stuck? Ask in {#crew_room} or press ?."
+    - "The **mentor bot** DMs you a setup, one step at a time."
+    - "Lost it? **My Desk → Finish setup** sends it again."
+    - "Everything is also here: the agreement, your profile, the handbook."
+  small: "Everything opens privately. Stuck? Ask in {#crew_room}."
 
 agreement:
   title: Crew Agreement
-  intro: What every member of staff promises. Read it once, then press I agree.
+  version: 1          # raise it after changing a promise: everyone signs the new one (the Mentor walks them through)
+  intro: "5 promises every staff member makes."
   sections:
-    - ["Confidential", "Nothing from Staff HQ leaves Staff HQ: tickets, reports, builds, plans, player data, staff talk. No screenshots, no leaks to friends."]
-    - ["Respect", "Stay calm and fair with players and staff, even when they aren't. What you say as staff, in any server, speaks for Airport Simulator."]
-    - ["Staff powers", "Use them only for the job. Never for yourself, your friends or a grudge. If you're involved, pass it on."]
-    - ["Talking to players", "Only through the bot's tickets and cards. Never ask anyone for a password or login. Staff never need one."]
-    - ["Your commitment", "Be active 3 days a week (2 in a quiet week), take leave when you need it, and send problems one step up with Raise it. Keep DMs from this server on: answers come by DM."]
-  done: "Thanks! Your team's channels are open now. Next: set up your staff profile, then read your team's chapter in {#handbook}."
+    - ["Confidential", "Nothing from Staff HQ leaves Staff HQ. No screenshots, no leaks."]
+    - ["Respect", "Calm and fair with players and staff, even when they aren't. As staff, you speak for the game."]
+    - ["Staff powers", "Only for the job. Never for you, your friends or a grudge. Involved? Pass it on."]
+    - ["Talking to players", "Only through the bot's tickets and cards. Never ask for a password. Staff never need one."]
+    - ["Your commitment", "Meet your team's weekly goals, take leave when you need it, raise problems one step up. Keep DMs from this server on."]
+  done: "Thanks! Your team's channels are open. Next: your team's chapter in {#handbook}."
   already: "You agreed on {date}. Your channels are open."
 
-# One guide card per channel ({#key} links work here too). title / what / who / todo.
+# One guide card per channel ({#key} links work here too). what / who / todo, one short line each.
 guides:
   crew_notices:
     title: About this channel
-    what: "News that affects all staff: promotions, Staff of the Week, rule changes."
-    who: Only the bot and Kian post here, so nothing gets buried.
-    todo: Read it. Your own things (leave answers, raised answers) come by DM or on My Desk, never here.
+    what: "News for all staff: promotions, Staff of the Week, new weekly goals."
+    who: "Only the bot and Kian post."
+    todo: "Read it. Your own things come by DM."
   crew_room:
     title: About this channel
-    what: The staff room. Ask a quick question, share an idea, say hi.
-    who: Everyone on staff.
-    todo: Talk like normal. Keep player names and private info out (that stays in tickets). Real problems go to Raise it on My Desk.
+    what: "The staff room."
+    who: "Everyone on staff."
+    todo: "Ask, share, say hi. Player info stays in tickets."
   qa_leads:
     title: About this channel
-    what: Where QA leaders get the work only they can do. That means approvals, the Monday crew report and planning test sessions.
-    who: QA Supervisors and the Head of QA. Nobody else can see it.
-    todo: Answer the cards that land here (leave of 15 to 30 days, mission proof, promotions). On Monday, add one line to your crew report. Plan a test session with the button.
+    what: "QA leaders' cards: approvals, hiring, the Monday crew report."
+    who: "QA Supervisors and the Head of QA."
+    todo: "Answer the cards. Plan test sessions. Heads: **Team Settings** below."
     plan_session: true
+    settings: qa
   support_leads:
     title: About this channel
-    what: Where Support leaders get the work only they can do. That means approvals, low ticket ratings to review and the Monday crew report.
-    who: Support Supervisors and the Head of Support. Nobody else can see it.
-    todo: Answer the cards that land here (leave of 15 to 30 days, mission proof, promotions). On Monday, add one line to your crew report.
+    what: "Support leaders' cards: approvals, hiring, low ratings, the Monday crew report."
+    who: "Support Supervisors and the Head of Support."
+    todo: "Answer the cards. Heads: **Team Settings** below."
+    settings: support
   media_leads:
     title: About this channel
-    what: Where Content leaders get the work only they can do. That means approvals and the Monday crew report.
-    who: Content Supervisors and the Head of Content. Nobody else can see it.
-    todo: Answer the cards that land here (leave, mission proof, promotions). Content submissions are approved on their own post in {#media_desk}.
+    what: "Content leaders' cards: approvals, hiring, the Monday crew report."
+    who: "Content Supervisors and the Head of Content."
+    todo: "Answer the cards. Submissions are approved in {#media_desk}. Heads: **Team Settings** below."
+    settings: media
   control_tower:
     title: How the Control Tower works
-    what: Live safety incidents in the main server. Each incident gets its own card below this one.
-    who: Support Team (Junior and up for SEV-3, Senior and up for SEV-1 and SEV-2) and Management.
-    todo: Press **Claim**, act with the buttons, then **Resolve** with one line. Not sure? **Escalate**. A claim you leave for 30 minutes goes back to the queue.
+    what: "Live safety incidents in the main server, one card each."
+    who: "Support (Juniors SEV-3, Seniors SEV-1/2) and Management."
+    todo: "**Claim**, act, **Resolve** with one line. Solved cards tidy away; `/records` keeps them."
   ops_log:
     title: About this channel
-    what: Every ban, timeout, warning, role change and bot action, in order. Nothing here is deleted.
-    who: Management and Kian. Read-only.
-    todo: Check what happened when someone asks "who did this?". Spot a wrong action? Raise it.
+    what: "Every staff and bot action, in order. Nothing is deleted."
+    who: "Management and Kian."
+    todo: "Check who did what. Spot a mistake? Raise it."
   member_log:
     title: About this channel
-    what: What people deleted or edited in the main server, and who joined or left.
-    who: Support and Management. Read-only.
-    todo: Use it to check a report ("what did they say before they deleted it?"). Never share it outside Staff HQ.
+    what: "Deleted and edited messages in the main server, joins and leaves."
+    who: "Support and Management."
+    todo: "Check reports with it. Never share it."
   management:
     title: About this channel
-    what: Where the people who run the teams plan and decide together.
-    who: Heads, the Ops Manager and Kian.
-    todo: Talk about anything across teams. Every Tuesday the Monday brief (all teams, with each Head's note) is posted here.
+    what: "Where the people who run the teams plan together."
+    who: "Heads, the Ops Manager and Kian."
+    todo: "Cross-team talk. Team Settings changes land here. **Records** below."
+    records: true
   dev_desk:
     title: How the Dev Desk works
-    what: Everything waiting on the game, in one board. Items come in by themselves from tickets, QA and Raise it.
-    who: Kian and Dalz.
-    todo: Press **Add item** for anything you don't want to forget. Each item has its own post in {#dev_board}. P1 = a DM at once; everything else is one line in your Your day DM.
+    what: "Everything waiting on the game. Items arrive by themselves."
+    who: "Kian and Dalz."
+    todo: "**Add item** for the rest. P1 = a DM at once."
 
 # Pinned "how this works" posts in forums that have no queue card of their own.
 forum_guides:
   media_desk:
     title: How the content desk works
     sections:
-      - ["Send something", "Post your clip or post on your own account first. Then press **Submit content** below and paste the link. It becomes its own post here, so it never gets lost."]
-      - ["What happens next", "A Content Supervisor checks it: **Approve + post** shares it in the main server's #socials, **Not this one** sends you the reason by DM. Sending it already counts as an active day."]
-      - ["The brief", "Every Monday the bot posts what shipped and ideas for what to make. Missions and the brief start on launch day."]
+      - ["Send", "Post it on your account, then **Submit content** and paste the link."]
+      - ["Next", "A Supervisor approves it (shared in #socials) or DMs you why not. Sending counts as an active day."]
   staff_files:
     title: How staff files work
     sections:
-      - ["What's here", "One post per staff member with every Note, Warning, leave and seat change."]
-      - ["Who sees it", "Kian only. Heads open a file through the bot (`/seat info`), never here."]
+      - ["What", "One post per staff member: Notes, Warnings, leave, seat changes."]
+      - ["Who", "Kian only. Heads use `/records`."]
   dev_board:
     title: How the dev board works
     sections:
-      - ["What's here", "Every bug, idea and question for the game: one post each, with its status as a tag."]
-      - ["What you do", "Press the buttons on a post (I'll take it, Planned, Fixed...). Delete a post you don't need: its item closes by itself."]
+      - ["What", "Every bug, idea and question for the game, one post each."]
+      - ["You", "Press the buttons on a post. Delete one you don't need: it closes."]
 
 # One worked example per forum, posted as the 2nd message inside its pinned how-to post (one pin per forum, so it
 # never sinks). thread = the kv key that holds that how-to post's id. Made-up content, clearly an example.

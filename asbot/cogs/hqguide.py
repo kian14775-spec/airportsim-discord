@@ -134,24 +134,24 @@ class ProfileSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:
 
 # ---------------- #handbook ----------------
 def _contents(gid: int | None) -> str:
-    return "\n".join(f"`{i:>2}` **{c['title']}** · {c.get('what', '')}" for i, c in enumerate(handbook.chapters(), 1))
+    """Xylor's format: a heading, "Chapter index:", then a quote-bar list (bold title, one plain line under)."""
+    items = "\n".join(f"> {i}. **{c['title']}**\n> {c.get('what', '')}" for i, c in enumerate(handbook.chapters(), 1))
+    return f"# Handbook\n**Chapter index:**\n{items}"
 
 
 def handbook_card(gid: int | None) -> cards.CardView:
     d = _desk()
     n = len(handbook.chapters())
     return cards.CardView(cards.container(
-        cards.title("Handbook", f"Everything about working here, in {n} short chapters. Pick one or search. "
-                    "It opens privately."), cards.divider(),
         cards.text(_contents(gid)),
         cards.row(ChapterSelect()),
         cards.row(SearchButton(), d.HelpButton("handbook")),
-        cards.small("Kept up to date by the bot. Something wrong or missing? Raise it on My Desk.")))
+        cards.small(f"{n} short chapters. They open privately.")))
 
 
 def contents_view(gid: int | None) -> cards.CardView:
     return cards.CardView(cards.container(
-        cards.title("Handbook", "Pick a chapter or search."), cards.divider(), cards.text(_contents(gid)),
+        cards.text(_contents(gid)),
         cards.row(ChapterSelect()), cards.row(SearchButton())), timeout=900)
 
 
@@ -173,7 +173,7 @@ def chapter_view(gid: int | None, i: int, hit: int | None = None) -> cards.CardV
 class ChapterSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:hb:pick"):
     def __init__(self):
         super().__init__(discord.ui.Select(
-            custom_id="asbot:hb:pick", placeholder="Open a chapter",
+            custom_id="asbot:hb:pick", placeholder="Chapters",
             options=[discord.SelectOption(label=f"{i}. {c['title']}"[:100], value=str(i - 1),
                                           description=(c.get("what") or "")[:100] or None)
                      for i, c in enumerate(handbook.chapters()[:25], 1)] or [discord.SelectOption(label="-")]))
@@ -254,9 +254,16 @@ class Guide(commands.Cog):
         d = _desk()
         parts = hqguide.guide_parts(key, g.id)
         tail = [d.HelpButton(f"hb_{GUIDE_CHAPTER.get(key, 'map')}")]
-        if (hqguide.guide(key) or {}).get("plan_session"):
+        gd = hqguide.guide(key) or {}
+        if gd.get("plan_session"):
             from .qasessions import PlanButton
             tail.insert(0, PlanButton())
+        if gd.get("settings"):                     # v4: Heads open Team Settings from their supervisors channel
+            from .teamsettings import OpenSettings
+            tail.insert(0, OpenSettings(gd["settings"]))
+        if gd.get("records"):                      # v4: Records from #leadership
+            from .records import RecordsSelect
+            parts.insert(-1, cards.row(RecordsSelect()))
         parts.insert(-1, cards.row(*tail))
         return cards.CardView(cards.container(*parts))
 

@@ -40,12 +40,11 @@ def guide(key: str) -> dict | None:
 
 # ---------- card parts ----------
 def guide_text(key: str, guild_id: int | None) -> str | None:
-    """The 3-line "about this channel" body: what it's for, who uses it, what you do here."""
+    """The 3 short lines (v4 text diet): what it's for, then Who and You as bullets."""
     g = guide(key)
     if not g:
         return None
-    return links(f"**What it's for:** {g['what']}\n**Who uses it:** {g['who']}\n**What you do here:** {g['todo']}",
-                 guild_id)
+    return links(f"{g['what']}\n- **Who:** {g['who']}\n- **You:** {g['todo']}", guild_id)
 
 
 def guide_parts(key: str, guild_id: int | None) -> list:
