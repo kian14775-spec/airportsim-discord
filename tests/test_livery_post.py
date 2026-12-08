@@ -33,6 +33,15 @@ def test_has_controls():
     link = cards.CardView(cards.container(cards.title("Link"), cards.row(discord.ui.Button(label="Go",
                                                                                            url="https://x.y"))))
     assert not cards.has_controls(link), "a link button works in a locked post"
+    from asbot.cogs import tickets      # the HQ desk cards: buttons wrapped in DynamicItem
+    desk = cards.CardView(cards.container(cards.title("How tickets work"),
+                                          cards.row(tickets.QueueButton("next", "help_desk"),
+                                                    tickets.QueueButton("mine", "help_desk"))))
+    assert any(isinstance(i, discord.ui.DynamicItem) for i in desk.walk_children())
+    assert cards.has_controls(desk), "desk card buttons are DynamicItems"
+    from asbot.cogs.missions import MediaButton
+    assert cards.has_controls(cards.CardView(cards.container(cards.title("Content"),
+                                                             cards.row(MediaButton("submit")))))
 
 
 def fake_thread(tid, locked, archived, owner):

@@ -38,8 +38,10 @@ OPEN_NOTE = "only the bot writes in this post. Use the buttons and menus in it."
 
 
 def has_controls(view: discord.ui.BaseView) -> bool:
-    """A button (not a link) or a menu anywhere in the card."""
+    """A button (not a link) or a menu anywhere in the card, also inside a DynamicItem (desk queue buttons)."""
     for item in view.walk_children():
+        if isinstance(item, discord.ui.DynamicItem):
+            item = item.item
         if isinstance(item, discord.ui.Button) and item.url is None:
             return True
         if isinstance(item, BaseSelect):
