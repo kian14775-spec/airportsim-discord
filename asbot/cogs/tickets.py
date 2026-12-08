@@ -574,6 +574,17 @@ class AssistButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
             await cog.handoff(t, "the member asked for a person")
 
 
+def _wants_templates(text: str) -> bool:
+    from .community import wants_templates
+    return wants_templates(text)
+
+
+def _livery_pick() -> discord.ui.Select:
+    """The livery template menu, for answers about templates (ticket 0054)."""
+    from .community import LiveryPick
+    return LiveryPick()
+
+
 def helper_view(tid: int) -> discord.ui.View:
     v = discord.ui.View(timeout=None)
     for a in ("fixed", "not", "human"):
@@ -1210,6 +1221,7 @@ class Tickets(commands.Cog):
             parts = [cards.title(f"Ticket {tid:04d} · {label}", f"Hiya {first}! I'm the Support Agent. {intro}"),
                      cards.divider(),
                      cards.text(first_text[:1800]),
+                     *([cards.row(_livery_pick())] if _wants_templates(first_text) else []),
                      cards.row(*[AssistButton(tid, a) for a in buttons]),
                      cards.divider(),
                      cards.small("Not it? Reply here in your own words, or press Talk to a person. "
@@ -1355,8 +1367,11 @@ class Tickets(commands.Cog):
             db.kv_set(f"tbot:{t['id']}", st)
             db.run("UPDATE tickets SET last_activity=? WHERE id=?", db.now(), t["id"])
             set_card(t["id"], helper=HELPER_ON + f"\n-# Tried {len(st['shown'])} instant answers so far")
+            v = helper_view(t["id"])
+            if _wants_templates(nxt["answer"]):
+                v.add_item(_livery_pick())
             await self.helper_say(t, f"Okay, let's try something else:\n\n{nxt['answer']}",
-                                  view=helper_view(t["id"]), what=f"Sent instant answer {faq.label(nxt)}")
+                                  view=v, what=f"Sent instant answer {faq.label(nxt)}")
             return await self.refresh(t["id"])
         db.kv_set(f"tbot:{t['id']}", st)
         await self.handoff(t, "no instant answer fits their reply" if said else "the instant answer didn't fix it")
@@ -1644,7 +1659,9 @@ class Tickets(commands.Cog):
     async def relay_staff(self, t, author: discord.Member, content: str, files, src=None) -> bool:
         e = embed(description=content[:4000] or "*(attachment)*", colour=discord.Colour(GREEN))
         e.set_author(name=f"{author.display_name} · {staff_title(author.id)}", icon_url=author.display_avatar.url)
-        sent = await self.send_to_user(t, e, files)
+        from .community import template_menu, wants_templates
+        # an answer about livery templates carries the menu itself (ticket 0054: the member couldn't use the post)
+        sent = await self.send_to_user(t, e, files, view=template_menu() if wants_templates(content) else None)
         if not sent:
             return False
         if src is not None:

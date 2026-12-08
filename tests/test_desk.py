@@ -211,7 +211,7 @@ def test_desk_card_and_id_picture():
     seat(30, "qa", "junior", 20)
     crew.work(30, "x", "w", db.now())
     body = "".join(p.content for p in d.desk_parts(30) if isinstance(p, discord.ui.TextDisplay))
-    assert "Junior QA" in body and "**1 of 3**" in body and "staff profile" in body, body
+    assert "Junior QA" in body and "Active days **1/3**" in body and "staff profile" in body, body
     assert "signed on (by your work" in body          # the work above signed them on by itself
     assert len(d.desk_view(30).children) == 1
     png = idcard.render(idcard.CardData("x", "AS-0001", "Junior QA", "qa", "10:00 (UTC+2)", "1 Dec 2026", "-"))

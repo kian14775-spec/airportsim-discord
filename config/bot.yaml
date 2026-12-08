@@ -67,7 +67,7 @@ support:
     - keywords: [gamepass, game pass, bought, purchase, robux, didn't get, did not get]
       answer: Purchases can take a minute to appear. Rejoin the game once. If it's still missing after that, open a ticket and include the item name.
     - keywords: [livery, template]
-      answer: "Open the Livery templates post in liveries (or /help, then Livery templates), pick a plane or vehicle and you get the template plus an example. The post has the 4 steps to paint one."
+      answer: "Pick a plane or vehicle in the menu below and you get its livery template plus a finished example (the same menu is on the Livery templates post in liveries, and in /help). Paint on a new layer on top, save a 2048 x 2048 PNG, upload it on create.roblox.com with Open Use on, then paste its Image ID in the game under New custom livery. The post has all 5 steps."
     - keywords: [private server, rp server, airline]
       answer: Player airlines and private servers are listed in airlines. Owners can make one post there for their server.
   helper:   # support helper: chats in DM with instant answers before a person joins (no AI)

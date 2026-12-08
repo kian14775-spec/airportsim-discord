@@ -13,6 +13,7 @@ from pathlib import Path
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
+from discord.utils import MISSING
 
 from .. import cards, db, opencloud
 from ..paths import DATA, ROOT
@@ -53,8 +54,25 @@ Show it off in #liveries with the Showcase tag. The best livery every month wins
 """
 
 
+TEMPLATES_NOTE = ("this post only holds the template menu. To show your livery or ask for tips, make your own "
+                  "post here with the **Showcase** or **WIP** tag.")
+
+
 def star() -> str:
     return cfg()["livery_contest"]["vote_emoji"]
+
+
+def wants_templates(text: str) -> bool:
+    """A support answer about livery templates: it gets the template menu under it (tickets.py)."""
+    low = (text or "").lower()
+    return "template" in low and "liver" in low
+
+
+def template_menu() -> discord.ui.View:
+    """The template menu on its own, for DMs (support replies). The persistent TemplatesCard answers it."""
+    v = discord.ui.View(timeout=None)
+    v.add_item(LiveryPick())
+    return v
 
 
 def template_files() -> list[Path]:
@@ -80,6 +98,21 @@ def kits() -> list[Kit]:
     taken = {k.name.lower() for k in out}
     out += [Kit(p.stem, "Extra", [p]) for p in template_files() if p.stem.lower() not in taken]
     return out[:25]
+
+
+def find_kit(name: str) -> Kit | None:
+    return next((k for k in kits() if k.name.lower() == (name or "").lower()), None)
+
+
+def kit_text(kit: Kit, liveries: str) -> str:
+    """The words with a kit's pictures. `liveries` = the #liveries mention (or plain name in a DM)."""
+    where = f"the Livery templates post in {liveries}"
+    if len(kit.files) > 1:
+        return (f"## {kit.name}\n**Template** (first picture): paint on a new layer on top of it.\n"
+                f"**Example** (second picture): a finished livery, so you can see what goes where.\n"
+                f"-# Save as PNG, 2048 x 2048. All the steps: {where}. On a phone: tap a picture, then the "
+                f"download button.")
+    return f"## {kit.name}\n-# All the steps: {where}."
 
 
 def kits_zip() -> bytes:
@@ -108,6 +141,32 @@ class LiveryPick(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         await interaction.client.get_cog("Community").send_template(interaction, self.values[0])
+
+
+class KitToDMs(discord.ui.View):
+    """Under the private pictures: a copy in DMs stays (the private answer is gone once you leave the post) and
+    is easy to save on a phone."""
+
+    def __init__(self, kit_name: str):
+        super().__init__(timeout=900)
+        self.kit_name = kit_name
+
+    @discord.ui.button(label="Send to my DMs", style=discord.ButtonStyle.secondary)
+    async def to_dms(self, interaction: discord.Interaction, button: discord.ui.Button):
+        kit = find_kit(self.kit_name)
+        if kit is None:
+            return await interaction.response.send_message("No template with that name any more.", ephemeral=True)
+        await interaction.response.defer()
+        lv = channel(interaction.guild, "liveries") if interaction.guild else None
+        try:
+            await interaction.user.send(kit_text(kit, lv.mention if lv else "#liveries"),
+                                        files=[discord.File(p, filename=p.name) for p in kit.files])
+        except discord.HTTPException:
+            return await interaction.followup.send(
+                "I can't DM you (your DMs are closed for this server). Tap a picture above, then the download "
+                "button to save it.", ephemeral=True)
+        button.disabled, button.label = True, "Sent to your DMs"
+        await interaction.edit_original_response(view=self)
 
 
 class LiveryGuide(discord.ui.Button):
@@ -324,22 +383,25 @@ class Community(commands.Cog):
             return
         tags = [t for t in forum.available_tags if t.name == "Template"]
         await cards.forum_card("templates_thread", forum, "Livery templates", TemplatesCard(),
-                               banners=("liveries",), tags=tags)
+                               banners=("liveries",), tags=tags, note=TEMPLATES_NOTE)
 
     async def send_template(self, interaction: discord.Interaction, name: str):
-        kit = next((k for k in kits() if k.name.lower() == name.lower()), None)
+        kit = find_kit(name)
         if not kit:
             return await interaction.response.send_message("No template with that name yet.", ephemeral=True)
-        lv = channel(interaction.guild, "liveries") if interaction.guild else None
-        where = f"the Livery templates post in {lv.mention}" if lv else "the Livery templates post in #liveries"
-        if len(kit.files) > 1:
-            text = (f"## {kit.name}\n**Template** (first picture): paint on a new layer on top of it.\n"
-                    f"**Example** (second picture): a finished livery, so you can see what goes where.\n"
-                    f"-# Save as PNG, 2048 x 2048. All the steps: {where}.")
+        lv = channel(self.guild, "liveries") if self.guild else None
+        text = kit_text(kit, lv.mention if lv else "#liveries")
+        files = [discord.File(p, filename=p.name) for p in kit.files]
+        dms = KitToDMs(kit.name) if interaction.guild else None    # in DMs already: nothing to send on
+        if interaction.message is not None and interaction.message.id == db.kv_get("templates_thread"):
+            # Re-draw the post so the menu shows "Choose a plane or vehicle" again: a menu that still shows your
+            # pick sends nothing when you pick the same plane again. The pictures follow privately.
+            await interaction.response.edit_message(view=TemplatesCard())
+            await interaction.followup.send(text, files=files, view=MISSING if dms is None else dms,
+                                            ephemeral=True)
         else:
-            text = f"## {kit.name}\n-# All the steps: {where}."
-        await interaction.response.send_message(
-            text, files=[discord.File(p, filename=p.name) for p in kit.files], ephemeral=True)
+            await interaction.response.send_message(text, files=files, view=MISSING if dms is None else dms,
+                                                    ephemeral=True)
 
     @app_commands.command(description="Add or replace an extra livery template (the official kits ship with the bot)")
     @app_commands.default_permissions(moderate_members=True)

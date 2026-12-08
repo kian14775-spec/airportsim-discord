@@ -143,6 +143,7 @@ class RpModal(discord.ui.Modal, title="Your airline / server"):
 class Forums(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self._noted: dict[int, float] = {}   # member id -> when they last got the "only the bot writes here" note
         self.weekly.start()
         self.daily.start()
         self.contest_board.start()
@@ -192,6 +193,30 @@ class Forums(commands.Cog):
                     and not any(e.image or e.thumbnail for e in msg.embeds):
                 await thread.send(f"{thread.owner.mention if thread.owner else ''} Showcase posts need a picture of "
                                   "your livery. Add one so people can vote! Tell us the aircraft and airline too.")
+
+    @commands.Cog.listener()
+    async def on_message(self, m: discord.Message):
+        """Bot card posts with buttons or menus are left unlocked (a locked post turns them off for members and
+        most staff), so a reply there is removed with a short note that leaves by itself. Mods (Manage Threads)
+        can still write there, like in a locked post."""
+        note = cards.OPEN_POSTS.get(m.channel.id)
+        if note is None or m.author.bot or not isinstance(m.author, discord.Member) \
+                or m.type not in (discord.MessageType.default, discord.MessageType.reply) \
+                or m.channel.permissions_for(m.author).manage_threads:
+            return
+        try:
+            await m.delete()
+        except discord.HTTPException:
+            return
+        now = db.now()
+        if now - self._noted.get(m.author.id, 0) < 60:   # one note a minute per person, however much they post
+            return
+        self._noted[m.author.id] = now
+        try:
+            await m.channel.send(f"{m.author.mention} {note}", delete_after=20,
+                                 allowed_mentions=discord.AllowedMentions(users=True))
+        except discord.HTTPException:
+            pass
 
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, p: discord.RawReactionActionEvent):

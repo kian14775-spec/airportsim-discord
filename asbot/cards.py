@@ -18,6 +18,7 @@ import asyncio
 import hashlib
 
 import discord
+from discord.ui.select import BaseSelect
 
 from . import db
 from .core import log
@@ -28,6 +29,22 @@ _card_locks: dict[str, asyncio.Lock] = {}   # one per card: on_ready + a loop re
 _soon_waiting: set[str] = set()
 _soon_tasks: set[asyncio.Task] = set()      # keep a reference so a waiting redraw is never garbage-collected
 SOON_S = 1.5
+# Bot card posts that carry buttons or menus stay UNLOCKED: Discord turns every button and menu in a locked post
+# off for anyone without Manage Threads (members, most staff). Tickets 0046 (12-05) + 0054 (12-07): "it's not
+# letting me select a livery template". thread id -> what a person who writes there is told (cogs/forums.py
+# removes their message). Filled by forum_card on every boot.
+OPEN_POSTS: dict[int, str] = {}
+OPEN_NOTE = "only the bot writes in this post. Use the buttons and menus in it."
+
+
+def has_controls(view: discord.ui.BaseView) -> bool:
+    """A button (not a link) or a menu anywhere in the card."""
+    for item in view.walk_children():
+        if isinstance(item, discord.ui.Button) and item.url is None:
+            return True
+        if isinstance(item, BaseSelect):
+            return True
+    return False
 
 
 def soon(key: str, redraw, delay: float = SOON_S) -> None:
@@ -164,11 +181,32 @@ async def _post_card(name: str, channel, view: discord.ui.LayoutView, banners: t
 
 
 async def forum_card(key: str, forum: discord.ForumChannel, name: str, view: discord.ui.LayoutView,
-                     banners: tuple[str, ...] = (), tags=None, pin: bool = True, lock: bool = True):
+                     banners: tuple[str, ...] = (), tags=None, pin: bool = True, lock: bool = True,
+                     note: str | None = None):
     """Keep one bot-owned forum post (guide, templates, board) as a card. An older plain post with the
-    same job is replaced, since a post can't switch to the new layout by editing."""
+    same job is replaced, since a post can't switch to the new layout by editing.
+    lock=True closes the post for replies, but only when the card has no buttons or menus: those stay open
+    (see OPEN_POSTS) and `note` is what someone who writes there is told."""
+    lock = lock and not has_controls(view)
     async with _card_locks.setdefault(f"forum:{key}", asyncio.Lock()):
-        return await _forum_card(key, forum, name, view, banners, tags, pin, lock)
+        thread = await _forum_card(key, forum, name, view, banners, tags, pin, lock)
+    if thread is not None and not lock:
+        OPEN_POSTS[thread.id] = note or OPEN_NOTE
+    return thread
+
+
+async def _post_state(thread: discord.Thread, locked: bool) -> None:
+    """Out of the archive (a message in an archived post can't be edited) and locked only when it should be."""
+    changes = {}
+    if getattr(thread, "archived", False):
+        changes["archived"] = False
+    if getattr(thread, "locked", False) != locked:
+        changes["locked"] = locked
+    if changes:
+        try:
+            await thread.edit(**changes)
+        except discord.HTTPException as e:
+            log.warning("forum card state %s: %s", thread.id, e)
 
 
 async def pin_quietly(msg: discord.Message) -> None:
@@ -198,6 +236,7 @@ async def _forum_card(key: str, forum: discord.ForumChannel, name: str, view: di
             except discord.HTTPException:
                 thread = None
     if thread is not None:
+        await _post_state(thread, lock)
         if thread.name != name and thread.owner_id == forum.guild.me.id:
             try:
                 await thread.edit(name=name)
