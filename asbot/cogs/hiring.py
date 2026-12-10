@@ -451,6 +451,16 @@ class FullButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hir
             await interaction.followup.send(c[:2000], ephemeral=True, allowed_mentions=NONE)
 
 
+def hired_text(team: str, invite: str = "") -> str:
+    """The DM a new hire gets: welcome, then what to do, in order. `invite` = a Staff HQ link when they are not in yet."""
+    todo = ([f"Join Staff HQ: {invite}\n-# The link works once, for 7 days."] if invite else []) + [
+        "Press **Start** on my setup message in this DM. It takes about 5 minutes.",
+        "Read the Handbook in Staff HQ. Start with your team's chapter.",
+        "Say hi to your buddy. They show you the job, step by step."]
+    return (f"Welcome to the **{team}** team. You start as a **Trainee**.\n\n**What to do now**\n"
+            + "\n".join(f"{i}. {x}" for i, x in enumerate(todo, 1)))
+
+
 def stand_in_answers(team: str) -> list[tuple[str, str]]:
     """The form answers the bot writes for a tester who is away: one per question (config hq.hiring.stand_in).
     A question without a written answer (the Head changed the team's questions) gets the plain TEST line."""
@@ -1177,13 +1187,10 @@ class Hiring(commands.Cog):
             try:
                 inv = await start.create_invite(max_uses=1, max_age=7 * 86400, unique=True,
                                                 reason=f"hired {uid}") if start else None
-                invite = f"\n\n**Join Staff HQ:** {inv.url} (one use, 7 days). Then read #start-here and press **I agree**." \
-                    if inv else ""
+                invite = inv.url if inv else ""
             except discord.HTTPException as e:
                 log.warning("hiring invite %s: %s", uid, e)
-        sent = await self.dm(uid, embed=ui.card(
-            "You're hired! ✈", f"Welcome to the **{team_name(r['team'])}** team as a **Trainee**. A buddy shows you the "
-            "ropes; your checklist is on My Desk." + invite, tone="good"))
+        sent = await self.dm(uid, embed=ui.card("You're hired", hired_text(team_name(r["team"]), invite), tone="good"))
         await self.end_thread(a, "Decision: **hired**. This interview is closed.")
         crew.work(actor.id, "hiring_decide", f"hiredecide:{aid}")
         await self.hq_log(f"Hired: <@{uid}> as {team_name(r['team'])} Trainee by <@{actor.id}> · Round #{r['id']}")

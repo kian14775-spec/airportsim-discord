@@ -14,3 +14,4 @@ __pycache__/
 /_local/
 /assets/banners/sign_*.png
 /assets/banners/board_*.png
+/assets/banners/board_*.gif

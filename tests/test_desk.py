@@ -220,7 +220,38 @@ def test_desk_card_and_id_picture():
     w = d.desk_week(30)
     assert w.marks.count("work") == 1 and w.marks[w.today] == "work" and w.state == "on" and w.team == "qa", w
     assert ("Active days", 1, 3) in w.goals and w.title == "Junior QA", w.goals
-    assert opsart.my_desk(w)[:8] == b"\x89PNG\r\n\x1a\n"
+    gif = opsart.my_desk(w)
+    assert gif[:4] == b"GIF8" and len(gif) < 250_000, len(gif)       # a looping GIF: the live dot pulses
+    from PIL import Image
+    import io as _io
+    assert Image.open(_io.BytesIO(gif)).n_frames >= 6
+
+    # an open My Desk stays live: looked at again and again, redrawn when something moved, then it says it stopped
+    edits = []
+
+    async def edit(**k):
+        edits.append(k)
+    msg = NS(edit=edit)
+    old = (deskmod.DESK_LIVE_EVERY, deskmod.DESK_LIVE_MIN)
+    deskmod.DESK_LIVE_EVERY, deskmod.DESK_LIVE_MIN = 0.05, 0.25 / 60
+
+    async def live():
+        d.desk_tasks, d.desk_wake = {}, {}
+        d.keep_desk_live(30, msg, w)                 # shown = w: nothing moved yet
+        await asyncio.sleep(0.12)
+        assert not edits, "nothing moved: no redraw, no upload"
+        db.run("UPDATE crew SET tz_min=tz_min+60 WHERE user_id=30")     # their clock moved
+        d.poke_desk(30)                              # what a desk button does
+        await asyncio.wait_for(d.desk_tasks[30], 8)
+    try:
+        asyncio.run(live())
+    finally:
+        deskmod.DESK_LIVE_EVERY, deskmod.DESK_LIVE_MIN = old
+        db.run("UPDATE crew SET tz_min=tz_min-60 WHERE user_id=30")
+    assert edits and edits[0]["attachments"][0].filename == deskmod.DESK_PNG, edits
+    words = lambda k: " ".join(i.content for i in k["view"].walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert "updates by itself" in words(edits[0]) and "stopped updating" in words(edits[-1])
+    assert "attachments" not in edits[-1] and not d.desk_wake, "the last edit only changes the words"
     assert d.desk_week(20).goals and not d.desk_week(999).goals, "no seat = no weekly numbers"
     with_art = d.desk_parts(30, art=True)
     assert any(isinstance(p, discord.ui.MediaGallery) for p in with_art)
@@ -274,10 +305,11 @@ def test_live_board_ticks_while_someone_is_on():
     crew.tables()
     db.run("DELETE FROM hq_shifts")
     t0 = 1_800_000_000 - 1_800_000_000 % 300          # a whole 5-minute mark
-    assert deskmod.Desk.live_due(t0) and not deskmod.Desk.live_due(t0 + 60), "nobody on: every 5 minutes"
+    assert deskmod.Desk.live_due(t0) and deskmod.Desk.live_due(t0 + 60), "nobody on: still every minute, never off"
     db.run("INSERT INTO hq_shifts(user_id, start, last_action, auto) VALUES(1, ?, ?, 1)", t0, t0)
     assert deskmod.Desk.live_due(t0 + 60), "someone on: every minute"
     db.run("DELETE FROM hq_shifts")
+    assert deskmod.BOARD_ART.endswith(".gif") and deskmod.DESK_PNG.endswith(".gif"), "live pictures move (GIF)"
     b = deskmod.RefreshButton("roster", 0)
     assert b.item.custom_id == "asbot:opsre:roster:0" and b.item.label == "Refresh"
 

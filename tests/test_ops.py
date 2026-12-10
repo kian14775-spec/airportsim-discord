@@ -115,8 +115,10 @@ def test_ops_numbers():
     assert len(avg) == 7 and len(plan) == 24 and plan[11] == 1
     for name, png in (("ops_center", opsart.ops_center(o)), ("roster", opsart.roster(rows, 12.5)),
                       ("staff_card", opsart.staff_card(card)), ("coverage", opsart.coverage_map(avg, plan))):
-        assert png[:8] == b"\x89PNG\r\n\x1a\n", name
-        (OUT / f"real_{name}.png").write_bytes(png)
+        live = name == "ops_center"                 # the live board is a looping GIF (pulsing dots), the rest PNG
+        assert png[:4] == b"GIF8" if live else png[:8] == b"\x89PNG\r\n\x1a\n", name
+        assert len(png) < 400_000, (name, len(png))
+        (OUT / f"real_{name}.{'gif' if live else 'png'}").write_bytes(png)
 
 
 def test_board_card_and_views():
@@ -132,8 +134,8 @@ def test_board_card_and_views():
     sel = next(i for i in items if isinstance(i, discord.ui.Select))
     assert [o.value for o in sel.options] == ["me", "coverage", "roster", "file"]
     assert d.is_lead(1) and not d.is_lead(5)
-    assert deskmod.BOARD_ART == "board_ops"
-    (deskmod.cards.BANNERS / "board_ops.png").unlink(missing_ok=True)
+    assert deskmod.BOARD_ART == "board_ops.gif"
+    (deskmod.cards.BANNERS / "board_ops.gif").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

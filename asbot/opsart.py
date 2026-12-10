@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 FONTS = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 S = 2
@@ -55,6 +55,8 @@ class Canvas:
         self.w, self.h = w, h
         self.im = Image.new("RGB", (w * S, h * S), BG)
         self.d = ImageDraw.Draw(self.im, "RGBA")
+        self.pulses: list[tuple] = []
+        self.sweeps: list[tuple] = []
 
     def rect(self, x, y, w, h, fill=None, outline=None, r=12, width=1):
         self.d.rounded_rectangle([x * S, y * S, (x + w) * S - 1, (y + h) * S - 1], radius=r * S,
@@ -101,7 +103,7 @@ class Canvas:
             self.text(x, 46, right, "num", 26, INK, anchor="rm")
             x -= self.tw(right, "num", 26) + 16
         if live:
-            self.dot(x - 6, 46, 6, GREEN)
+            self.pulse(x - 6, 46, 6, GREEN)
             x -= 28
         if sample:
             self.text(x, 47, "SAMPLE DATA", "label", 11, DIM, anchor="rm")
@@ -116,6 +118,76 @@ class Canvas:
         buf = io.BytesIO()
         im.save(buf, "PNG", optimize=True)
         return buf.getvalue()
+
+    # ---- moving parts (the picture is saved as a short looping GIF, so a board never looks frozen) ----
+    def pulse(self, x, y, r, colour):
+        """A dot with a ring that keeps spreading out: "this is live"."""
+        self.dot(x, y, r, colour)
+        self.pulses.append((x, y, r, colour))
+
+    def sweep(self, x, y, w, h, r=5):
+        """A soft light that runs left to right over a bar: "still filling"."""
+        self.sweeps.append((x, y, w, h, r))
+
+    def gif(self, frames: int = 8, ms: int = 130) -> bytes:
+        """The picture as a looping GIF. Only the small moving parts differ between frames, so the file stays small
+        (the static part is stored once) and drawing costs one resize plus a few tiny patches."""
+        if not (self.pulses or self.sweeps):
+            return self.png()
+        base = self.im.resize((self.w, self.h), Image.LANCZOS).convert("RGB")
+        first = base.quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        out = [first]
+        for k in range(1, frames):
+            t = k / frames
+            fr = base.copy()
+            for x, y, r, col in self.pulses:
+                reach = r * 3.2
+                box = (int((x - reach) * S), int((y - reach) * S), int((x + reach) * S) + 1, int((y + reach) * S) + 1)
+                patch = self.im.crop(box)
+                d = ImageDraw.Draw(patch, "RGBA")
+                rr = r * (1 + 2.0 * t) * S
+                cx, cy = x * S - box[0], y * S - box[1]
+                d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=col + (int(200 * (1 - t)),), width=max(2, S))
+                d.ellipse([cx - r * S, cy - r * S, cx + r * S, cy + r * S], fill=col)
+                self._paste(fr, patch, box)
+            for x, y, w, h, r in self.sweeps:
+                box = (int(x * S), int(y * S), int((x + w) * S), int((y + h) * S))
+                patch = self.im.crop(box).convert("RGBA")
+                glow = Image.new("RGBA", patch.size, (0, 0, 0, 0))
+                gd = ImageDraw.Draw(glow)
+                band = max(patch.size[0] * 0.22, 24)
+                gx = -band + (patch.size[0] + band) * t
+                for i in range(6):          # a soft-edged band: stacked strips, strongest in the middle
+                    pad = band * i / 12
+                    gd.rectangle([gx + pad, 0, gx + band - pad, patch.size[1]], fill=(255, 255, 255, 14))
+                mask = Image.new("L", patch.size, 0)
+                ImageDraw.Draw(mask).rounded_rectangle([0, 0, patch.size[0] - 1, patch.size[1] - 1], radius=r * S,
+                                                       fill=255)
+                glow.putalpha(ImageChops.multiply(glow.getchannel("A"), mask))
+                patch = Image.alpha_composite(patch, glow).convert("RGB")
+                self._paste(fr, patch, box)
+            out.append(fr.quantize(palette=first, dither=Image.Dither.NONE))
+        # a GIF frame is one rectangle, and the moving parts sit far apart: so every pixel that did not change since
+        # the frame before becomes "see-through" (index 255, kept free above). Long see-through runs cost nearly nothing.
+        slim = [out[0]]
+        for prev, cur in zip(out, out[1:]):
+            same = ImageChops.difference(cur.convert("RGB"), prev.convert("RGB")).convert("L").point(
+                lambda v: 0 if v else 255)
+            d = cur.copy()
+            d.paste(255, mask=same)
+            slim.append(d)
+        buf = io.BytesIO()
+        slim[0].save(buf, "GIF", save_all=True, append_images=slim[1:], duration=ms, loop=0, disposal=1,
+                     transparency=255, optimize=False)
+        return buf.getvalue()
+
+    def _paste(self, frame: Image.Image, patch: Image.Image, box: tuple) -> None:
+        """A patch drawn at 2x goes back into the 1x frame (box is in 2x pixels, snapped to whole 1x pixels)."""
+        x0, y0 = box[0] // S, box[1] // S
+        x1, y1 = -(-box[2] // S), -(-box[3] // S)
+        full = self.im.crop((x0 * S, y0 * S, x1 * S, y1 * S))
+        full.paste(patch, (box[0] - x0 * S, box[1] - y0 * S))
+        frame.paste(full.resize((x1 - x0, y1 - y0), Image.LANCZOS).convert("RGB"), (x0, y0))
 
 
 def spark(c: Canvas, x, y, w, h, vals, colour=CYAN):
@@ -219,7 +291,7 @@ def ops_center(o: Ops) -> bytes:
         c.text(c.w / 2, ry + 4, "Nobody is signed on right now", "text", 22, MUTED, anchor="mm")
     for p in rows:
         col = team_colour(p.team)
-        c.dot(PAD + 32, ry, 6, GREEN)
+        c.pulse(PAD + 32, ry, 6, GREEN)
         c.text(PAD + 50, ry, c.fit(p.name, "num", 21, 230), "num", 21, INK)
         cx = PAD + 50 + min(230, c.tw(p.name, "num", 21)) + 14
         cw = c.chip(cx, ry, TEAM_NAME.get(p.team or "", "STAFF"), col)
@@ -277,7 +349,8 @@ def ops_center(o: Ops) -> bytes:
     msg, col = ((f"Next gap {hh(gap[0])}-{hh(gap[1])} UTC: nobody is usually on", ORANGE) if gap
                 else ("No gaps in the next 12 hours", GREEN))
     c.text(gx, y + 268 - 30, msg, "text", 20, col)
-    return c.png()
+    c.pulse(nx, gy + gh + 4, 4, INK)          # the "now" marker breathes too
+    return c.gif()
 
 
 # ---------------------------------------------------------------- Roster (leaders, private view)
@@ -510,7 +583,7 @@ def tower_status(s: TowerState, sample: bool = False) -> bytes:
     col = GREEN if not total else SEV_COL.get(worst, ORANGE)
     c.rect(PAD, y, 400, 196, fill=PANEL, outline=LINE, r=16)
     c.text(PAD + 22, y + 30, "RIGHT NOW", "label", 12, MUTED)
-    c.dot(PAD + 40, y + 92, 12, col)
+    (c.pulse if total else c.dot)(PAD + 40, y + 92, 12, col)     # open incidents: the big light pulses
     c.text(PAD + 66, y + 92, "ALL CLEAR" if not total else f"{total} OPEN", "num", 40, col if total else INK)
     cx = PAD + 22
     if total:
@@ -531,7 +604,7 @@ def tower_status(s: TowerState, sample: bool = False) -> bytes:
         c.text(x + 16, y + 58, label, "label", 10, MUTED)
         c.text(x + 16, y + 112, str(n), "num", 42, INK)
         c.text(x + 16, y + 166, c.fit(sub, "text", 17, tw - 28), "text", 17, MUTED)
-    return c.png()
+    return c.gif()
 
 
 # ---------------------------------------------------------------- Dev board (#dev-desk)
@@ -638,7 +711,7 @@ def my_desk(p: DeskWeek) -> bytes:
     c.text(PAD + c.tw(name, "label", 20) + 16, 41, c.fit(sub, "text", 19, iw - c.tw(name, "label", 20) - 250), "text", 19,
            MUTED)
     c.text(c.w - PAD, 40, right, "num", 22, INK, anchor="rm")
-    c.dot(c.w - PAD - c.tw(right, "num", 22) - 18, 40, 6, GREEN)
+    c.pulse(c.w - PAD - c.tw(right, "num", 22) - 18, 40, 6, GREEN)
     if p.sample:
         c.text(c.w - PAD - c.tw(right, "num", 22) - 40, 41, "SAMPLE", "label", 11, DIM, anchor="rm")
     c.line([(PAD, 68), (c.w - PAD, 68)], LINE)
@@ -694,6 +767,8 @@ def my_desk(p: DeskWeek) -> bytes:
         c.rect(bx, ry + 16, bw_, 9, fill=PANEL2, r=5)
         if have > 0 and want > 0:
             c.rect(bx, ry + 16, max(12, bw_ * min(1, have / want)), 9, fill=(GREEN if ok else CYAN) + (240,), r=5)
+        if not ok:
+            c.sweep(bx, ry + 16, bw_, 9)           # still filling: a light runs over the bar
         ry += 46
     # Miles + streak
     kx, kw = PAD + gw + 16, 236
@@ -705,4 +780,4 @@ def my_desk(p: DeskWeek) -> bytes:
         c.rect(kx, ky, kw, kh, fill=PANEL, outline=LINE, r=14)
         c.text(kx + 18, ky + kh / 2 - 13, lbl, "label", 10, MUTED)
         c.text(kx + 18, ky + kh / 2 + 14, val, "num", 26, vcol)
-    return c.png()
+    return c.gif()

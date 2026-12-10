@@ -388,6 +388,7 @@ class HQ(commands.Cog):
         if mcog and (lift or moved):   # v4: the Mentor walks them through it (begun first: training waits for it)
             from .. import mentor
             mentor.begin(member.id, "hire" if new_seat else "promo", rank, team)
+            db.kv_set(f"mentor_kind:{member.id}", "up" if lift else "move")     # the first screen says which it is
         grow = self.bot.get_cog("Growth")
         if grow:   # step 6a: a new Trainee starts training; promoted / moved out of Trainee = training stops
             if rank == "trainee" and not (before and before.status == "active" and before.rank == "trainee"):
@@ -396,10 +397,16 @@ class HQ(commands.Cog):
                 grow.stop_training(member.id, "skipped")
         boss = crew.manager(member.id, seats, director(), founders())
         up = before is None or before.status != "active" or crew.LEVEL[rank] > before.level
-        if before and before.status == "active" and up:
+        if up:       # everyone sees it: a welcome for a new seat, a well done for a promotion (nobody is pinged)
             ch = channel_by_key(self.hq(), "crew_notices") if self.hq() else None
             if ch:
-                await ch.send(f"{member.mention} is now **{now}**", allowed_mentions=discord.AllowedMentions.none())
+                line = (f"**Promoted:** {member.mention} is now **{now}**. Well done!"
+                        if before and before.status == "active" else
+                        f"**Welcome:** {member.mention} joins as **{now}**. Say hi!")
+                try:
+                    await ch.send(line, allowed_mentions=discord.AllowedMentions.none())
+                except discord.HTTPException as e:
+                    log.warning("crew notice: %s", e)
         crew.work(actor.id, "seat", f"seat:{member.id}:{db.now()}")
         if mcog and (lift or moved):
             await mcog.send(member.id)

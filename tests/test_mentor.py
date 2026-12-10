@@ -83,7 +83,31 @@ def test_walkthrough_needs_picks_and_signs_the_agreement():
         _, i, _ = mentor.current(TRN)
         assert mentor.advance(TRN, i) is None
     assert mentor.get(TRN)["done"]
-    assert "all set" in text_of(mmod.render(TRN))
+    end = text_of(mmod.render(TRN))
+    assert "all set" in end and "Do these next" in end and "1. Read the Handbook" in end and "Welcome aboard" in end
+
+
+def test_welcome_and_promotion_say_what_to_do():
+    """Kian, 2026-12-10: a new seat says welcome and then what to do, in order. No row of facts joined by dots."""
+    fresh()
+    mentor.begin(TRN, "hire", "trainee", "qa")
+    first = text_of(mmod.render(TRN))
+    assert "Welcome to the team" in first and "Your staff number is" in first and "You report to" in first, first
+    assert "What comes now" in first and "1. A few quick picks" in first and "Press **Start**" in first
+    assert " · " not in first, first
+    mentor.begin(TRN, "promo", "junior", "qa")
+    db.kv_set(f"mentor_kind:{TRN}", "up")
+    assert "Well done! You're now" in text_of(mmod.render(TRN))
+    db.kv_set(f"mentor_kind:{TRN}", "move")
+    moved = text_of(mmod.render(TRN))
+    assert "Your new seat:" in moved and "Well done" not in moved
+    db.run("UPDATE mentor SET done=1 WHERE user_id=?", TRN)
+    end = text_of(mmod.render(TRN))
+    assert "Good luck in the new seat" in end and "Welcome aboard" not in end
+    from asbot.cogs import hiring as hcog
+    t = hcog.hired_text("Support", "https://discord.gg/x")
+    assert t.startswith("Welcome to the **Support** team") and "1. Join Staff HQ: https://discord.gg/x" in t
+    assert "4. Say hi to your buddy" in t and "1. Press **Start**" in hcog.hired_text("QA")
 
 
 def test_render_shows_steps_and_the_heads_line():

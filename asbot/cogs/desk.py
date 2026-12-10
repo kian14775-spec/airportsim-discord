@@ -98,8 +98,13 @@ def stamps_for(uid: int, streak: int) -> list[str]:
 
 RANKS = {"trainee": "Trainee", "junior": "Junior", "senior": "Senior", "supervisor": "Supervisor", "head": "Head",
          "ops": "Ops Manager"}
-BOARD_ART = "board_ops"
-DESK_PNG = "my-desk.png"      # the picture on top of My Desk (opsart.my_desk), drawn fresh on every open
+BOARD_ART = "board_ops.gif"   # a short looping GIF: the live dots pulse, so the board never looks frozen
+DESK_PNG = "my-desk.gif"      # the picture on top of My Desk (opsart.my_desk): a short looping GIF, kept live
+DESK_LIVE_EVERY = 20          # seconds between looks at an open My Desk (desk_live)
+DESK_LIVE_MIN = 14            # minutes an open My Desk stays live (Discord allows edits for 15)
+DESK_LIVE_MAX = 40            # open desks kept live at once; more than that still open, just not live
+DESK_LIVE_TEXT = {"on": "\nLive: this card updates by itself while you have it open.",
+                  "over": "\nThis card stopped updating. Press **My Desk** again for a live one."}
 
 
 def job_text(s: crew.Seat) -> str:
@@ -256,7 +261,11 @@ class DeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hqd
 
     async def callback(self, interaction: discord.Interaction):
         cog: Desk = interaction.client.get_cog("Desk")
-        await cog.press(interaction, self.act)
+        try:
+            await cog.press(interaction, self.act)
+        finally:
+            if self.act != "open":
+                cog.poke_desk(interaction.user.id)      # their open My Desk shows the change at once
 
 
 class TzModal(discord.ui.Modal, title="Your time zone"):
@@ -289,6 +298,8 @@ class Desk(commands.Cog):
         crew.tables()
         bot.add_dynamic_items(HelpButton, LeaveButton, DeskButton, OpsViewSelect, FilePick, RefreshButton)
         self.board_dirty = True
+        self.desk_tasks: dict[int, asyncio.Task] = {}      # open My Desks that are kept live (desk_live)
+        self.desk_wake: dict[int, asyncio.Event] = {}
         points.duty_listeners.append(self.mark_board)   # old main-server duty buttons change who's on too
         crew.shift_listeners.append(self.auto_started)  # real work signed someone on by itself
         self.loop.start()
@@ -297,6 +308,8 @@ class Desk(commands.Cog):
     def cog_unload(self):
         self.loop.cancel()
         self.live.cancel()
+        for t in list(self.desk_tasks.values()):
+            t.cancel()
         if self.mark_board in points.duty_listeners:
             points.duty_listeners.remove(self.mark_board)
         if self.auto_started in crew.shift_listeners:
@@ -386,12 +399,14 @@ class Desk(commands.Cog):
         if act == "open":
             await it.response.defer(ephemeral=True)
             try:      # the data is read here, the drawing runs off the event loop
-                png = await asyncio.to_thread(opsart.my_desk, self.desk_week(u))
+                shown = self.desk_week(u)
+                png = await asyncio.to_thread(opsart.my_desk, shown)
             except Exception as e:  # noqa: BLE001  (a picture must never keep someone from their desk)
                 log.warning("my desk picture: %s", e)
                 return await it.followup.send(view=self.desk_view(u), ephemeral=True)
-            return await it.followup.send(view=self.desk_view(u, art=True), ephemeral=True,
-                                          file=discord.File(io.BytesIO(png), DESK_PNG))
+            msg = await it.followup.send(view=self.desk_view(u, art=True, live="on"), ephemeral=True, wait=True,
+                                         file=discord.File(io.BytesIO(png), DESK_PNG))
+            return self.keep_desk_live(u, msg, shown)
         if act in ("resign", "unresign"):
             ex = it.client.get_cog("Exits")
             if not seated or ex is None:
@@ -444,6 +459,54 @@ class Desk(commands.Cog):
             return await it.followup.send(file=discord.File(io.BytesIO(png), "crew-id.png"), ephemeral=True)
 
     # ---------------- My Desk ----------------
+    # ---------------- My Desk stays live while it is open ----------------
+    def poke_desk(self, uid: int) -> None:
+        """Something just changed for this person (they pressed a desk button): refresh their open My Desk now."""
+        ev = self.desk_wake.get(uid)
+        if ev:
+            ev.set()
+
+    def keep_desk_live(self, uid: int, msg, shown) -> None:
+        old = self.desk_tasks.pop(uid, None)
+        if old:
+            old.cancel()                      # one live desk per person: the newest one
+        if len(self.desk_tasks) >= DESK_LIVE_MAX:
+            return
+        self.desk_wake[uid] = asyncio.Event()
+        t = asyncio.get_running_loop().create_task(self.desk_live(uid, msg, shown))
+        self.desk_tasks[uid] = t
+        t.add_done_callback(lambda done, u=uid: self.desk_tasks.pop(u, None) if self.desk_tasks.get(u) is done else None)
+
+    async def desk_live(self, uid: int, msg, shown) -> None:
+        """An open My Desk is looked at again every DESK_LIVE_EVERY seconds (at once after a desk button). When
+        anything moved (the clock, a day, a number, Miles, signed on or off) the picture and the buttons are swapped
+        in place. Discord lets the bot edit a private card for 15 minutes; then the card says how to get a new one."""
+        end = db.now() + DESK_LIVE_MIN * 60
+        ev = self.desk_wake[uid]
+        try:
+            while db.now() < end:
+                try:
+                    await asyncio.wait_for(ev.wait(), timeout=DESK_LIVE_EVERY)
+                    await asyncio.sleep(1.5)          # let the press finish its own work first
+                except asyncio.TimeoutError:
+                    pass
+                ev.clear()
+                now = self.desk_week(uid)
+                if now == shown:
+                    continue
+                art = await asyncio.to_thread(opsart.my_desk, now)
+                await msg.edit(view=self.desk_view(uid, art=True, live="on"),
+                               attachments=[discord.File(io.BytesIO(art), DESK_PNG)])
+                shown = now
+            await msg.edit(view=self.desk_view(uid, art=True, live="over"))
+        except discord.HTTPException as e:            # the card was closed or the 15 minutes are over
+            log.info("my desk live %s: %s", uid, e)
+        except Exception as e:  # noqa: BLE001
+            log.warning("my desk live %s: %s", uid, e)
+        finally:
+            if self.desk_wake.get(uid) is ev:
+                self.desk_wake.pop(uid, None)
+
     def desk_week(self, uid: int, now: float | None = None) -> opsart.DeskWeek:
         """What the My Desk picture shows, read fresh on every open (so it is as live as the person looks at it)."""
         now = now or db.now()
@@ -551,7 +614,7 @@ class Desk(commands.Cog):
                 "It still needs a yes. You get a DM with the answer.")))
         return parts
 
-    def desk_view(self, uid: int, art: bool = False) -> cards.CardView:
+    def desk_view(self, uid: int, art: bool = False, live: str | None = None) -> cards.CardView:
         on_leave = crew.on_leave_now(uid, today())
         s = crew.get(uid)
         seated = bool(s and s.status == "active")
@@ -580,7 +643,7 @@ class Desk(commands.Cog):
         return cards.CardView(cards.container(*self.desk_parts(uid, art=art), cards.divider(), cards.row(*row1),
                                               cards.row(*row2[:5]), cards.row(*row3),
                                               cards.small("Only you can see this. Doing real work signs you on by "
-                                                          "itself.")), timeout=600)
+                                                          "itself." + DESK_LIVE_TEXT.get(live, ""))), timeout=900)
 
     def leave_waiting_on(self, uid: int) -> int:
         n = 0
@@ -903,19 +966,19 @@ class Desk(commands.Cog):
             await cards.post_card("hq_board", board, self.board_view(), banners=(BOARD_ART,))
             self.board_dirty = False
 
-    # ---------------- v4 live board: a tick every minute while someone is on ----------------
+    # ---------------- live board: a tick every minute, day and night ----------------
     @tasks.loop(seconds=60)
     @guarded
     async def live(self):
-        """The Ops Center clock and everyone's "on for" time move every minute while anyone is signed on;
-        with nobody on, every 5 minutes. The picture only re-uploads when it changed."""
+        """The Ops Center is never "off": its clock, the "now" line and everyone's "on for" time move every minute,
+        also with nobody signed on (Kian, 2026-12-10: live like a website, never a dead picture). The picture is a
+        small looping GIF (about 150 KB), so a whole day of minutes is cents of traffic a month."""
         if self.live_due(db.now()):
             await self.redraw_board()
 
     @staticmethod
     def live_due(now: float) -> bool:
-        anyone = db.one("SELECT 1 FROM hq_shifts WHERE end_at IS NULL") is not None
-        return anyone or int(now // 60) % 5 == 0
+        return True
 
     @live.before_loop
     async def _live_wait(self):

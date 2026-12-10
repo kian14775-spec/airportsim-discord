@@ -112,14 +112,25 @@ def screen(uid: int, key: str, r) -> list:
     if key == "welcome":
         w = teamset.get(team, "welcome") if team in teamset.TEAMS else ""
         parts = [cards.title(f"Welcome to the team, {title}",
-                             f"Staff number {crew.staff_no_text(s.staff_no) if s else '-'} · you report to {boss}")]
+                             f"Your staff number is **{crew.staff_no_text(s.staff_no) if s else '-'}**.\n"
+                             f"You report to {boss}.")]
         if w:
             parts.append(cards.text(f"> {w}\n> - your Head of {tname}"))
-        parts.append(cards.text("I'm the mentor bot. I'll set you up one step at a time. It takes about 5 minutes."))
+        todo = ["A few quick picks about you: what you play on, your clock, when you're around."]
+        if r["ag"]:
+            todo.append("The Crew Agreement. Read each promise and press **I agree**.")
+        todo.append("Your job, your week and your first step.")
+        parts.append(cards.text("I'm the mentor bot. I set you up one step at a time. It takes about 5 minutes.\n\n"
+                                "**What comes now**\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(todo, 1))
+                                + "\n\nPress **Start**."))
         return parts
     if key == "promo":
-        return [cards.title(f"You're now {title}", f"You report to {boss}."),
-                cards.text("New rank, new jobs. Here's what changes, one screen at a time.")]
+        up = db.kv_get(f"mentor_kind:{uid}") != "move"      # set by /seat set: a promotion, or a move to another team
+        return [cards.title(f"Well done! You're now {title}" if up else f"Your new seat: {title}",
+                            f"You report to {boss}."),
+                cards.text(("A new rank brings new jobs." if up else "A new team brings new jobs.")
+                           + " I show you what changes, one screen at a time. It takes about 2 minutes.\n\n"
+                           "Press **Start**.")]
     if key == "agree_intro":
         return [cards.title("The Crew Agreement changed"),
                 cards.text("Read each promise and press **I agree**. It takes a minute.")]
@@ -173,8 +184,18 @@ def screen(uid: int, key: str, r) -> list:
         except Exception:  # noqa: BLE001
             pass
         return [cards.title("Your first step"), cards.text(L(mentor.first_text(rank, team, tr_row)))]
+    if r["flow"] == "agree":
+        return [cards.title("All signed"), cards.text("Thanks. Your promises are saved with today's date.\n"
+                                                       "Nothing else to do.")]
+    new = r["flow"] == "hire"
     return [cards.title("You're all set"),
-            cards.text(L("Stuck? **Raise it** on My Desk. Questions? {#handbook}.\nWelcome aboard.")),
+            cards.text(L("**Do these next**\n"
+                         + ("1. Read the Handbook: {#handbook}. Start with your team's chapter.\n" if new else
+                            "1. Read the chapter for your new seat in the Handbook: {#handbook}.\n")
+                         + ("2. Open **My Desk** in {#duty_board}. Your week and your training are there.\n" if new else
+                            "2. Open **My Desk** in {#duty_board}. Your new weekly goals are there.\n")
+                         + "3. Stuck? Press **Raise it** on My Desk. Your boss gets it.\n\n"
+                         + ("Welcome aboard." if new else "Good luck in the new seat."))),
             cards.small("You can change your profile any time on My Desk.")]
 
 

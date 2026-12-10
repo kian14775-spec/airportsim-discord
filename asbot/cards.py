@@ -75,21 +75,30 @@ def soon(key: str, redraw, delay: float = SOON_S) -> None:
     t.add_done_callback(_soon_tasks.discard)
 
 
+def art_file(name: str) -> str:
+    """The file name of a banner or drawn picture. Live boards are short looping GIFs and carry ".gif" in their
+    name ("board_ops.gif"); everything else is "<name>.png"."""
+    return name if name.endswith(".gif") else f"{name}.png"
+
+
 def banner_file(name: str) -> discord.File | None:
-    p = BANNERS / f"{name}.png"
-    return discord.File(p, filename=f"{name}.png") if p.exists() else None
+    p = BANNERS / art_file(name)
+    return discord.File(p, filename=art_file(name)) if p.exists() else None
 
 
 def banner(name: str) -> discord.ui.MediaGallery | None:
-    if not (BANNERS / f"{name}.png").exists():
+    if not (BANNERS / art_file(name)).exists():
         return None
-    return discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{name}.png"))
+    return discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{art_file(name)}"))
 
 
 def art(name: str, data: bytes) -> str:
     """A picture the bot draws (boards, sign strips), saved next to the banners so post_card / forum_card can attach
-    it by name. Written only when it changed, so an unchanged board never re-uploads."""
-    p = BANNERS / f"{name}.png"
+    it by name. Written only when it changed, so an unchanged board never re-uploads. A GIF (a live board with moving
+    parts) is saved as "<name>.gif": use the name this returns."""
+    if data[:4] == b"GIF8" and not name.endswith(".gif"):
+        name += ".gif"
+    p = BANNERS / art_file(name)
     if not p.exists() or p.read_bytes() != data:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data)
@@ -139,7 +148,7 @@ def banners_hash(names) -> str:
     """Changes when any banner image changes, so cards re-upload new artwork by themselves."""
     h = hashlib.md5()
     for n in names:
-        p = BANNERS / f"{n}.png"
+        p = BANNERS / art_file(n)
         if p.exists():
             h.update(p.read_bytes())
     return h.hexdigest()
