@@ -882,7 +882,8 @@ class Hiring(commands.Cog):
                 f"Hi {them.display_name}! You're on the shortlist. Answer these 3 here, in your own words, within "
                 f"48 hours. {me.display_name} may ask a follow-up.\n\n" +
                 "\n".join(f"**{i}.** {q}" for i, q in enumerate(qs, 1)), tone="brand"),
-                allowed_mentions=discord.AllowedMentions(users=[them, me]))
+                # a stand-in application = they are away (school, work): no ping, they read it when they are back
+                allowed_mentions=discord.AllowedMentions(users=[me] if db.kv_get(f"standin:{aid}") else [them, me]))
         except discord.HTTPException as e:
             log.warning("hiring interview %s: %s", aid, e)
             return f"I couldn't open the thread ({e.status}). Check my permissions in #support."
