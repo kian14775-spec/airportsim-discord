@@ -34,7 +34,7 @@ PRIVACY = ("<p>When you press <b>Sign in with Roblox</b> in our Discord server, 
 HOME = ("<p>This is the bot of the <b>Airport Simulator</b> Discord server, the community of the Roblox game "
         "Airport Simulator.</p>"
         "<p><b>Sign in with Roblox</b> links your Roblox account to your Discord account in that server. Press "
-        "<b>Link Roblox</b> in the server, press <b>Allow</b> on Roblox, done. Your nickname in the server becomes "
+        "<b>Link Roblox</b> in the server, press <b>Confirm and Give Access</b> on Roblox, done. Your nickname in the server becomes "
         "your Roblox name and you get the Traveler role.</p>"
         "<p><a href='/privacy'>Privacy</a> · <a href='/terms'>Terms</a> · <a href='{game}'>Play Airport Simulator</a></p>")
 TERMS = ("<p>Linking your Roblox account is optional and free. Only link an account that is yours. Linking "

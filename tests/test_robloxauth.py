@@ -23,7 +23,7 @@ def setup_env(**over):
     os.environ.update({**ENV, **over})
 
 
-def test_configured_needs_id_and_address_but_no_secret():
+def test_configured_needs_id_secret_and_address():
     setup_env()
     assert ra.configured() and ra.redirect_uri() == "https://bot.example.app/roblox/callback"
     os.environ.pop("PUBLIC_URL")
@@ -31,9 +31,7 @@ def test_configured_needs_id_and_address_but_no_secret():
     os.environ["RAILWAY_PUBLIC_DOMAIN"] = "asbot-production.up.railway.app"
     assert ra.configured() and ra.redirect_uri() == "https://asbot-production.up.railway.app/roblox/callback"
     os.environ.pop("ROBLOX_CLIENT_SECRET")
-    assert ra.configured()                       # PKCE stands in for the secret: the bot needs none
-    os.environ.pop("ROBLOX_CLIENT_ID")
-    assert not ra.configured()
+    assert not ra.configured()                   # a server can't redeem the code without the secret (Roblox 401)
 
 
 def test_testers_only_until_review():
@@ -106,10 +104,6 @@ def test_who_reads_id_and_name():
     assert asyncio.run(ra.who(s, "code1", "ver1")) == (1234567, "Builderman")
     assert s.sent["code_verifier"] == "ver1" and s.sent["grant_type"] == "authorization_code"
     assert s.sent["client_secret"] == "shh"
-    os.environ.pop("ROBLOX_CLIENT_SECRET")       # no secret set: none is sent, the code verifier does the job
-    s = FakeSession(info={"sub": "1234567", "preferred_username": "Builderman"})
-    assert asyncio.run(ra.who(s, "code1", "ver1")) == (1234567, "Builderman")
-    assert "client_secret" not in s.sent and s.sent["code_verifier"] == "ver1" and s.sent["client_id"] == "123"
     assert asyncio.run(ra.who(FakeSession(token_status=400), "c", "v")) is None
     assert asyncio.run(ra.who(FakeSession(info={"name": "no sub"}), "c", "v")) is None
 

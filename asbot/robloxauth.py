@@ -5,8 +5,8 @@ the bot's own web page (cogs/webauth.py, on Railway) -> the bot reads who they a
 No codes to copy, no bio edits. Nothing here stores a Roblox token: the bot reads the user id + name once.
 
 Needs (Creator Dashboard > OAuth 2.0 Apps, on an ID-verified Roblox account): an app with scopes `openid` +
-`profile` and the redirect URL `<public url>/roblox/callback`, then the Railway variable ROBLOX_CLIENT_ID (+ PUBLIC_URL,
-or Railway's own RAILWAY_PUBLIC_DOMAIN). No client secret: PKCE stands in for it (see configured()).
+`profile` and the redirect URL `<public url>/roblox/callback`, then the Railway variables ROBLOX_CLIENT_ID +
+ROBLOX_CLIENT_SECRET (+ PUBLIC_URL, or Railway's own RAILWAY_PUBLIC_DOMAIN). PKCE is used on top of the secret.
 Until Roblox reviews the app it is private = max 10 different people: config `verify.oauth_testers` (Discord ids)
 see it; `verify.oauth: true` (after the review) = everyone. Roblox accounts under 13 can't use OAuth at all.
 The old code-in-About way is gone: Roblox stopped showing About text to bots (August 2026), see cogs/verify.py.
@@ -56,9 +56,10 @@ def redirect_uri() -> str:
 
 
 def configured() -> bool:
-    """Needs the app's client id + a public address. No client secret: the sign-in uses PKCE (Roblox accepts the
-    code verifier in place of the secret), so the bot holds no Roblox secret at all. A secret, if set, is sent too."""
-    return bool(os.environ.get("ROBLOX_CLIENT_ID") and public_url())
+    """Needs the app's client id + client secret + a public address. The secret is a must for a bot on a server:
+    without it Roblox only lets the device that opened the sign-in page redeem the code (PKCE alone gave
+    401 "Authorization code may not be used from this device", 2026-12-10)."""
+    return bool(os.environ.get("ROBLOX_CLIENT_ID") and os.environ.get("ROBLOX_CLIENT_SECRET") and public_url())
 
 
 def offered_to(discord_id: int, settings: dict | None) -> bool:

@@ -27,7 +27,7 @@ welcome:
     Roblox group: https://www.roblox.com/communities/35719109
 
 # Verify (cogs/verify.py + asbot/robloxauth.py). The only way to link is Sign in with Roblox (Railway:
-# ROBLOX_CLIENT_ID + the public domain). Until Roblox reviews the app it is private (max 10 different
+# ROBLOX_CLIENT_ID + ROBLOX_CLIENT_SECRET + the public domain). Until Roblox reviews the app it is private (max 10 different
 # people) -> only oauth_testers can link; everyone else is told linking is paused. After the review:
 # oauth: true = everyone. The code-in-About way is gone (Roblox hides About text from bots since 2026-08).
 verify:

@@ -105,7 +105,7 @@ async def ask_link(interaction: discord.Interaction) -> None:
     v.add_item(discord.ui.Button(label="Sign in with Roblox", url=url))
     e = embed("Link your Roblox",
               "**1.** Press **Sign in with Roblox** (it opens roblox.com)\n"
-              "**2.** Press **Allow**\n"
+              "**2.** Press **Continue**, then **Confirm and Give Access**\n"
               "**3.** Come back here. That's it!\n\n"
               "-# We only see your Roblox name and id, never your password. The button works once, for 10 minutes.")
     await interaction.response.send_message(embed=e, view=v, ephemeral=True)
