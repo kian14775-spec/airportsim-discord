@@ -189,7 +189,7 @@ class HelpButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hel
             return await interaction.response.send_message(
                 view=chapter_view(interaction.guild_id, handbook.index(self.topic[3:])), ephemeral=True)
         body = (handbook.help_text(self.topic) or (text().get("help") or {}).get(self.topic)
-                or "This card explains itself. Still stuck? Ask in #crew-chat.")
+                or hqmod.hq_links("This card explains itself.\nStill stuck? Ask in {#crew_room}."))
         await interaction.response.send_message(body, ephemeral=True)
 
 
@@ -1033,8 +1033,8 @@ class Desk(commands.Cog):
         t = today(now)
         for r in db.q("SELECT * FROM hq_leave WHERE status='approved' AND end_day<? AND welcomed=0", t):
             db.run("UPDATE hq_leave SET welcomed=1 WHERE id=?", r["id"])
-            await self.dm(r["user_id"], embed=ui.card("Welcome back!", "Your leave is over. Open My Desk in "
-                                                      "#ops-center to see what's waiting.", tone="good"))
+            await self.dm(r["user_id"], embed=ui.card("Welcome back!", hqmod.hq_links(
+                "Your leave is over.\nOpen My Desk in {#duty_board} to see what is waiting."), tone="good"))
         for r in db.q("SELECT * FROM hq_leave WHERE status='approved' AND start=?", t):   # leave started: off duty
             if crew.open_shift(r["user_id"]):
                 await self.sign_off(r["user_id"], "leave started")

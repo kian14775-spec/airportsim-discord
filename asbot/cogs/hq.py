@@ -30,6 +30,13 @@ ACCESS_BITS = discord.PermissionOverwrite(view_channel=True, send_messages=True,
                                           read_message_history=True)
 
 
+def hq_links(text: str) -> str:
+    """{#key} -> a clickable Staff HQ channel, also in a DM (the bot knows the HQ server from the config)."""
+    from .. import hqguide
+    g = conf().get("guild_id")
+    return hqguide.links(text, int(g) if g else None)
+
+
 def conf() -> dict:
     return cfg().get("hq") or {}
 
@@ -415,8 +422,9 @@ class HQ(commands.Cog):
             if before is None or before.status != "active":
                 if not crew.agreed(member.id):
                     await self.dm(member.id, embed=ui.card(
-                        f"Welcome to Staff HQ, {now}", "Open **#start-here**, read the Crew Agreement and press "
-                        "**I agree**. Then your team's channels open and training starts on My Desk.",
+                        f"Welcome to Staff HQ, {now}", hq_links(
+                            "1. Open {#start_here}.\n2. Read the Crew Agreement and press **I agree**.\n"
+                            "3. Your team's channels open.\n4. Your training starts on My Desk in {#duty_board}."),
                         fields=[("Staff number", crew.staff_no_text(s.staff_no), True),
                                 ("You report to", f"<@{boss}>" if boss else "Kian", True)], tone="good"))
                 elif desk:

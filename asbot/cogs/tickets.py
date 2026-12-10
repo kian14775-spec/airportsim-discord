@@ -25,7 +25,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import db, names, opencloud, points
+from .. import crew, db, names, opencloud, points
 from ..core import (cfg, channel, embed, guarded, is_staff, linked_roblox, log, log_staff, role, role_named,
                     roblox_group_rank, roblox_headshot, roblox_user, roblox_user_by_name, staff_only)
 from ..renamer import rename_soon
@@ -957,7 +957,7 @@ class Tickets(commands.Cog):
         waiting = [t for t in rows if not t["claimed_by"] and t["first_reply"] is None]
         oldest = min((t["handed"] or t["created"] for t in waiting), default=None)
         line = (f"**{len(waiting)}** waiting for a first reply.\n**{len(rows)}** open in total.\n"
-                f"**{len(points.on_duty_ids())}** staff on duty.")
+                f"**{len(crew.signed_on())}** staff on duty.")     # the same count as the Ops Center
         if oldest:
             line += f"\nThe oldest one came in <t:{int(oldest)}:R>."
         how = {"help_desk": "Players asking for help (game help, purchases, anything else). Every ticket is one post "
@@ -983,9 +983,13 @@ class Tickets(commands.Cog):
             *parts, cards.text(line),
             cards.divider(),
             cards.row(QueueButton("next", desk), QueueButton("mine", desk), ticketlist.BrowseButton(), _help("hb_support")),
-            cards.small("**Take next ticket** gives you the oldest ticket you are allowed to handle. To write a note "
-                        "only staff can see, start your message with //. **Close now** asks how it was solved."
-                        + (f" {more}" if more else "")),
+            cards.small("**Take next ticket** gives you the oldest ticket you are allowed to handle.\n"
+                        "To write a note only staff can see, start your message with //.\n"
+                        "**Close now** asks how it was solved."
+                        + ("\n**Send to QA** hands a game bug to the testers (QA = Quality Assurance). They try "
+                           "to repeat it.\n**Send to devs** hands a game bug straight to the developers."
+                           if desk == "help_desk" else "")
+                        + (f"\n{more}" if more else "")),
             accent=ui.NEUTRAL))
 
     async def post_queues(self) -> None:

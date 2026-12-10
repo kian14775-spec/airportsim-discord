@@ -31,7 +31,8 @@ ACTS = {"take": ("I'll take it", discord.ButtonStyle.primary), "planned": ("Plan
         "doing": ("Doing", discord.ButtonStyle.secondary), "ready": ("Ready for update", discord.ButtonStyle.success),
         "wontfix": ("Won't fix", discord.ButtonStyle.danger), "answer": ("Answer", discord.ButtonStyle.success),
         "reopen": ("Reopen", discord.ButtonStyle.secondary), "back": ("Not for devs", discord.ButtonStyle.secondary)}
-SHOTS_MAX = 6                   # pictures / clips copied from a ticket onto its dev item
+PRIORITY_WORDS = {1: "fix now", 2: "fix in the next update", 3: "fix later", 4: "an idea, no hurry"}
+SHOTS_MAX = 6                  # pictures / clips copied from a ticket onto its dev item
 SHOT_BYTES = 8_000_000          # one file
 SHOTS_TOTAL = 24_000_000        # all of them in one message
 
@@ -207,7 +208,8 @@ class AddModal(discord.ui.Modal, title="New dev item"):
 
 def gate_view(tid: int, chk: devgate.Check) -> cards.CardView:
     """What staff see when the bot does not send a ticket to the developers by itself: why, and what to do."""
-    todo = devgate.todo(chk, "Send to devs")
+    from .qa import ideas_link
+    todo = devgate.todo(chk, "Send to devs", ideas_link())
     return cards.CardView(cards.container(
         cards.title("Not sent to the developers", chk.why),
         cards.section("The developers only get", "- game bugs\n- purchases that went wrong\n- exploits"),
@@ -544,7 +546,7 @@ class DevDesk(commands.Cog):
                 lines.append(f"The developers already had this one. Yours was added to it (asked **{r['reports']}** "
                              "times now).")
             lines += [f"**Title:** {r['title']}", f"**Type:** {dv.KINDS[r['kind']]}", f"**Area:** {d.area}",
-                      f"**Priority:** P{r['priority']}",
+                      f"**Priority:** P{r['priority']} ({PRIORITY_WORDS.get(r['priority'], 'later')})",
                       f"**Screenshots:** **{len(files)}** attached" if files else "**Screenshots:** none in this ticket",
                       "", "The bot wrote the report from this ticket. The member was told.",
                       "Something wrong in it? Press **Fix the report**."]

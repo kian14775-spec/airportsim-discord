@@ -189,6 +189,27 @@ def test_pictures_say_what_the_numbers_mean():
         assert words not in body, words
 
 
+def test_texts_explain_and_link():
+    """Jinx (Head of Support), 2026-12-10: "Whats qa?". Every team is said in one line, a code or a channel name
+    is something to click, and a number says what it counts."""
+    import yaml
+
+    from asbot import devgate, reports
+    assert reports.hour_ranges([3, 4, 5, 9]) == ["03:00 to 06:00", "09:00 to 10:00"]
+    assert reports.hour_ranges([23]) == ["23:00 to 00:00"] and reports.hour_ranges([]) == []
+    line = reports.numbers_line({"people": 5, "green": 3, "amber": 1, "red": 1, "leave": 0, "missions_done": 0,
+                                 "missions_open": 0, "quiet": False})
+    assert "Green (reached every goal): **3**" in line and "Red (missed more): **1**" in line
+    idea = devgate.Check(False, "idea", "It is an idea.")
+    assert "<#55>" in devgate.todo(idea, "Send to QA", "<#55>") and "**#ideas**" in devgate.todo(idea, "Send to QA")
+    hb = yaml.safe_load((ROOT / "config" / "handbook.yaml").read_text(encoding="utf-8"))["chapters"]
+    by = {c["key"]: dict((s[0], s[1]) for s in c["sections"]) for c in hb}
+    assert "Quality Assurance" in by["welcome"]["The teams"] and "Quality Assurance" in by["qa"]["The job"]
+    assert "Help players in tickets" in by["support"]["The job"]
+    assert "{#duty_board}" in by["welcome"]["Who to ask"]              # My Desk is one click away
+    assert " · " not in (ROOT / "config" / "handbook.yaml").read_text(encoding="utf-8")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

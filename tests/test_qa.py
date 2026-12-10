@@ -180,7 +180,8 @@ def test_send_to_qa_from_a_ticket_once():
     t = {"id": 42, "user_id": 900}
     text = asyncio.run(c.from_ticket(t, "Plane falls through the runway\nat La Palma", "PLQ", NS(id=SENIOR)))
     assert text.startswith("Sent to QA as QA-")
-    r = qa.by_thread(0) or qa.get(int(text.split("QA-")[1].split(".")[0]))
+    r = qa.by_thread(0) or qa.get(int(text.split("QA-")[1].split(".")[0].split(":")[0]))
+    assert ": #post." in text                                   # the code links to its post, never a dead end
     assert r["source"] == "ticket" and r["reporter_id"] == 900 and r["title"].startswith("Plane falls through the runway")
     assert r["body"].startswith("**What the player said**") and "**Where:** La Palma" in r["body"], r["body"]
     assert asyncio.run(c.from_ticket(t, "x", "", NS(id=SENIOR))).startswith("Already sent")

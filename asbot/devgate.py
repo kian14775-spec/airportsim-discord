@@ -65,17 +65,18 @@ def check(text: str) -> Check:
 TODO = {
     "question": "1. Answer the member yourself in this ticket.{hc}\n2. Not sure of the answer? Ask your Supervisor "
                 "or Head.",
-    "idea": "1. Tell the member to post it in **#ideas**. Players vote there and the developers read it.\n"
+    "idea": "1. Tell the member to post it in {ideas}. Players vote there and the developers read it.\n"
             "2. Then close the ticket.",
     "empty": "1. Ask the member what goes wrong, and what they did just before.\n2. Then press **{button}** again.",
 }
 
 
-def todo(chk: Check, button: str) -> str:
-    """What staff do instead, as a short numbered list. `button` = the ticket button they pressed."""
+def todo(chk: Check, button: str, ideas: str = "**#ideas**") -> str:
+    """What staff do instead, as a short numbered list. `button` = the ticket button they pressed, `ideas` = the
+    #ideas channel as a clickable link when the caller knows the main server."""
     title = answer_title(chk.answer)
     hc = f"\n   The Help Center has an answer that fits: **{title}**." if title else ""
-    return TODO.get(chk.kind, TODO["question"]).format(hc=hc, button=button)
+    return TODO.get(chk.kind, TODO["question"]).format(hc=hc, button=button, ideas=ideas)
 
 
 def answer_title(aid: str | None) -> str:

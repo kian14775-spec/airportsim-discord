@@ -59,7 +59,7 @@ guides:
   control_tower:
     title: How the Control Tower works
     what: "Live safety incidents in the main server, one card each."
-    who: "Support (Juniors SEV-3, Seniors SEV-1/2) and Management."
+    who: "Support and Management. SEV means how serious: SEV-1 is the worst, SEV-3 the smallest. Juniors take SEV-3. Seniors take SEV-1 and SEV-2."
     todo: "**Claim**, act, **Resolve** with one line. Solved cards tidy away; `/records` keeps them."
   ops_log:
     title: About this channel

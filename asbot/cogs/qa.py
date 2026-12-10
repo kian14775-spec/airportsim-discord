@@ -276,12 +276,24 @@ class LogModal(discord.ui.Modal, title="Report a bug"):
                                         ephemeral=True)
 
 
+def post_link(bid: int) -> str:
+    """": <#post>" for a bug that has its post in #bug-reports, so a code like QA-0012 is never a dead end."""
+    r = qa.get(bid)
+    return f": <#{r['thread_id']}>" if r and r["thread_id"] else ""
+
+
+def ideas_link() -> str:
+    """#ideas in the main server as a clickable link (plain words when the bot has not synced that server yet)."""
+    from .. import hqguide
+    return hqguide.links("{#feedback}", main_guild_id()).replace("#feedback", "**#ideas**")
+
+
 def qa_gate_view(tid: int, chk: devgate.Check) -> cards.CardView:
     """What staff see when the bot does not send a ticket to QA by itself: why, and what to do instead."""
     return cards.CardView(cards.container(
         cards.title("Not sent to QA", chk.why),
         cards.section("QA testers only get", "- game bugs that a tester can try to repeat"),
-        cards.section("What to do", devgate.todo(chk, "Send to QA")),
+        cards.section("What to do", devgate.todo(chk, "Send to QA", ideas_link())),
         cards.divider(),
         cards.row(QAGateButton(tid)),
         cards.small("Sure it is a game bug? One press sends it. The bot writes the report.")))
@@ -485,7 +497,7 @@ class QA(commands.Cog):
             return await it.followup.send(no, ephemeral=True)
         old = db.kv_get(f"ticket_qa:{tid}")
         if old and qa.get(old):
-            return await it.followup.send(f"Already sent as {qa.code(old)}.", ephemeral=True)
+            return await it.followup.send(f"Already sent as {qa.code(old)}{post_link(old)}.", ephemeral=True)
         dev = self.bot.get_cog("DevDesk")
         d = tk.card_data(tid)
         if dev is not None:
@@ -518,7 +530,7 @@ class QA(commands.Cog):
         """A player's ticket becomes a bug card with the player as the reporter. The bot writes the report."""
         old = db.kv_get(f"ticket_qa:{t['id']}")
         if old and qa.get(old):
-            return f"Already sent as {qa.code(old)}."
+            return f"Already sent as {qa.code(old)}{post_link(old)}."
         if self.forum() is None:
             return "The QA desk (#bug-reports in Staff HQ) isn't set up."
         said = (problem or "").strip() + (f"\n{extra.strip()}" if (extra or "").strip() else "")
@@ -531,7 +543,8 @@ class QA(commands.Cog):
             return "Couldn't make the QA post. Try again in a minute."
         db.kv_set(f"ticket_qa:{t['id']}", r["id"])
         shots = (f" and attached **{len(files)}** screenshot{'s' if len(files) != 1 else ''}" if files else "")
-        return (f"Sent to QA as {qa.code(r['id'])}. The bot wrote the report{shots}. "
+        where = f": {th.mention}" if getattr(th, "mention", None) else ""
+        return (f"Sent to QA as {qa.code(r['id'])}{where}. The bot wrote the report{shots}. "
                 "The player gets a DM when it's fixed in an update.")
 
     async def ensure_guide(self) -> None:

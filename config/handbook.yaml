@@ -9,19 +9,20 @@ chapters:
     what: What Staff HQ is and your first day.
     sections:
       - ["What this is", "- The private server where Airport Simulator staff work.\n- Players never come here."]
+      - ["The teams", "- **Support:** helps players in tickets. Handles reports and appeals.\n- **QA** (Quality Assurance): the testers. They find bugs and check that fixes work.\n- **Content:** makes clips, pictures and posts.\n- **Developers:** Kian and Dalz. They fix the game."]
       - ["Your first day", "- The mentor bot DMs you a setup, one step at a time (about 5 minutes).\n- It covers your profile, the Crew Agreement and your job.\n- DMs closed? It opens a private thread in {#start_here}."]
-      - ["Who to ask", "- Quick question: {#crew_room}.\n- Anything else: **Raise it** on My Desk. A real person answers."]
+      - ["Who to ask", "- Quick question: {#crew_room}.\n- Anything else: **Raise it** on My Desk in {#duty_board}. A real person answers."]
 
   - key: map
     title: Channels
     what: Every channel in one line.
     sections:
-      - ["Start", "{#start_here} setup · {#handbook} this · {#crew_notices} news"]
-      - ["Crew", "{#crew_room} staff room · {#duty_board} Ops Center + My Desk"]
-      - ["QA", "{#qa_bugs} bugs · {#test_sessions} sessions · {#qa_leads} leaders"]
-      - ["Support", "{#help_desk} tickets · {#reports} · {#appeals} · {#support_leads} leaders"]
-      - ["Content", "{#media_desk} submissions · {#media_leads} leaders"]
-      - ["Control Tower", "{#control_tower} incidents · {#ops_log} staff actions · {#member_log} deleted messages"]
+      - ["Start", "- {#start_here}: your setup\n- {#handbook}: this handbook\n- {#crew_notices}: news"]
+      - ["Crew", "- {#crew_room}: the staff room\n- {#duty_board}: the Ops Center and My Desk"]
+      - ["QA", "- {#qa_bugs}: bugs\n- {#test_sessions}: test sessions\n- {#qa_leads}: QA leaders"]
+      - ["Support", "- {#help_desk}: tickets\n- {#reports}: reports\n- {#appeals}: appeals\n- {#support_leads}: Support leaders"]
+      - ["Content", "- {#media_desk}: what you send in\n- {#media_leads}: Content leaders"]
+      - ["Control Tower", "- {#control_tower}: incidents\n- {#ops_log}: staff actions\n- {#member_log}: deleted messages"]
       - ["Missing one?", "You only see your own team and rank. Less noise."]
 
   - key: ranks
@@ -30,7 +31,7 @@ chapters:
     sections:
       - ["The ladder", "**Trainee → Junior → Senior → Supervisor → Head**, in every team.\nAbove them: Operations Manager, Kian, the Founders."]
       - ["Each step", "- **Trainee:** learns with a buddy.\n- **Junior:** everyday work, alone.\n- **Senior:** hard cases, buddies Trainees.\n- **Supervisor:** leads a crew of 3-6.\n- **Head:** runs the team and its settings."]
-      - ["Your manager", "- One person, shown on My Desk.\n- Empty seat? It skips up a level. `/org` shows all seats."]
+      - ["Your manager", "- One person, shown on My Desk.\n- A seat = your place on staff: your team and your rank.\n- Nobody in the seat above you? The next person up is your manager.\n- `/org` shows all seats."]
 
   - key: week
     title: Your week
@@ -99,16 +100,17 @@ chapters:
     title: QA Team
     what: Bugs, reports, severity, sessions.
     sections:
-      - ["The job", "Find bugs first, prove them, check the fixes."]
+      - ["The job", "- QA = Quality Assurance: the testers.\n- Find bugs before players do.\n- Prove them.\n- Check the fixes."]
       - ["A bug's life", "New → Reproduced (2 testers) → Confirmed (Senior sets severity) → With devs → Fixed → Verified."]
       - ["Repro checks", "- Say your device and what you did.\n- Miles only when your vote matches the result."]
-      - ["Severity", "**S1** game-breaking or exploit · **S2** big feature broken · **S3** minor · **S4** cosmetic"]
+      - ["Severity", "How bad a bug is:\n- **S1:** the game breaks, or an exploit.\n- **S2:** a big feature is broken.\n- **S3:** a small problem.\n- **S4:** it only looks wrong."]
       - ["Sessions", "Join in {#test_sessions}, press **I'm here** while it's live, test, log bugs."]
 
   - key: support
     title: Support Team
     what: Tickets, reports, appeals, incidents.
     sections:
+      - ["The job", "- Help players in tickets.\n- Handle reports and appeals.\n- Keep the server safe."]
       - ["Tickets", "- **Take next** in {#help_desk}. Type in the post; the bot sends it.\n- Start with `//` for a staff-only note."]
       - ["Good replies", "- Under 2 hours, friendly, short.\n- A fast reply only earns Miles when the ticket closes well."]
       - ["Reports + appeals", "{#reports}: proof, act, close. {#appeals}: Senior and up, never your own punishment."]

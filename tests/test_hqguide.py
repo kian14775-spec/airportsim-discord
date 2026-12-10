@@ -168,7 +168,7 @@ def test_bug_form_and_sessions_board():
            "channel_id": 5, "msg_id": 6}
     v = smod.guide_view([row])
     txt = "".join(i.content for i in v.walk_children() if isinstance(i, discord.ui.TextDisplay))
-    assert "**A320 doors**" in txt and "2/8 joined" in txt and "<t:1800000000:R>" in txt
+    assert "**A320 doors**" in txt and "**2** of **8** places taken" in txt and "<t:1800000000:R>" in txt
 
 
 if __name__ == "__main__":

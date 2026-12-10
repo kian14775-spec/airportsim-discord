@@ -175,8 +175,9 @@ def screen(uid: int, key: str, r) -> list:
                            "- **Training:** how long it takes and what a Trainee must do.\n"
                            "- **Promotion:** how many green weeks a Junior needs to become Senior.\n"
                            "- **Hiring questions** and your own words in the handbook."),
-                cards.small("New weekly goals start next Monday and go out in #staff-news. Every change is logged; "
-                            "`/undo` works for 7 days. Open it any time: `/team-settings`.")]
+                cards.small(L("New weekly goals start next Monday. They are posted in {#crew_notices}.\n"
+                              "Every change is logged, and `/undo` works for 7 days.\n"
+                              "Open it any time: `/team-settings`."))]
     if key == "first":
         tr_row = None
         try:

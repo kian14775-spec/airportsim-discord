@@ -80,9 +80,10 @@ def team_numbers(team: str, week: str, seats: dict) -> dict:
 
 def numbers_line(n: dict) -> str:
     if not n["people"]:
-        return "Nobody seated yet."
-    out = (f"**{n['people']}** people. Green: **{n['green']}**. Amber: **{n['amber']}**. Red: **{n['red']}**."
-           + (f" On leave: **{n['leave']}**." if n["leave"] else ""))
+        return "Nobody on this team yet."
+    out = (f"**{n['people']}** people.\nGreen (reached every goal): **{n['green']}**\n"
+           f"Amber (missed one goal): **{n['amber']}**\nRed (missed more): **{n['red']}**"
+           + (f"\nOn leave: **{n['leave']}**" if n["leave"] else ""))
     out += f"\nMissions done: **{n['missions_done']}**. Open now: **{n['missions_open']}**."
     if n["quiet"]:
         out += "\nThis was a quiet week (little work came in), so the bot asked for less."
@@ -115,8 +116,22 @@ def brief_body(week: str, teams: dict[str, str], team_rows: dict[str, object], s
     cov = crew.coverage(a, b)
     empty = [h for h, c in enumerate(cov) if c == 0]
     if 0 < len(empty) < 24:
-        parts.append(f"**Coverage gaps (UTC)**\n{', '.join(f'{h:02d}' for h in empty)}")
+        parts.append("**Hours with nobody on (UTC time)**\n" + "\n".join(hour_ranges(empty)))
     return "\n\n".join(parts)
+
+
+def hour_ranges(hours: list[int]) -> list[str]:
+    """[3, 4, 5, 9] -> ["03:00 to 06:00", "09:00 to 10:00"]: a time span reads easier than a list of hour numbers."""
+    out, start, prev = [], None, None
+    for h in sorted(hours) + [None]:
+        if start is None:
+            start = prev = h
+        elif h is not None and h == prev + 1:
+            prev = h
+        else:
+            out.append(f"{start:02d}:00 to {(prev + 1) % 24:02d}:00")
+            start = prev = h
+    return out
 
 
 # ---------------------------------------------------------------- rows

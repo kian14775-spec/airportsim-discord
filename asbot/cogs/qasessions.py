@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 
 from .. import cards, crew, db, points, qa, qasessions as qs, ui
 from ..core import channel, guarded, log
+from .hq import hq_links as hqmod_links
 from .qa import LogModal, hq_id, level, people
 
 NONE = discord.AllowedMentions.none()
@@ -40,7 +41,9 @@ def card_view(r) -> cards.CardView:
     when = f"Starts <t:{int(r['start'])}:F> (<t:{int(r['start'])}:R>).\nLasts **{r['minutes']}** minutes."
     head = {"planned": "", "live": "**Live now.** Roll call in " + (f"<#{r['thread_id']}>" if r["thread_id"]
                                                                       else "the thread on this card") + ".",
-            "ended": "Ended. The debrief is in the thread.", "cancelled": "**Cancelled.**"}[st]
+            "ended": "Ended. The summary is " + (f"here: <#{r['thread_id']}>." if r["thread_id"]
+                                                  else "in the thread on this card."),
+            "cancelled": "**Cancelled.**"}[st]
     parts = [cards.title(r["title"], when),
              cards.text(f"**Testing:**\n{checklist_text(r)}"),
              cards.text(f"**Joined ({len(joined)} of {r['slots']} places):** {people(joined) or 'nobody yet'}"
@@ -83,7 +86,7 @@ def guide_view(rows=None) -> cards.CardView:
         link = f" [Open the card](https://discord.com/channels/{gid}/{r['channel_id']}/{r['msg_id']})" \
             if (gid and r["channel_id"] and r["msg_id"]) else ""
         return (f"**{r['title']}**{live}\n-# <t:{int(r['start'])}:F> (<t:{int(r['start'])}:R>). "
-                f"{joined}/{r['slots']} joined.{link}")
+                f"**{joined}** of **{r['slots']}** places taken.{link}")
 
     return cards.CardView(cards.container(
         cards.title("Upcoming test sessions", "Testing together on the test build. Times show in your own time."),
@@ -93,7 +96,7 @@ def guide_view(rows=None) -> cards.CardView:
                    "opens on the card: press **I'm here**, test the list, and report bugs from the thread. Miles go "
                    "to everyone on the roll call who reported a bug or finished the list."),
         cards.row(_help("hb_qa")),
-        cards.small("Senior QA and up plan sessions from My Desk."), accent=ui.SLATE))
+        cards.small(hqmod_links("Senior QA and up plan sessions from My Desk in {#duty_board}.")), accent=ui.SLATE))
 
 
 def debrief_text(r, d: dict) -> str:
@@ -301,7 +304,7 @@ class QASessions(commands.Cog):
         await self.refresh(sid)   # live + the thread link
         for uid in qs.jl(r["joined"]):
             await self.dm(uid, f"**{r['title']}** is starting now."
-                               + (f" Roll call: {th.jump_url}" if th else " Go to #test-sessions."))
+                               + (f" Roll call: {th.jump_url}" if th else hqmod_links(" Go to {#test_sessions}.")))
 
     async def end(self, sid: int) -> None:
         r = qs.get(sid)
