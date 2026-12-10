@@ -560,7 +560,7 @@ class Tower(commands.Cog):
                                  on_duty=len(tw.on_duty(crew.all_seats())), y_incidents=y["incidents"],
                                  y_resolved=y["resolved"], y_tickets_in=y["tickets_in"],
                                  y_tickets_closed=y["tickets_out"], y_bugs=y["bugs"], y_timeouts=y["noise"])
-        shown = f"{ch.id}|v4|{state}|{head}|{duty}|{hqguide.guide_text('control_tower', g.id)}"
+        shown = f"{ch.id}|v5|{state}|{head}|{duty}|{hqguide.guide_text('control_tower', g.id)}"
         if db.kv_get("tower_status_shown") == shown and db.panel("tower_status"):
             return
         art = cards.art("board_tower", opsart.tower_status(state))

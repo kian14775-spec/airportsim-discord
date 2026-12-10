@@ -169,7 +169,7 @@ def ops(now: float, name_of, rank_of) -> opsart.Ops:
     for r in db.q("SELECT * FROM hq_shifts WHERE end_at IS NULL ORDER BY start"):
         uid = r["user_id"]
         s = seats.get(uid)
-        on.append(opsart.OnDuty(name=name_of(uid), team=team_key(s.team) if s else None, rank=rank_of(uid),
+        on.append(opsart.OnDuty(name=name_of(uid), team=team_key(s.team) if s and s.status == "active" else None, rank=rank_of(uid),
                                 local=_local(s.tz_min, now) if s else "-", minutes_on=int((now - r["start"]) // 60),
                                 doing=doing(uid, r["start"]) or ("Signed on" if not r["auto"] else "")))
     day0 = now - now % 86400
@@ -222,7 +222,7 @@ def staff_card(uid: int, now: float, name_of, rank_of, manager_text: str) -> ops
     actual = [[min(60.0, v / 4) for v in row] for row in grid]
     since = f"{_dt(s.since).day} {_dt(s.since):%b %Y}" if s and s.since else "-"
     return opsart.StaffCard(
-        name=name_of(uid), team=team_key(s.team) if s else None, rank=rank_of(uid),
+        name=name_of(uid), team=team_key(s.team) if s and s.status == "active" else None, rank=rank_of(uid),
         staff_no=crew.staff_no_text(s.staff_no) if s else "-", since=since, manager=manager_text,
         local=_local(tz, now), tz=crew.tz_text(tz) if sp.tz_set(uid) else "not set",
         languages=", ".join(prof["langs"]) or "not set", devices=", ".join(prof["devices"]) or "not set",

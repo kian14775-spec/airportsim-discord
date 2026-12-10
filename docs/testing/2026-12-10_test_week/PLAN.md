@@ -38,6 +38,14 @@ The brief: `part1_messages.txt` (8 posts, pinned in #test-week). Part 2: `config
 | 22 | A tester who is away blocks the others (uhXylor at school could not apply, so Jinx could not test review to hire). | FIXED: plan step `apply` lets the bot stand in (application filed like the real form, answers say TEST; the bot also answers in the interview thread, and the away person is not pinged). Kian's rule: the bot fills in wherever someone is away |
 | 23 | `/hiring open` did not say what happens next (Jinx asked "then I need to hire? and done?"). | FIXED: the reply lists the 4 steps with the button names; the **?** on the round card explains 5 steps |
 | 24 | Ops Center hour chart missed a shift in the first 10 minutes of a new hour. | FIXED (counted hour by hour) |
+| 25 | Jinx pressed **Interview** and saw "nothing changed": the result line sat on top of a very long applicant card. | FIXED: the applicant card is short (who, votes, facts, "Just now", "What to do now", then the buttons); the answers are behind **Read their answers** |
+| 26 | The interview made a thread in the MAIN server, so the Head had to leave Staff HQ (Kian: "that'd just be weird"). | FIXED: the applicant gets the questions by DM (button + form); answers and follow-ups land in a thread under the round card in Staff HQ. No bot thread is made in the main server any more |
+| 27 | The stand-in gave one "(Test)" line for everything. | FIXED: one answer per question from `hq.hiring.stand_in` in config/bot.yaml; stand-ins get no DM and no ping |
+| 28 | Applicant card said "Active this week (8 of 7 days)". | FIXED: 7 calendar days, never above 7 |
+| 29 | Time zone form asked for "UTC+2"; Jinx's stayed UTC. | FIXED: it asks "What time is it for you right now?" and works the zone out |
+| 30 | Ops Center and My Desk looked like dead pictures (Kian: "live like a website"). | FIXED: both are looping GIFs (the live dots pulse, a light runs over bars that are still filling). Ops Center redraws every minute, day and night. An open My Desk checks every 20 seconds and right after a desk button, for 14 minutes, then says how to get a new one |
+| 31 | Welcome / hired / promoted messages did not say what to do. | FIXED: each says welcome (or well done), then a numbered list: setup, Handbook, My Desk, Raise it. A team move no longer says "well done". #crew-notices gets a welcome line for a new seat |
+| 32 | Hiring: do the cards go away when hiring is done? | CHECKED: #now-hiring is deleted when the last round closes (seen live 09:15 UTC); the round card in the supervisors channel is deleted when every applicant has an answer, and one line stays in #staff-actions. The interview thread is closed and archived on the decision |
 
 ## 3. The cast
 
@@ -124,7 +132,10 @@ Why Jinx is the Head: every Support path starts with the Head (the hiring round 
 - 08:50 UTC: plan `tw-uhxylor-reset` took uhXylor's seat back so the hiring round gets tested the real way.
 - 08:54 UTC: Jinx opened the Support round (1 seat, 1 day). She called the new reply "perfect, everything is understandable".
 - 09:04 UTC: plan `tw-uhxylor-apply`: the bot applied for uhXylor (at school). Jinx was told at 09:12 to review, close, shortlist, interview and hire it. Earl is away too; his vote is not needed.
-- Deploys today: 849646a, f443728, 56e81cd, 59edeea, 7af3356, 18c615e, 37cacef, ef12aeb (all on master).
+- 09:15 UTC: Jinx closed the round, shortlisted the stand-in application and pressed Interview at 09:19 (old style: thread in main #support, the last one of its kind). At 09:35 she was told what changed and to press **Hire**.
+- 09:41 UTC: Jinx asked Kian to answer the player-report ticket he opened by accident (she needs the player side of it).
+- 09:46 UTC (commit 12cc17f): live pictures (findings 30) and the new welcome / hired / promoted messages (finding 31).
+- Deploys today: 849646a, f443728, 56e81cd, 59edeea, 7af3356, 18c615e, 37cacef, ef12aeb, 320795e, b9423fd, 12cc17f (all on master).
 
 ## 7. After the week
 - `hq.hiring.announce` back to true. Decide if `crew_work` stays on (it is a launch switch).

@@ -832,7 +832,7 @@ class Desk(commands.Cog):
         month0 = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         d = idcard.CardData(
             name=user.name, staff_no=crew.staff_no_text(s.staff_no) if s else "AS-----",
-            title=hqmod.seat_title(s, uid), team=s.team if s else None,
+            title=hqmod.seat_title(s, uid), team=s.team if s and s.status == "active" else None,
             local_time=local_time(s.tz_min if s else 120), since=datetime.fromtimestamp(
                 s.since if s else db.now(), timezone.utc).strftime("%d %b %Y"),
             reports_to=boss_txt, week=week_marks(uid), streak=st, sotw=int(db.kv_get(f"sotw_count:{uid}", 0) or 0),
