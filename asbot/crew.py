@@ -193,9 +193,9 @@ def can_seat(actor_id: int, actor: Seat | None, is_boss: bool, target: Seat | No
     if is_boss:
         return True, ""
     if actor is None or actor.status != "active":
-        return False, "Only the chain of command can change seats."
+        return False, "Only a Head (in their own team), the Ops Manager or Kian can change someone's rank or team."
     if rank in ("supervisor", "head", "ops"):
-        return False, "Supervisor, Head and Ops Manager seats are Kian's call."
+        return False, "Only Kian can give someone the Supervisor, Head or Ops Manager rank."
     now_level = target.level if target and target.status == "active" else 0
     if actor.rank == "ops":
         if now_level > LEVEL["senior"]:
@@ -211,7 +211,7 @@ def can_seat(actor_id: int, actor: Seat | None, is_boss: bool, target: Seat | No
         ok = (target and target.status == "active" and target.manager_id == actor_id and target.rank == "trainee"
               and rank == "junior" and team == target.team)
         return (True, "") if ok else (False, "Supervisors can only promote their own Trainees to Junior.")
-    return False, "Your rank can't change seats."
+    return False, "You can't change someone's rank or team. Ask the Head of the team (or Kian)."
 
 
 def can_remove(actor_id: int, actor: Seat | None, is_boss: bool, target: Seat) -> tuple[bool, str]:
@@ -220,12 +220,12 @@ def can_remove(actor_id: int, actor: Seat | None, is_boss: bool, target: Seat) -
     if is_boss:
         return True, ""
     if actor is None or actor.status != "active":
-        return False, "Only the chain of command can remove someone."
+        return False, "Only the Head of their team, the Ops Manager or Kian can remove someone."
     if target.level > LEVEL["senior"]:
         return False, "Only Kian removes a Supervisor, Head or the Ops Manager."
     if actor.rank == "ops" or (actor.rank == "head" and actor.team == target.team):
         return True, ""
-    return False, "Removal is the Head's call (or Kian's)."
+    return False, "Only the Head of their team, the Ops Manager or Kian can remove someone. Ask them."
 
 
 def roblox_clash(user_id: int, seats: dict[int, Seat]) -> str | None:

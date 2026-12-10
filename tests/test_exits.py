@@ -97,7 +97,7 @@ def test_who_answers_a_rejoin():
     assert ex.rejoin_block(r, SUP, seats, False) == "The Head of their team answers this."
     assert ex.rejoin_block(r, JUN, seats, True) == "Nobody approves their own return."
     big = ex.get_rejoin(ex.add_rejoin(SUP, "qa", "supervisor"))
-    assert "Kian's call" in ex.rejoin_block(big, HEAD, seats, False)
+    assert "Only Kian can" in ex.rejoin_block(big, HEAD, seats, False)
     assert ex.rejoin_block(big, KIAN, seats, True) is None
 
 

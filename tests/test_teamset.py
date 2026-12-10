@@ -106,7 +106,7 @@ def test_training_plan_steps_and_quiz():
                                                                   "signoff"}
     teamset.put("qa", "training", {"days": 20, "shadow": 5, "solo": 5, "steps": []}, HEAD)
     assert tr.settings_for(tr.get(TRN))["shadow"] == 1, "a change never moves the goalposts mid-training"
-    assert "First the other checks" in tr.sign_off(TRN, SUP)
+    assert "These checks are still open" in tr.sign_off(TRN, SUP)
     assert tr.tick_step(TRN, 0, BUD) is None and tr.tick_step(TRN, 0, BUD) == "Already ticked."
     wrong = [(q["a"] + 1) % len(q["opts"]) for q in qs]
     assert not tr.save_quiz(TRN, tr.quiz_score(tr.get(TRN), wrong))

@@ -94,7 +94,8 @@ def test_checks_and_graduation():
     db.kv_set(f"tz_set:{TRN}", 1)
     assert tr.status(tr.get(TRN))["id"]
     assert tr.mark_guide(TRN) and not tr.mark_guide(TRN)
-    assert tr.sign_off(TRN, SUP).startswith("First the other checks: shadowing, solo tasks")
+    assert tr.sign_off(TRN, SUP).startswith(
+        "Not yet. These checks are still open: tasks watched with the buddy, tasks done alone")
     for _ in range(2):
         assert tr.add_task(TRN, "shadow", SEN2) is None
     assert tr.add_task(TRN, "shadow", SEN2) == "That check is already done."

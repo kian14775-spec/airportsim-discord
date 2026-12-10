@@ -103,7 +103,8 @@ def open_round(team: str, seats_n: int, days: int, by: int, now: float) -> tuple
     if not 1 <= days <= s["max_days"]:
         return f"A round is open for 1 to {s['max_days']} days.", None
     if db.one("SELECT 1 FROM hq_rounds WHERE team=? AND state='open'", team):
-        return "This team already has a round open. Close it first (its card in the -leads channel).", None
+        return ("This team already has a hiring round open. Close it first: press **Close now** on its card in "
+                "your team's supervisors channel."), None
     rid = db.run("INSERT INTO hq_rounds(team, seats, opened_by, opened, closes) VALUES(?,?,?,?,?)",
                  team, seats_n, by, now, now + days * DAY)
     return None, rid

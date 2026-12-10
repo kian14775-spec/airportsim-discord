@@ -41,6 +41,18 @@ plans:
           - Jinx, your `/hiring open` was refused this morning. That reply was unclear and is fixed: it now says which team you picked. Try it again: team **Support**, 1 seat, 1 day.
           - uhXylor, the bot took your seat back (nothing is held against you). You come in the real way: apply in the main server once Jinx's round is open, and get hired from there.
 
+  - id: tw-uhxylor-apply              # uhXylor is at school: the bot applies for them in Jinx's Support round, so the
+    at: "2026-12-10T09:00:00Z"        # review, shortlist, interview and hire can be tested today (Kian: "the bot needs to be him")
+    reason: "Test week: the bot stands in for uhXylor"
+    apply:
+      - {user: 1387444570429722697, team: support}
+    posts:
+      - channel: 1580496155060604950
+        text: |
+          **uhXylor is away, so the bot stands in for them.**
+          Jinx, your Support round now has one application: the bot filed it for uhXylor (the answers say TEST). Do the whole path with it: **Review next** and vote (Earl too), **Close now**, the ranking, shortlist, interview, hire. In the interview thread the bot answers for them, so you never have to wait.
+          And yes, roles stack: the Admin role you saw on uhXylor in the main server is an old role. It has nothing to do with the new seat.
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

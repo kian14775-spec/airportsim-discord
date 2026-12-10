@@ -6,6 +6,8 @@ green = done, amber = waiting, red = problem. One small icon per title at most. 
 """
 from __future__ import annotations
 
+import re
+
 import discord
 
 NEUTRAL = 0x2B2D31   # log embeds: blends into the chat
@@ -44,6 +46,34 @@ def card(title: str | None = None, body: str | None = None, *, tone: str | int =
     if image:
         e.set_image(url=image)
     return e
+
+
+_LOG_BY = re.compile(r",? by (<@!?\d+>)")
+
+
+def log_parts(text: str) -> tuple[str | None, str]:
+    """A one-line staff log ("Seat removed: <@1> (Trainee) by <@2> · Mistake · the reason") as (title, lines):
+    what happened on top, then who, By <who did it>, and each further fact on its own line. Easier to scan than
+    one dotted row (Kian, 2026-12-10). Text that already has line breaks keeps them."""
+    text = (text or "").strip()
+    if "\n" in text:
+        head, _, rest = text.partition("\n")
+        return head.rstrip(":").replace("**", "").strip() or None, rest
+    head, sep, rest = text.partition(": ")
+    if not sep or len(head) > 48 or "<@" in head or " · " in head:
+        head, rest = None, text
+    lines = []
+    for seg in rest.split(" · "):
+        seg = seg.strip()
+        m = _LOG_BY.search(seg)
+        if seg.lower().startswith("by <@"):
+            lines.append("By " + seg[3:])
+        elif m:
+            before, after = seg[:m.start()].strip(" ,"), seg[m.end():].strip(" ,")
+            lines += [x for x in (before, f"By {m.group(1)}", after) if x]
+        elif seg:
+            lines.append(seg)
+    return head, "\n".join(lines)
 
 
 def kv(*pairs: tuple[str, str]) -> str:

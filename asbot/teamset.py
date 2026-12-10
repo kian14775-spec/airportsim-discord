@@ -307,18 +307,19 @@ def describe(r) -> str:
     """One line for Records / #staff-news."""
     old, new = _j(r["old"]), _j(r["new"])
     if r["key"] == "week":
+        day = f"<t:{int(crew.week_bounds(r['starts'])[0])}:D>" if r["starts"] else "next Monday"   # the Monday, not "2026-W51"
         if new is None:
-            return f"Your week: change for {r['starts']} cancelled"
+            return f"Your week: the change planned for {day} is cancelled"
         k = next(iter(new))
-        return f"Your week: {COUNTERS[k][0]} {(old or {}).get(k, 0)} → {new[k]} from {r['starts']}"
+        return f"Your week: {COUNTERS[k][0]} {(old or {}).get(k, 0)} → {new[k]}, starting {day}"
     if r["key"] in ("chapter", "welcome"):
         return f"{SECTIONS[r['key']]} changed ({words(new)} words)"
     if r["key"] == "quiz":
         return f"Quiz: {len((new or {}).get('questions') or [])} questions, pass {(new or {}).get('pass', 80)}%"
     if r["key"] == "training":
         n = new or {}
-        return (f"Training: {n.get('days')} days, shadow {n.get('shadow')}, solo {n.get('solo')}, "
-                f"{len(n.get('steps') or [])} own steps")
+        return (f"Training: {n.get('days')} days to finish, {n.get('shadow')} tasks watched with the buddy, "
+                f"{n.get('solo')} tasks done alone, {len(n.get('steps') or [])} team steps")
     if r["key"] == "promo":
         return f"Promotion: {(new or {}).get('senior_green')} green weeks for Senior"
     if r["key"] == "hiring":

@@ -17,13 +17,13 @@ from . import crew, db
 
 CHECKS = {"id": "Set up your ID: time zone + Roblox linked",
           "guide": "Read your team guide and press Got it",
-          "shadow": "Shadow {n} real tasks with your buddy",
-          "solo": "Do {n} tasks alone, your buddy checks them",
-          "steps": "Your team's own steps ({n}), your buddy ticks them",
-          "quiz": "Pass your team's quiz ({n}%)",
-          "signoff": "10-minute sign-off chat with your Supervisor"}
-SHORT = {"id": "ID set up", "guide": "team guide", "shadow": "shadowing", "solo": "solo tasks", "steps": "team steps",
-         "quiz": "team quiz", "signoff": "sign-off"}
+          "shadow": "Watch your buddy do {n} real tasks. Your buddy ticks each one",
+          "solo": "Do {n} tasks alone. Your buddy checks and ticks each one",
+          "steps": "Your team's own steps ({n}). Your buddy ticks them",
+          "quiz": "Pass your team's quiz (you need {n}%)",
+          "signoff": "Last step: a 10-minute talk with your Supervisor. They tick it"}
+SHORT = {"id": "time zone and Roblox link", "guide": "team guide", "shadow": "tasks watched with the buddy",
+         "solo": "tasks done alone", "steps": "the team's own steps", "quiz": "team quiz", "signoff": "final talk"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS hq_training (user_id INTEGER PRIMARY KEY, team TEXT NOT NULL, buddy_id INTEGER,
@@ -194,7 +194,7 @@ def lines(r) -> list[str]:
     for k in s:
         n = st.get(k, 0)
         have = len(jl(r[k])) if k in ("shadow", "solo") else len(set(ticks_of(r))) if k == "steps" else None
-        extra = f" ({have}/{n})" if have is not None and not s[k] else ""
+        extra = f" ({have} of {n} done)" if have is not None and not s[k] else ""
         out.append(f"{'✓' if s[k] else '○'} {CHECKS[k].format(n=n)}{extra}")
     if "steps" in s:
         done = set(ticks_of(r))
@@ -261,7 +261,7 @@ def sign_off(uid: int, by: int) -> str | None:
     s = status(r)
     left = [k for k in s if k != "signoff" and not s[k]]
     if left:
-        return "First the other checks: " + ", ".join(SHORT[k] for k in left) + "."
+        return "Not yet. These checks are still open: " + ", ".join(SHORT[k] for k in left) + "."
     _set(uid, signoff=db.now(), signoff_by=by)
     return None
 

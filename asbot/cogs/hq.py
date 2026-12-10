@@ -19,6 +19,13 @@ log = logging.getLogger(__name__)
 RANK_ROLE = {"trainee": "trainee", "junior": "junior", "senior": "senior", "supervisor": "supervisor", "head": "head"}
 HQ_MANAGED = {"trainee", "junior", "senior", "supervisor", "head", "qa", "support", "media", "management"}
 ESCALATE_H = {"urgent": 12, "sev1": 1}          # others: hq.raise_escalate_hours (48)
+# Shown above the five kind buttons (My Desk -> Raise it, and /raise). The bold names are the button labels.
+RAISE_HELP = ("**Raise it** sends a question or a problem to the person above you. They answer by DM. Pick one:\n"
+              f"**{crew.KINDS['normal']}** and **{crew.KINDS['urgent']}** go to your manager.\n"
+              f"**{crew.KINDS['manager']}** goes privately to the person above your manager.\n"
+              f"**{crew.KINDS['dev']}** goes to the developers.\n"
+              f"**{crew.KINDS['sev1']}** is for something very bad happening right now. "
+              "It goes to Kian, the Ops Manager and every Head at once.")
 ACCESS_BITS = discord.PermissionOverwrite(view_channel=True, send_messages=True, send_messages_in_threads=True,
                                           read_message_history=True)
 
@@ -96,8 +103,9 @@ class RaiseModal(discord.ui.Modal, title="Raise it"):
         seats = crew.all_seats()
         names = ", ".join(who(u, seats) for u in sent_to)
         await interaction.followup.send(
-            f"Raised (#{rid}). It went to {names}. You'll get the answer by DM. "
-            f"No answer in {self.cog.escalate_hours(self.kind)} h = it moves up by itself.", ephemeral=True)
+            f"Sent (#{rid}). It went to {names}. You get the answer by DM. If nobody answers in "
+            f"**{self.cog.escalate_hours(self.kind)}** hours, the bot sends it to the next person above them.",
+            ephemeral=True)
 
 
 class KindPicker(discord.ui.View):
@@ -203,7 +211,10 @@ class HQ(commands.Cog):
             log.info("hq log (no ops-log yet): %s", text)
             return
         try:
-            await ch.send(embed=ui.card(None, text), allowed_mentions=discord.AllowedMentions.none())
+            title, body = ui.log_parts(text)      # what happened on top, one fact per line under it
+            e = ui.card(title, body, footer=None)
+            e.timestamp = discord.utils.utcnow()
+            await ch.send(embed=e, allowed_mentions=discord.AllowedMentions.none())
         except discord.HTTPException as e:
             log.warning("hq log: %s", e)
 
@@ -405,7 +416,7 @@ class HQ(commands.Cog):
                     await self.dm(member.id, embed=desk.rank_kit(s, seats))
             elif desk:
                 await self.dm(member.id, embed=desk.rank_kit(s, seats))
-        await self.hq_log(f"Seat: <@{member.id}> {was} -> **{now}** by <@{actor.id}>"
+        await self.hq_log(f"Seat changed: <@{member.id}> · From {was} to **{now}** by <@{actor.id}>"
                           + (f" · {reason}" if reason else ""))
         wait = "" if crew.agreed(member.id) else \
             "\nTheir roles and channels come the moment they press **I agree** in #start-here. The bot DMed them how."
@@ -518,7 +529,10 @@ class HQ(commands.Cog):
         return ui.card(f"Raised to you · #{r['id']} · {kind}", body,
                        fields=[("From", who(r["from_id"], seats), False),
                                ("So far", trail or "raised", False),
-                               ("If nobody answers", f"it moves up in {self.escalate_hours(r['kind'])} h", False)],
+                               ("What to do", "Press **Handle it** and write your answer. They get it by DM. "
+                                "Not for you? **Pass up** (when it shows) sends it to the person above you. "
+                                f"No answer in **{self.escalate_hours(r['kind'])}** hours: the bot sends it to the "
+                                "next person above you by itself.", False)],
                        tone="bad" if r["kind"] == "sev1" else "wait" if r["kind"] == "urgent" else "brand")
 
     def next_up(self, r, seats) -> tuple[int, list[int]]:
@@ -587,7 +601,8 @@ class HQ(commands.Cog):
         await self.close_cards(r, f"Handled by {who(by.id, seats)}")
         sent = await self.dm(r["from_id"], embed=ui.card(f"Answer to what you raised (#{rid})", answer or "-",
                                                          fields=[("From", who(by.id, seats), False)], tone="good"))
-        return "Sent to them by DM." if sent else "Saved. Their DMs are closed, so it waits on their My Desk."
+        return ("Sent to them by DM." if sent else
+                "Saved. Their DMs are closed, so the bot could not send it. Please tell them your answer yourself.")
 
     async def pass_raise(self, rid: int, by: discord.abc.User | None, note: str | None) -> str:
         r = db.one("SELECT * FROM raises WHERE id=?", rid)
@@ -601,11 +616,11 @@ class HQ(commands.Cog):
         hist = crew.jload(r["history"]) + [{"at": _now(), "to": targets, "why": why, "note": note}]
         if not db.changes("UPDATE raises SET level=?, to_ids=?, moved=?, history=? WHERE id=? AND level=? AND status='open'",
                           level, json.dumps(targets), _now(), json.dumps(hist), rid, r["level"]):
-            return "It already moved."
+            return "It already went to the next person."
         await self.close_cards(r, why.capitalize())
         db.run("UPDATE raises SET msgs='[]' WHERE id=?", rid)
         await self.deliver(rid)
-        await self.dm(r["from_id"], embed=ui.card(f"What you raised moved up (#{rid})",
+        await self.dm(r["from_id"], embed=ui.card(f"What you raised went to the next person (#{rid})",
                                                   f"It's now with {', '.join(who(u, seats) for u in targets)}.",
                                                   tone="brand"))
         return "Passed up."
@@ -773,7 +788,7 @@ class HQ(commands.Cog):
         seats = crew.all_seats()
         if not crew.can_discipline(me, uid, seats, is_boss(me), director(), founders()):
             return await interaction.response.send_message(
-                "Notes and Warnings come from a Supervisor or higher above them in the chain.", ephemeral=True)
+                "Only a Supervisor or higher who manages this person can give a Note or a Warning.", ephemeral=True)
         await interaction.response.defer(ephemeral=True)
         word = crew.WARN_KINDS[kind.value]
         crew.log_seat(uid, me, word, reason[:300])
@@ -822,7 +837,7 @@ class HQ(commands.Cog):
         db.kv_set(f"tz_set:{interaction.user.id}", 1)   # training check 1
         await interaction.response.send_message(f"Saved: {crew.tz_text(mins)}.", ephemeral=True)
 
-    @app_commands.command(name="org", description="The chain of command: every seat, filled or vacant")
+    @app_commands.command(name="org", description="Who manages who: every seat, filled or empty")
     async def org(self, interaction: discord.Interaction):
         seats = crew.all_seats()
         active = [s for s in seats.values() if s.status == "active"]
@@ -847,7 +862,7 @@ class HQ(commands.Cog):
         me = crew.manager(interaction.user.id, seats, director(), founders())
         body = "\n".join(out)[:3900]
         await interaction.response.send_message(
-            embed=ui.card("Chain of command", body, fields=[("You report to", f"<@{me}>" if me else "-", False)]),
+            embed=ui.card("Who manages who", body, fields=[("You report to", f"<@{me}>" if me else "-", False)]),
             ephemeral=True)
 
     @app_commands.command(name="raise", description="Raise something to the person above you")
@@ -856,10 +871,7 @@ class HQ(commands.Cog):
         s = crew.get(u)
         if not ((s and s.status == "active") or is_boss(u) or u in devs()):
             return await interaction.response.send_message("Raise it is for staff.", ephemeral=True)
-        await interaction.response.send_message(
-            "What kind is it? Problems go one step up. Three shortcuts: about your manager (goes privately above "
-            "them), a game change (goes to the devs) and SEV-1 emergencies (everyone at once).",
-            view=KindPicker(self), ephemeral=True)
+        await interaction.response.send_message(RAISE_HELP, view=KindPicker(self), ephemeral=True)
 
     @day.command(name="time", description="When your Your day DM comes, in your own time")
     async def day_time(self, interaction: discord.Interaction, time_hhmm: str, utc_offset: str = "+2"):

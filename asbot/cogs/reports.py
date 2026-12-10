@@ -43,7 +43,8 @@ class NoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:rep
         cog: Reports = interaction.client.get_cog("Reports")
         r = rp.get(self.rid)
         if r is None or r["status"] != "waiting":
-            return await interaction.response.send_message("This report already moved up.", ephemeral=True)
+            return await interaction.response.send_message("This report already went to the next manager.",
+                                                           ephemeral=True)
         if interaction.user.id not in cog.owners(r):
             return await interaction.response.send_message("Only the person this report is for can add the note.",
                                                            ephemeral=True)
@@ -80,14 +81,16 @@ class Reports(commands.Cog):
         wk = int(r["week"].split("-W")[1])
         title = {"crew": f"Crew report · week {wk}", "team": f"{name} team report · week {wk}",
                  "brief": f"Monday brief · week {wk}"}[r["level"]]
-        body = r["body"][:3800]
+        body = r["body"][:3690]      # room for the colour key below (an embed body holds 4096)
         if r["level"] != "brief":
+            body += "\n\n-# Green = reached every weekly goal. Amber = one short. Red = more than that. Blue = on leave."
             if r["status"] == "waiting":
-                body += "\n\n-# Add one line (optional). It moves up with this report."
+                body += ("\n-# You can press **Add a note** and write one line. It goes to the next manager together "
+                         "with this report.")
             elif r["note"]:
                 body += f"\n\n**Your note:** {r['note']}"
             if r["status"] == "rolled":
-                body += "\n-# Moved up."
+                body += "\n-# Sent to the next manager."
         return ui.card(title, body, tone="brand" if r["status"] == "waiting" else "quiet")
 
     def view(self, r) -> discord.ui.View | None:
@@ -128,7 +131,7 @@ class Reports(commands.Cog):
         crew.work(uid, "report_note", f"report:{rid}")
         await self.refresh(rid)
         await self.step(db.now())
-        return "Added. It moves up with the report."
+        return "Added. It goes to the next manager together with the report."
 
     # ---------- the roll-up ----------
     async def step(self, t: float) -> None:

@@ -25,18 +25,21 @@ POWERS = {
     "trainee": ["Your buddy shows you {shadow} real tasks, then checks {solo} you do alone.",
                 "Finish your training checks within {days} days. My Desk shows what's left.",
                 "Ask anything. Nobody expects you to know it yet."],
-    "junior": ["You work on your own now: no co-sign.", "Hit your weekly goals. My Desk ticks them off as you go.",
+    "junior": ["You work on your own now. Nobody has to check your work first.", "Hit your weekly goals. My Desk ticks them off as you go.",
                "Need time off? Take leave on My Desk. Up to 14 days, you approve it yourself."],
     "senior": ["You take the hard cases.", "You're a buddy now: the bot DMs you when a Trainee is yours.",
                "Show them real tasks, check the ones they do alone, press the buttons."],
     "supervisor": ["You run a crew of 3-6. Check in with each of them every week.",
-                   "You approve their leave of 15-30 days, and Trainee → Junior.",
+                   "You say yes or no to their leave of 15 to 30 days. You also promote your Trainees to Junior "
+                   "when the bot sends you a card.",
                    "You can give a Note or a Warning: `/seat warn`.",
-                   "Monday: one line each on your crew report, in your team's supervisors channel.",
+                   "Every Monday the bot posts your crew report in your team's supervisors channel. Press "
+                   "**Add a note** and write one line for your Head.",
                    "Made a mistake? `/undo`. Your crew's history: `/records`."],
     "head": ["You run the team: hiring rounds, Junior → Senior, staff files.",
              "You set your team's rules in Team Settings (next screen).",
-             "Removing someone? `/seat remove` asks why. Only Fired means a 180-day wait.",
+             "To remove someone, type `/seat remove`. It asks why. If you pick **Fired**, they must wait {fired} days "
+             "before they can apply again. The other reasons have no wait.",
              "`/lift` lets someone apply again early. `/records` shows your whole team.",
              "Made a mistake? `/undo` works for 7 days."],
     "ops": ["You run the 3 Heads and cover for Kian when he's away.", "You can open every team's Team Settings.",
@@ -184,7 +187,9 @@ def mark_reminded(uid: int) -> None:
 
 def powers(rank: str, team: str | None) -> list[str]:
     t = teamset.get(team, "training") if team in teamset.TEAMS else teamset.DEFAULT_TRAINING
-    return [x.format(days=t["days"], shadow=t["shadow"], solo=t["solo"]) for x in POWERS.get(rank, [])]
+    from . import hiring      # the wait after Fired is a hiring setting
+    fired = hiring.settings()["removed_days"]
+    return [x.format(days=t["days"], shadow=t["shadow"], solo=t["solo"], fired=fired) for x in POWERS.get(rank, [])]
 
 
 def first_text(rank: str, team: str | None, buddy: int | None) -> str:

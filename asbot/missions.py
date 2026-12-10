@@ -167,7 +167,7 @@ def faq_gaps(t: float) -> list[dict]:
             continue
         out.append({"key": f"faq:{r['id']}", "kind": "faq", "title": f"FAQ answer: {r['label']}",
                     "body": f"{len(_jl(r['tickets']))} players asked about this and the FAQ has no answer. Write one "
-                            "with /faq add (keywords + a short answer).", "link": None})
+                            "with `/answer add` (keywords + a short answer).", "link": None})
     return out
 
 
@@ -200,14 +200,16 @@ def sync(found: list[dict], t: float | None = None) -> tuple[list[int], list[int
 
 # What to do + what to send as proof, per kind ({link} = where it is). QA and Content jobs happen in the game.
 HOWTO = {
-    "ticket": "A player's ticket nobody answered yet. Open it{link}, take it and reply.\n**Proof:** the ticket number.",
+    "ticket": "A player's ticket nobody answered yet. Open it{link}, press **Claim** and reply.\n**Proof:** the ticket number.",
     "faq": "Players keep asking this and there is no ready answer. Write a short one.\n**Proof:** paste your answer.",
-    "player_bug": "**In the game:** try what the player describes{link}, then press Reproduced or Can't reproduce on "
-                  "the post.\n**Proof:** your device and what happened.",
-    "repro": "**In the game:** follow the steps on the bug{link}, then press I can reproduce or Can't on it.\n"
+    "player_bug": "**In the game:** try what the player describes{link}. If it happens to you too, press "
+                  "**I can reproduce** on the post. If not, press **Can't reproduce**.\n"
+                  "**Proof:** your device and what happened.",
+    "repro": "**In the game:** follow the steps on the bug{link}. If it happens to you too, press "
+             "**I can reproduce** on the bug card. If not, press **Can't reproduce**.\n"
              "**Proof:** your device and what happened.",
-    "verify": "**In the game:** check that the fix works{link}, then press the re-test button on the bug.\n"
-              "**Proof:** your device and what happened.",
+    "verify": "**In the game:** check that the fix works{link}. Then press **Fixed for me** or **Still broken** on "
+              "the bug card.\n**Proof:** your device and what happened.",
     "clip": "**In the game:** record a short clip of this update{link}, post it on your account, then press Submit "
             "content on the Content desk.\n**Proof:** the link to your post.",
 }

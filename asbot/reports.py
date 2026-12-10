@@ -39,17 +39,17 @@ def person(uid: int, week: str, seats: dict, teams: dict[str, str]) -> tuple[str
     a, b = crew.week_bounds(week)
     n, need = len(crew.active_days(uid, week)), crew.need_for(uid, week)
     title = crew.title(s.team, s.rank, teams) if s else "-"
-    line = f"{DOT[st]} <@{uid}> · {title} · {n}/{need} days · {crew.miles(uid, a, b)} Miles"
+    line = f"{DOT[st]} <@{uid}> ({title}): worked **{n}** of **{need}** days, **{crew.miles(uid, a, b)}** Miles"
     flags = []
     if st == "leave":
-        line += " · on leave"
+        line += ", on leave"
     elif st == "red":
         before = crew.prev_weeks(week, 2)
         reds = 1 + sum(1 for w in before if crew.week_bounds(w)[1] > (s.since if s else 0) and crew.week_status(uid, w) == "red")
         flags.append(f"<@{uid}>: red week" + (f" ({reds} in a row)" if reds > 1 else ""))
     held = ms.mine(uid)
     if held:
-        line += f" · {len(held)} mission(s) open"
+        line += f", **{len(held)}** mission(s) claimed and not finished"
     return st, line, flags
 
 
@@ -81,10 +81,11 @@ def team_numbers(team: str, week: str, seats: dict) -> dict:
 def numbers_line(n: dict) -> str:
     if not n["people"]:
         return "Nobody seated yet."
-    out = f"{n['people']} people: 🟩 {n['green']} · 🟨 {n['amber']} · 🟥 {n['red']}" + (f" · 🟦 {n['leave']}" if n["leave"] else "")
+    out = (f"**{n['people']}** people. Green: **{n['green']}**. Amber: **{n['amber']}**. Red: **{n['red']}**."
+           + (f" On leave: **{n['leave']}**." if n["leave"] else ""))
     out += f"\nMissions done {n['missions_done']} · open now {n['missions_open']}"
     if n["quiet"]:
-        out += "\nQuiet week (bar was 2 days)"
+        out += "\nThis was a quiet week (little work came in), so the bot asked for less."
     return out
 
 
@@ -144,7 +145,7 @@ def add(week: str, level: str, owner: int, team: str | None, body: str, status: 
 def note(rid: int, uid: int, text: str, owners: list[int]) -> str | None:
     r = get(rid)
     if r is None or r["status"] != "waiting":
-        return "This report already moved up."
+        return "This report already went to the next manager."
     if uid not in owners:
         return "Only the person this report is for can add the note."
     db.run("UPDATE hq_reports SET note=?, status='noted' WHERE id=? AND status='waiting'", text.strip()[:500], rid)

@@ -595,3 +595,114 @@ def dev_board(cols: dict[str, list[DevCard]], sample: bool = False) -> bytes:
         if not items:
             c.text(x + cw / 2, y + 62 + card_h / 2, "Empty", "text", 19, DIM, anchor="mm")
     return c.png()
+
+
+# ---------------------------------------------------------------- My Desk (one person's week, drawn on every open)
+@dataclass
+class DeskWeek:
+    name: str
+    title: str                          # "Head of Support"
+    staff_no: str
+    team: str | None
+    local: str                          # "10:49"
+    tz: str                             # "UTC+2", or "" when not set
+    marks: list[str]                    # Monday..Sunday: work / leave / none / future
+    today: int                          # 0..6
+    goals: list[tuple[str, int, int]]   # (label, have, want); empty = this seat has no weekly numbers
+    miles_week: int = 0
+    miles_month: int = 0
+    streak: int = 0
+    state: str = "off"                  # on / off / leave
+    sample: bool = False
+
+
+DESK_W = 820
+STATE_CHIP = {"on": ("SIGNED ON", GREEN), "off": ("SIGNED OFF", MUTED), "leave": ("ON LEAVE", ORANGE)}
+
+
+def my_desk(p: DeskWeek) -> bytes:
+    """The picture on top of My Desk: the week as 7 day tiles, a bar per weekly number, Miles and the streak.
+    Narrower than the boards (820) with bigger type: it is read inline, on a phone too, not opened full size."""
+    rows = p.goals[:5]
+    gh = 62 + max(len(rows), 1) * 46
+    gh = max(gh, 200)
+    top, wk_h = 84, 186
+    c = Canvas(top + wk_h + 16 + gh + PAD, DESK_W)
+    col = team_colour(p.team) if p.team else CYAN
+    iw = c.w - 2 * PAD
+    # header: who + their local time
+    name = c.fit(p.name.upper(), "label", 20, 260)
+    c.text(PAD, 40, name, "label", 20, INK)
+    right = p.local + (f"  {p.tz}" if p.tz else "")
+    sub = " · ".join(x for x in (p.title, p.staff_no) if x)
+    c.text(PAD + c.tw(name, "label", 20) + 16, 41, c.fit(sub, "text", 19, iw - c.tw(name, "label", 20) - 250), "text", 19,
+           MUTED)
+    c.text(c.w - PAD, 40, right, "num", 22, INK, anchor="rm")
+    c.dot(c.w - PAD - c.tw(right, "num", 22) - 18, 40, 6, GREEN)
+    if p.sample:
+        c.text(c.w - PAD - c.tw(right, "num", 22) - 40, 41, "SAMPLE", "label", 11, DIM, anchor="rm")
+    c.line([(PAD, 68), (c.w - PAD, 68)], LINE)
+    # the week: one tile per day
+    y = top
+    c.panel(PAD, y, iw, wk_h, "THIS WEEK")
+    label, scol = STATE_CHIP.get(p.state, STATE_CHIP["off"])
+    c.chip(PAD + iw - 22 - (c.tw(label, "label", 12) + 22), y + 30, label, scol, 12)
+    gap = 10
+    tw_ = (iw - 44 - 6 * gap) / 7
+    ty, th = y + 54, 82
+    for i, m in enumerate(p.marks[:7]):
+        x = PAD + 22 + i * (tw_ + gap)
+        if m == "work":
+            c.rect(x, ty, tw_, th, fill=col + (235,), r=12)
+            cx, cy = x + tw_ / 2, ty + th / 2 + 10
+            c.line([(cx - 13, cy), (cx - 4, cy + 10), (cx + 14, cy - 10)], BG, 4.5)
+            lab = BG
+        elif m == "leave":
+            c.rect(x, ty, tw_, th, fill=ORANGE + (30,), outline=ORANGE + (170,), r=12)
+            c.text(x + tw_ / 2, ty + th / 2 + 12, "LEAVE", "label", 10, ORANGE, anchor="mm")
+            lab = ORANGE
+        elif m == "none":
+            c.rect(x, ty, tw_, th, fill=PANEL2, r=12)
+            c.line([(x + tw_ / 2 - 8, ty + th / 2 + 10), (x + tw_ / 2 + 8, ty + th / 2 + 10)], DIM, 3)
+            lab = MUTED
+        else:
+            c.rect(x, ty, tw_, th, outline=LINE, r=12)
+            lab = DIM
+        if i == p.today:
+            c.rect(x - 3, ty - 3, tw_ + 6, th + 6, outline=INK + (230,), r=14, width=2)
+            if m != "work":
+                lab = INK
+        c.text(x + tw_ / 2, ty + 20, DAYS[i], "label", 11, lab, anchor="mm")
+    done = sum(1 for m in p.marks if m == "work")
+    need = next((w for lbl, _, w in p.goals if lbl.lower().startswith("active day")), 0)
+    line = f"{done} of {need} days with real work" if need else f"{done} day{'s' if done != 1 else ''} with real work"
+    c.text(PAD + 22, ty + th + 28, line, "text", 21, GREEN if need and done >= need else INK)
+    c.text(PAD + iw - 22, ty + th + 28, "white frame = today", "text", 17, DIM, anchor="rm")
+    # the weekly numbers: one bar each
+    y += wk_h + 16
+    gw = iw - 236 - 16
+    c.panel(PAD, y, gw, gh, "YOUR NUMBERS THIS WEEK")
+    if not rows:
+        c.text(PAD + 22, y + 84, "No weekly numbers for your seat.", "text", 21, MUTED)
+    ry = y + 70
+    for lbl, have, want in rows:
+        ok = have >= want
+        c.text(PAD + 22, ry, c.fit(lbl, "text", 21, gw - 140), "text", 21, INK)
+        val = f"{min(have, want)}/{want}"
+        c.text(PAD + gw - 22, ry, val, "num", 20, GREEN if ok else INK, anchor="rm")
+        bx, bw_ = PAD + 22, gw - 44
+        c.rect(bx, ry + 16, bw_, 9, fill=PANEL2, r=5)
+        if have > 0 and want > 0:
+            c.rect(bx, ry + 16, max(12, bw_ * min(1, have / want)), 9, fill=(GREEN if ok else CYAN) + (240,), r=5)
+        ry += 46
+    # Miles + streak
+    kx, kw = PAD + gw + 16, 236
+    kpis = [("MILES THIS WEEK", str(p.miles_week), INK), ("MILES THIS MONTH", str(p.miles_month), INK),
+            ("GREEN WEEKS IN A ROW", str(p.streak), GREEN if p.streak else INK)]
+    kh = (gh - 2 * 12) / 3
+    for i, (lbl, val, vcol) in enumerate(kpis):
+        ky = y + i * (kh + 12)
+        c.rect(kx, ky, kw, kh, fill=PANEL, outline=LINE, r=14)
+        c.text(kx + 18, ky + kh / 2 - 13, lbl, "label", 10, MUTED)
+        c.text(kx + 18, ky + kh / 2 + 14, val, "num", 26, vcol)
+    return c.png()

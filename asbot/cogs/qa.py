@@ -22,8 +22,9 @@ from . import hq as hqmod
 
 NONE = discord.AllowedMentions.none()
 SKIP_TAGS = {"Fixed", "Duplicate", "Rejected", "Cannot reproduce"}   # old QA server posts that are done
-HINT = {"new": "Testers: try it in game, then press one. {need} testers who can reproduce it (not the reporter) "
-               "= Reproduced.",
+HINT = {"new": "Testers: try this bug in the game. If it happens to you too, press **I can reproduce**. If not, press "
+               "**Can't reproduce**. When {need} testers say it happens (the reporter does not count), the bug is "
+               "marked Reproduced.",
         "reproduced": "Senior QA and up: press **Confirm**, pick how bad it is, and it goes to the devs.",
         "needs_info": "{cant} testers couldn't make it happen. Reporter: add steps or a clip in this post. "
                       "Closes by itself {when} unless someone can reproduce it.",
@@ -69,7 +70,7 @@ def dev_link(r) -> str | None:
 def card_view(r) -> cards.CardView:
     st, s = r["state"], qa.settings()
     rep, nor = qa.jl(r["repro"]), qa.jl(r["norepro"])
-    head = f"**Status:** {qa.STATES[st]}" + (f" · **{qa.SEVERITY[r['severity']][:2]}**" if r["severity"] else "")
+    head = f"**Status:** {qa.STATES[st]}" + (f"\n**How bad:** {qa.SEVERITY[r['severity']]}" if r["severity"] else "")
     lines = [head, f"**Reported by:** {people(qa.jl(r['reporters'])) or 'unknown'} · from {source_text(r)}"]
     if rep or nor:
         lines.append(f"**Can reproduce:** {people(rep) or 'nobody yet'}" + (f" · **can't:** {people(nor)}" if nor else ""))

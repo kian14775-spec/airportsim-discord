@@ -62,7 +62,7 @@ def test_the_real_file_is_clean():
     plans = planner.load()
     assert planner.check(plans) == [], planner.check(plans)
     ids = [p["id"] for p in plans]
-    assert ids == ["tw1-cast", "tw-geo-training", "tw-geo-training-2", "tw-uhxylor-reset", "tw2-cast"]
+    assert ids == ["tw1-cast", "tw-geo-training", "tw-geo-training-2", "tw-uhxylor-reset", "tw-uhxylor-apply", "tw2-cast"]
     one = plans[0]["seats"]
     earl = [i for i, s in enumerate(one) if 714333948817309702 in (s.get("set"), s.get("remove"))]
     jinx = next(i for i, s in enumerate(one) if s.get("set") == 883771364408954880)
@@ -197,7 +197,7 @@ def test_training_step_starts_it_and_does_the_buddy_part():
     st = tr.status(r)
     assert r["state"] == "on" and st["shadow"] and st["solo"] and st.get("steps", True), st
     assert not st["signoff"] and not st["guide"], "the trainee's part and the sign-off are not done for them"
-    assert "started" in said and "buddy check(s) ticked" in said and "sign-off" in said, said
+    assert "started" in said and "buddy check(s) ticked" in said and "final talk" in said, said
     assert dms and dms[0][0] == GEO and "embed" in dms[0][1], "the trainee is told, with their card"
     again = asyncio.run(cog.train({"user": GEO, "checks": True}, KIAN))
     assert "started" not in again and "0 buddy check(s)" in again, "running it twice changes nothing"

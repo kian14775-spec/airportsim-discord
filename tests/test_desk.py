@@ -113,8 +113,8 @@ def test_leave_flow():
         with mock.patch.object(deskmod.Desk, "post_leave_card", new=mock.AsyncMock()):
             assert "Supervisor" in await d.request_leave(NS(id=30), a, b, "holiday")
         lid = db.one("SELECT id FROM hq_leave WHERE status='pending'")["id"]
-        assert "chain" in await d.decide_leave(lid, NS(id=30), True)                 # never themselves
-        assert "chain" in await d.decide_leave(lid, NS(id=40), True)                 # not their chain
+        assert "Only a manager above this person" in await d.decide_leave(lid, NS(id=30), True)   # never themselves
+        assert "Only a manager above this person" in await d.decide_leave(lid, NS(id=40), True)   # not their chain
         assert d.leave_waiting_on(20) == 1 and d.leave_waiting_on(30) == 0
         assert (await d.decide_leave(lid, NS(id=20), True)).startswith("Done")
         assert "Already" in await d.decide_leave(lid, NS(id=10), False)
@@ -212,9 +212,19 @@ def test_desk_card_and_id_picture():
     seat(30, "qa", "junior", 20)
     crew.work(30, "x", "w", db.now())
     body = "".join(p.content for p in d.desk_parts(30) if isinstance(p, discord.ui.TextDisplay))
-    assert "Junior QA" in body and "Active days **1/3**" in body and "staff profile" in body, body
+    assert "Junior QA" in body and "Active days: **1** of **3**" in body and "staff profile" in body, body
     assert "signed on (by your work" in body          # the work above signed them on by itself
     assert len(d.desk_view(30).children) == 1
+    # the picture on top of My Desk: the week comes from the same numbers, and the card then drops the text version
+    from asbot import opsart
+    w = d.desk_week(30)
+    assert w.marks.count("work") == 1 and w.marks[w.today] == "work" and w.state == "on" and w.team == "qa", w
+    assert ("Active days", 1, 3) in w.goals and w.title == "Junior QA", w.goals
+    assert opsart.my_desk(w)[:8] == b"\x89PNG\r\n\x1a\n"
+    assert d.desk_week(20).goals and not d.desk_week(999).goals, "no seat = no weekly numbers"
+    with_art = d.desk_parts(30, art=True)
+    assert any(isinstance(p, discord.ui.MediaGallery) for p in with_art)
+    assert "Active days" not in "".join(p.content for p in with_art if isinstance(p, discord.ui.TextDisplay))
     png = idcard.render(idcard.CardData("x", "AS-0001", "Junior QA", "qa", "10:00 (UTC+2)", "1 Dec 2026", "-"))
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     assert deskmod.can_see(30, 30) and deskmod.can_see(20, 30) and not deskmod.can_see(30, 20)

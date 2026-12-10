@@ -20,6 +20,7 @@ from . import hq as hqmod
 NONE = discord.AllowedMentions.none()
 HIRING_CH = "hiring_channel"          # kv: id of #now-hiring (also skipped by /layout, see layout/sync.py)
 TOPIC = "Open staff jobs. Apply with the buttons. This channel goes away when hiring closes."
+STAND_IN = "TEST answer. The bot wrote this for a tester who is away. Please treat it like a normal application."
 
 
 def team_name(team: str) -> str:
@@ -62,16 +63,17 @@ def round_card(r) -> cards.CardView:
     hired = hr.count(r["id"], ("hired",))
     waiting = hr.count(r["id"], hr.LIVE)
     if r["state"] == "open":
-        st = f"Open · closes <t:{int(r['closes'])}:R>"
+        st = f"Open. Closes <t:{int(r['closes'])}:R>."
         how = "**Review next** shows one application at a time, no names. Vote Yes, Maybe or No."
     elif r["state"] == "closed":
         st = ("Closed early (full)" if r["early"] == "full" else "Closed") + \
-             f" · everyone hears back by <t:{int(hr.answer_by(r))}:D>"
+             f". Everyone gets an answer by <t:{int(hr.answer_by(r))}:D>."
         how = "**Ranking**: shortlist the best (names show then), interview, then Hire or Not this time."
     else:
         st, how = "Done", ""
-    nums = (f"**{n}** applied" + (f" of {hr.settings()['cap']} max" if r["state"] == "open" else "")
-            + f" · **{short}** shortlisted · **{hired}** of {r['seats']} hired · **{waiting}** waiting")
+    nums = (f"Applied: **{n}**" + (f" (the round takes up to **{hr.settings()['cap']}**)" if r["state"] == "open" else "")
+            + f"\nPut on the shortlist: **{short}**\nHired: **{hired}** of **{r['seats']}**"
+            + f"\nStill waiting for an answer: **{waiting}**")
     parts = [cards.title(f"Hiring · {team_name(r['team'])} · {r['seats']} seat{'s' if r['seats'] != 1 else ''}", st),
              cards.divider(), cards.text(nums)]
     if how:
@@ -563,10 +565,11 @@ class Hiring(commands.Cog):
             except discord.HTTPException as e:
                 log.warning("hiring round card %s: %s", rid, e)
         crew.work(actor.id, "hiring_open", f"hireopen:{rid}")
-        await self.hq_log(f"Hiring round opened: {team_name(team)}, {seats_n} seats, {days} days, by <@{actor.id}>")
+        await self.hq_log(f"Hiring round opened: {team_name(team)} · {seats_n} seat{'s' if seats_n != 1 else ''} · "
+                          f"Open for {days} day{'s' if days != 1 else ''} · by <@{actor.id}>")
         return (f"Open: **{team_name(team)}**, {seats_n} seats, closes <t:{int(r['closes'])}:R>. "
-                f"The card is in {ch.mention}; reviews happen on the card in " +
-                (lead.mention if lead else "the -leads channel") + ".")
+                f"Players apply on the card in {ch.mention}. You and your Supervisors review the applications on "
+                "the round card in " + (lead.mention if lead else "your team's supervisors channel") + ".")
 
     async def drop_card(self, r) -> None:
         """Delete a round's card in the supervisors channel (the round itself stays in Records)."""
@@ -629,6 +632,30 @@ class Hiring(commands.Cog):
         t = hr.text(r["team"])
         page2 = bool(t.get("questions"))
         await interaction.response.send_modal(PageModal(rid, r["team"], 1, t.get("page1") or [], last=not page2))
+
+    async def stand_in_apply(self, uid: int, team: str) -> str:
+        """A test week only (timed plans): the bot applies for a tester who is away, saved exactly like the real form,
+        so the people who review, shortlist, interview and hire have something real to work on."""
+        r = next((x for x in hr.open_rounds() if x["team"] == team), None)
+        g = self.main()
+        m = g.get_member(uid) if g else None
+        if r is None:
+            return f"No {team_name(team)} round is open: nothing to apply to for <@{uid}>."
+        if m is None:
+            return f"<@{uid}> isn't in the main server: no application."
+        if db.one("SELECT 1 FROM hq_apps WHERE user_id=? AND round_id=?", uid, r["id"]):
+            return f"<@{uid}> already has an application in this round."
+        now = db.now()
+        joined = self.joined(m)
+        why = hr.check(uid, r["id"], joined, m.created_at.timestamp(), now)   # logged, not a stop: it is a stand-in
+        t = hr.text(team)
+        qs = [it["q"] for it in (t.get("page1") or [])[:5] + (t.get("questions") or [])[:5]]
+        aid = hr.add_app(r["id"], uid, [(q, STAND_IN) for q in qs],
+                         hr.facts(uid, joined or now, m.created_at.timestamp(), now), now)
+        db.kv_set(f"standin:{aid}", 1)
+        await self.refresh_round(r["id"])
+        return (f"Applied for <@{uid}> in the {team_name(team)} round (the bot stands in for them)."
+                + (f" The normal check would have said: {why}" if why else ""))
 
     async def submit(self, interaction: discord.Interaction, rid: int, last: list, page: int) -> None:
         m = interaction.user
@@ -844,6 +871,10 @@ class Hiring(commands.Cog):
             return f"I couldn't open the thread ({e.status}). Check my permissions in #support."
         if not hr.to_interview(aid, th.id):
             return "Someone already started one."
+        if db.kv_get(f"standin:{aid}"):      # a test application the bot filed for someone who is away
+            await th.send("**Test.** " + them.display_name + " is away, so the bot answers for them: \""
+                          + STAND_IN + "\"\nYou can decide now: press **Hire** or **Not this time** on the round card.",
+                          allowed_mentions=NONE)
         await self.dm(a["user_id"], embed=ui.card("You're on the shortlist! ✈", f"A short interview is waiting for you: "
                                                   f"{th.mention} (3 questions, answer within 48 hours).", tone="good"))
         crew.work(actor.id, "hiring_interview", f"hiretalk:{aid}")
@@ -898,7 +929,7 @@ class Hiring(commands.Cog):
             "ropes; your checklist is on My Desk." + invite, tone="good"))
         await self.end_thread(a, "✅ Decision made: you're hired! Check your DMs. This thread closes now.")
         crew.work(actor.id, "hiring_decide", f"hiredecide:{aid}")
-        await self.hq_log(f"Hired: <@{uid}> as {team_name(r['team'])} Trainee by <@{actor.id}> (round #{r['id']})")
+        await self.hq_log(f"Hired: <@{uid}> as {team_name(r['team'])} Trainee by <@{actor.id}> · Round #{r['id']}")
         hr.maybe_done(r["id"])
         await self.refresh_round(r["id"])
         return f"Hired: <@{uid}> is a {team_name(r['team'])} Trainee." + ("" if sent else

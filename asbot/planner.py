@@ -90,6 +90,9 @@ def check(plans: list[dict]) -> list[str]:
                 bad.append(f"{pid}: a training step needs user")
             if set(st) - {"user", "checks", "sign"}:
                 bad.append(f"{pid}: unknown training keys {sorted(set(st) - {'user', 'checks', 'sign'})}")
+        for st in p.get("apply") or []:
+            if not str(st.get("user") or "").isdigit() or st.get("team") not in ("qa", "support", "media"):
+                bad.append(f"{pid}: an apply step needs user and team (qa / support / media)")
         for post in p.get("posts") or []:
             text = str(post.get("text") or "")
             if not post.get("channel") or not text.strip():

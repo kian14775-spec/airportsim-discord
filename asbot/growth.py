@@ -93,7 +93,8 @@ def ready(uid: int, seats: dict, now: float) -> tuple[str | None, str]:
         green = [w for w in full_weeks_since(s.since, now) if crew.week_status(uid, w) == "green"]
         if len(green) < st["trainee_green"]:
             return None, f"{len(green)} of {st['trainee_green']} green weeks."
-        return "junior", f"Training done + {len(green)} green weeks."
+        return "junior", (f"They finished training and had **{len(green)}** green weeks "
+                          "(weeks where they reached every weekly goal).")
     weeks = crew.prev_weeks(crew.this_week(now), st["senior_window"])
     green = [w for w in weeks if crew.week_bounds(w)[1] > s.since and crew.week_status(uid, w) == "green"]
     from . import teamset
@@ -105,8 +106,9 @@ def ready(uid: int, seats: dict, now: float) -> tuple[str | None, str]:
         return None, f"Top half of the team's Miles in {len(tops)} of {st['senior_top_weeks']} weeks."
     if crew.warned_since(uid, now - st["senior_clean_days"] * 86400):
         return None, f"A Warning in the last {st['senior_clean_days']} days."
-    return "senior", (f"{len(green)} green weeks of the last {st['senior_window']}, top half of the team's Miles in "
-                      f"{len(tops)}, no Warning in {st['senior_clean_days']} days.")
+    return "senior", (f"They had **{len(green)}** green weeks in the last **{st['senior_window']}** weeks. "
+                      f"In **{len(tops)}** of those weeks they were in the top half of the team's Miles. "
+                      f"No Warning in the last **{st['senior_clean_days']}** days.")
 
 
 def open_promo(uid: int, to_rank: str):

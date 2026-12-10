@@ -20,10 +20,18 @@ from ..core import channel, guarded, is_staff, log, main_guild_id
 from . import hq as hqmod
 
 NONE = discord.AllowedMentions.none()
-HELP = ("**Claim** it so nobody does the same thing twice (idle 30 min = back in the queue).\n"
-        "**Undo** takes back what the bot did (timeout, lockdown, removed roles). **Ban** is done by the bot "
-        "(max 5 an hour each). **Escalate** = one SEV up and pages the next people.\n"
-        "**Resolve** with one line: what happened and what you did. SEV-1/2 = Senior Support and up.")
+def help_text() -> str:
+    """The ? on a card. The grey button's name depends on the card (tw.KINDS: what Undo does)."""
+    s = tw.settings()
+    undo = ", ".join(f"**{x}**" for x in dict.fromkeys(k[2] for k in tw.KINDS.values() if k[2]))
+    return ("**SEV** = how serious it is. SEV-1 is the worst, SEV-3 the smallest.\n"
+            f"**Claim**: you take the card, so two people do not do the same thing. Do nothing for **{s['idle_min']}** "
+            "minutes and it goes back to the list.\n"
+            f"The grey button ({undo}) takes back what the bot did.\n"
+            f"**Ban**: the bot bans the person. You can ban at most **{s['bans_per_hour']}** people an hour.\n"
+            "**Escalate**: makes it one level more serious and pings the people for that level.\n"
+            "**Resolve**: write one line: what happened and what you did.\n"
+            "SEV-1 and SEV-2 are only for Senior Support and higher.")
 
 
 TIDY_S = 600   # a solved card stays 10 minutes, then goes (v4 clean channels)
@@ -246,7 +254,7 @@ class Tower(commands.Cog):
     async def press(self, interaction: discord.Interaction, act: str, iid: int):
         u = interaction.user.id
         if act == "help":
-            return await interaction.response.send_message(embed=ui.card("How a Control Tower card works", HELP),
+            return await interaction.response.send_message(embed=ui.card("How a Control Tower card works", help_text()),
                                                            ephemeral=True)
         if tw.frozen(u, db.now()):
             return await interaction.response.send_message("Your Control Tower buttons are frozen for now (too many "

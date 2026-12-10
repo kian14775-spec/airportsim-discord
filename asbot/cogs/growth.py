@@ -58,8 +58,10 @@ def may_sign(actor: int, r, seats: dict) -> bool:
 def train_card(r, for_trainee: bool) -> discord.Embed:
     st = tr.status(r)
     n = sum(st.values())
-    who = "Your training" if for_trainee else f"Training: <@{r['user_id']}>"
+    who = "Your training" if for_trainee else "Your trainee's training"
     body = "\n".join(tr.lines(r))
+    if not for_trainee:      # an embed title can't show a mention, so the name goes in the body
+        body = f"Trainee: <@{r['user_id']}>\n" + body
     fields = [("Buddy", f"<@{r['buddy_id']}>" if r["buddy_id"] else "Being found", True),
               ("Finish by", f"<t:{int(r['due'])}:D>" + (" (extended)" if r["extended"] else ""), True)]
     if for_trainee and not st["id"]:
@@ -69,8 +71,9 @@ def train_card(r, for_trainee: bool) -> discord.Embed:
             "#rules-and-verify → press **Verify**, then **Link my Roblox account**.",
             "✓ Time zone set" if tz else "○ Time zone: **My Desk → Time zone**.")), False))
     if r["state"] == "done":
-        body += "\n\n**Training done.** Junior comes after 2 green weeks."
-    return ui.card(f"Training · {who} · {n}/{len(st)}", body, fields=fields, tone="good" if r["state"] == "done" else "brand")
+        body += (f"\n\n**Training done.** Next rank: Junior, after **{gr.settings()['trainee_green']}** green weeks. "
+                 "A green week = every weekly goal on My Desk reached.")
+    return ui.card(f"{who} · {n} of {len(st)} checks done", body, fields=fields, tone="good" if r["state"] == "done" else "brand")
 
 
 def train_view(r, for_trainee: bool) -> discord.ui.View:
@@ -113,11 +116,11 @@ class TrainButton(discord.ui.DynamicItem[discord.ui.Button],
                   template=r"asbot:train:(?P<act>guide|got|shadow|solo|step|quiz|sign|end):(?P<uid>\d+)"):
     LABELS = {"guide": ("Read my team guide", discord.ButtonStyle.primary),
               "got": ("Got it", discord.ButtonStyle.success),
-              "shadow": ("They shadowed a task", discord.ButtonStyle.secondary),
-              "solo": ("I checked a solo task", discord.ButtonStyle.secondary),
+              "shadow": ("They watched me do a task", discord.ButtonStyle.secondary),
+              "solo": ("I checked a task they did alone", discord.ButtonStyle.secondary),
               "step": ("Tick a team step", discord.ButtonStyle.secondary),
               "quiz": ("Take the team quiz", discord.ButtonStyle.primary),
-              "sign": ("Sign-off chat done", discord.ButtonStyle.success),
+              "sign": ("Final talk done (Supervisor or Head)", discord.ButtonStyle.success),
               "end": ("End training", discord.ButtonStyle.danger)}
 
     def __init__(self, act: str, uid: int):
@@ -178,7 +181,8 @@ def _quiz_cb(uid: int, q: dict, answers: list[int]):
         passed = tr.save_quiz(uid, score) if r else False
         need = int(q.get("pass", 80))
         text = (f"**{score}%. Passed.**" if passed else
-                f"**{score}%.** You need {need}%. Read the team chapter again, then try once more.")
+                f"**{score}%.** You need **{need}%** to pass. Read your team's chapter in the Handbook again. "
+                "Then press **Take the team quiz** again (My Desk → **Training**).")
         if passed:
             crew.work(uid, "training", f"train:{uid}:quiz")
         await interaction.response.edit_message(content=text, view=None)
@@ -193,7 +197,11 @@ def _quiz_cb(uid: int, q: dict, answers: list[int]):
 def promo_view(r) -> cards.CardView:
     rank = crew.RANK_NAMES[r["to_rank"]]
     st = r["state"]
-    head = {"ready": "Ready", "recommended": f"Recommended by <@{r['rec_by']}>: the Head approves",
+    ready = ("Ready. Their Supervisor or Head presses **Promote** or **Not yet**." if r["to_rank"] == "junior" else
+             "Ready. Their Supervisor or Head presses **Recommend** or **Not yet**. After that the Head presses "
+             "**Approve**.")
+    head = {"ready": ready,
+            "recommended": f"Recommended by <@{r['rec_by']}>. Now the Head presses **Approve** or **Not yet**.",
             "done": f"Promoted by <@{r['by_id']}>", "declined": f"Not yet ({'by <@' + str(r['by_id']) + '>'}). "
                                                                     "Asked again in 4 weeks.",
             "gone": "Out of date: their seat changed."}[st]
@@ -323,8 +331,9 @@ class Growth(commands.Cog):
 
     async def tell_buddy(self, uid: int, buddy: int, intro: str) -> None:
         r = tr.get(uid)
-        await self.dm(buddy, content=f"{intro} <@{uid}>. Show them 2 real tasks, then check 3 they do alone. "
-                                     "Press the buttons below as you go (also on My Desk → My trainees).",
+        await self.dm(buddy, content=f"{intro} <@{uid}>. First they watch you do real tasks. Then they do tasks alone "
+                                     "and you check them. The card below says how many. Press a button on the card "
+                                     "each time. You can open it again with **My Desk → My trainees**.",
                       embed=train_card(r, False), view=train_view(r, False))
 
     def stop_training(self, uid: int, why: str) -> None:
@@ -416,7 +425,7 @@ class Growth(commands.Cog):
                 return await it.response.send_message("Training isn't overdue.", ephemeral=True)
             await it.response.defer(ephemeral=True)
             c = self.hqcog()
-            msg = await c.remove_seat(actor, uid, "Training not finished in 21 days", auto=True,
+            msg = await c.remove_seat(actor, uid, "Training not finished in time", auto=True,
                                      why="stepped") if c else "HQ is off."
             tr.stop(uid, "stopped")
             await self.dm(uid, embed=ui.card("Training ended", "You didn't finish training in time, so your seat ended. "
@@ -428,8 +437,10 @@ class Growth(commands.Cog):
         if not tr.finish_if_done(uid):
             return
         r = tr.get(uid)
-        await self.dm(uid, embed=ui.card("Training done", "All checks are done. After 2 green weeks your "
-                                         "Supervisor gets a card to make you a Junior.", tone="good"))
+        await self.dm(uid, embed=ui.card(
+            "Training done", f"All checks are done. Next rank: Junior. You need **{gr.settings()['trainee_green']}** "
+            "green weeks (a green week = you reached every weekly goal on My Desk). Then your Supervisor gets a card "
+            "to promote you.", tone="good"))
         b = r["buddy_id"]
         if b and b != uid:
             g = self.hq()
@@ -446,15 +457,17 @@ class Growth(commands.Cog):
         for uid, act in tr.due(now):
             r = tr.get(uid)
             if act == "extend":
-                await self.dm(uid, embed=ui.card("7 more days for training", f"You have until <t:{int(r['due'])}:D> "
-                                                 "to finish the checks. Ask your buddy for help!", tone="wait"))
+                await self.dm(uid, embed=ui.card("More time for your training", f"You have until <t:{int(r['due'])}:D> "
+                                                 "to finish the checks. Open **My Desk → Training** to see what is "
+                                                 "left. Ask your buddy for help!", tone="wait"))
             else:
                 s = seats.get(uid)
                 sup = s.manager_id if s and s.manager_id else None
                 to = [sup] if sup else crew.heads_of(r["team"], seats) or hqmod.director()
                 for t in to:
-                    await self.dm(t, content=f"<@{uid}> didn't finish training in 21 days. Talk with them, then "
-                                             "press **End training** if they're not continuing.",
+                    await self.dm(t, content=f"<@{uid}> did not finish training in time, and the extra days are over "
+                                             "too. Talk with them first. If they stop, press **End training**: this "
+                                             "ends their staff seat. They can apply again later.",
                                   embed=train_card(r, False), view=train_view(r, False))
         for uid, old in tr.quiet_buddies(now):
             await self.new_buddy(uid, old, seats, "your buddy has been away for 3 days")
@@ -525,8 +538,10 @@ class Growth(commands.Cog):
             gr.set_promo(pid, state="recommended", rec_by=user.id)
             await self.refresh_promo(pid)
             for h in crew.heads_of(r["team"], seats) or hqmod.director():
+                where = f"<#{r['channel_id']}>" if r["channel_id"] else "your team's supervisors channel"
                 await self.dm(h, embed=ui.card("A Senior recommendation", f"<@{user.id}> recommends <@{uid}> for "
-                                               f"Senior. Approve it on the card in #{r['team']}-leads.", tone="brand"))
+                                               f"Senior. Open {where} and press **Approve** or **Not yet** on the card.",
+                                               tone="brand"))
             return "Recommended. The Head approves next."
         g = self.hq()
         member = (g.get_member(uid) if g else None) or await self.bot.fetch_user(uid)

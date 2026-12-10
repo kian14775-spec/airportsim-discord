@@ -177,8 +177,8 @@ def log_card(title: str | None, body: str = "", *, tone: str = "neutral", user: 
         e.set_author(name=f"{user.display_name} (@{user.name})" if user.display_name != user.name else user.name,
                      icon_url=user.display_avatar.url)
         ids.append(f"User {user.id}")
-    if by is not None and (user is None or by.id != user.id):
-        ids.append(f"By {by.id}")
+    if by is not None and (user is None or by.id != user.id) and not getattr(by, "bot", False):
+        ids.append(f"By {by.id}")      # a person's id is worth searching for; the bot's own id is only noise
     e.set_footer(text=" · ".join(ids) or None)
     e.timestamp = discord.utils.utcnow()
     return e

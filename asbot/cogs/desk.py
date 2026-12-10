@@ -44,8 +44,8 @@ def week_goals(uid: int, wk: str, n: int, need: int) -> str:
     for k, label, have, want in teamset.progress(uid, wk):
         if k == "active_days":
             have = n
-        out.append(f"{'✓' if have >= want else '○'} {label} **{min(have, want)}/{want}**")
-    return " · ".join(out) if out else f"**{n} of {need}** active days"
+        out.append(f"{'✓' if have >= want else '○'} {label}: **{min(have, want)}** of **{want}**")
+    return "\n".join(out) if out else f"**{n} of {need}** active days"
 
 
 def week_marks(uid: int, now: float | None = None) -> list[str]:
@@ -99,6 +99,7 @@ def stamps_for(uid: int, streak: int) -> list[str]:
 RANKS = {"trainee": "Trainee", "junior": "Junior", "senior": "Senior", "supervisor": "Supervisor", "head": "Head",
          "ops": "Ops Manager"}
 BOARD_ART = "board_ops"
+DESK_PNG = "my-desk.png"      # the picture on top of My Desk (opsart.my_desk), drawn fresh on every open
 
 
 def job_text(s: crew.Seat) -> str:
@@ -374,7 +375,14 @@ class Desk(commands.Cog):
                 cards.text("First read the Crew Agreement and press **I agree**. Then everything opens."),
                 cards.row(DeskButton("read", main=True))), timeout=600), ephemeral=True)
         if act == "open":
-            return await it.response.send_message(view=self.desk_view(u), ephemeral=True)
+            await it.response.defer(ephemeral=True)
+            try:      # the data is read here, the drawing runs off the event loop
+                png = await asyncio.to_thread(opsart.my_desk, self.desk_week(u))
+            except Exception as e:  # noqa: BLE001  (a picture must never keep someone from their desk)
+                log.warning("my desk picture: %s", e)
+                return await it.followup.send(view=self.desk_view(u), ephemeral=True)
+            return await it.followup.send(view=self.desk_view(u, art=True), ephemeral=True,
+                                          file=discord.File(io.BytesIO(png), DESK_PNG))
         if act in ("resign", "unresign"):
             ex = it.client.get_cog("Exits")
             if not seated or ex is None:
@@ -420,14 +428,40 @@ class Desk(commands.Cog):
             return await it.response.send_modal(TzModal())
         if act == "raise":
             c = self.hqcog()
-            return await it.response.send_message("What kind is it?", view=hqmod.KindPicker(c), ephemeral=True)
+            return await it.response.send_message(hqmod.RAISE_HELP, view=hqmod.KindPicker(c), ephemeral=True)
         if act == "id":
             await it.response.defer(ephemeral=True, thinking=True)
             png = await self.id_png(u)
             return await it.followup.send(file=discord.File(io.BytesIO(png), "crew-id.png"), ephemeral=True)
 
     # ---------------- My Desk ----------------
-    def desk_parts(self, uid: int, now: float | None = None) -> list:
+    def desk_week(self, uid: int, now: float | None = None) -> opsart.DeskWeek:
+        """What the My Desk picture shows, read fresh on every open (so it is as live as the person looks at it)."""
+        now = now or db.now()
+        s = crew.get(uid)
+        seated = bool(s and s.status == "active")
+        wk = crew.this_week(now)
+        a, _ = crew.week_bounds(wk)
+        n = len(crew.active_days(uid, wk))
+        goals = []
+        if seated:
+            from .. import teamset
+            if teamset.applies(wk):
+                goals = [(label, n if k == "active_days" else have, want)
+                         for k, label, have, want in teamset.progress(uid, wk)]
+            goals = goals or [("Active days", n, crew.need_for(uid, wk))]
+        t = datetime.fromtimestamp(now, timezone.utc) + timedelta(minutes=s.tz_min if s else 0)
+        month0 = datetime.fromtimestamp(now, timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        state = "leave" if crew.on_leave_now(uid, today(now)) else "on" if crew.open_shift(uid) else "off"
+        return opsart.DeskWeek(
+            name=self.name_of(uid), title=hqmod.seat_title(s, uid), staff_no=crew.staff_no_text(s.staff_no) if s else "",
+            team=opsdata.team_key(s.team) if seated else None, local=f"{t:%H:%M}",
+            tz=crew.tz_text(s.tz_min) if s and staffprofile.tz_set(uid) else "UTC" if not s else "",
+            marks=week_marks(uid, now), today=datetime.fromtimestamp(now, timezone.utc).weekday(), goals=goals,
+            miles_week=crew.miles(uid, a), miles_month=crew.miles(uid, month0.timestamp()),
+            streak=crew.streak(uid, wk), state=state)
+
+    def desk_parts(self, uid: int, now: float | None = None, art: bool = False) -> list:
         now = now or db.now()
         seats = crew.all_seats()
         s = seats.get(uid)
@@ -445,10 +479,17 @@ class Desk(commands.Cog):
         if s:
             who += [crew.staff_no_text(s.staff_no), f"your time {local_time(s.tz_min, now)}"]
         who.append(f"reports to <@{boss}>" if boss else "reports to the Founders")
-        parts = [cards.title("My Desk", " · ".join(who)), cards.divider(),
-                 cards.section("This week", f"`{dots}`\n" + week_goals(uid, wk, n, need)
-                               + f"\n{crew.miles(uid, a)} Miles this week ({crew.miles(uid, month0.timestamp())} this "
-                               f"month) · streak {crew.streak(uid, wk)}")]
+        parts = [cards.title("My Desk", " · ".join(who))]
+        if art:      # the picture carries the week (day tiles, a bar per number, Miles, streak)
+            parts.append(discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{DESK_PNG}")))
+        else:        # no picture (it failed to draw): the same facts in words
+            parts += [cards.divider(),
+                      cards.section("This week", f"`{dots}`\n-# ✓ = a day you worked. ~ = a leave day.\n"
+                                    + week_goals(uid, wk, n, need)
+                                    + f"\nMiles (points for your work): **{crew.miles(uid, a)}** this week, "
+                                    f"**{crew.miles(uid, month0.timestamp())}** this month."
+                                    f"\nGreen weeks in a row: **{crew.streak(uid, wk)}**. "
+                                    "A green week = you reached every goal above.")]
         if seated:
             parts.append(cards.section("Your job", job_text(s)))
         waiting = []
@@ -459,20 +500,22 @@ class Desk(commands.Cog):
             waiting.append("Set up your **staff profile** (2 minutes, button below)")
         raised = [r for r in db.q("SELECT to_ids FROM raises WHERE status='open'") if uid in crew.jload(r["to_ids"])]
         if raised:
-            waiting.append(f"{len(raised)} raised to you (check your DMs)")
+            waiting.append(f"**{len(raised)}** question(s) from staff wait for your answer. "
+                           "Open the bot's DM and press **Handle it**.")
         pend = self.leave_waiting_on(uid)
         if pend:
-            waiting.append(f"{pend} leave request(s) to approve")
+            waiting.append(f"**{pend}** leave request(s) wait for your yes or no. Press **Approve** or **Deny** on "
+                           "the card (in your team's supervisors channel, or in the bot's DM).")
         tn = training.trainees_of(uid, seats)
         if tn:
-            waiting.append(f"{len(tn)} trainee(s) to help (My trainees)")
+            waiting.append(f"**{len(tn)}** trainee(s) need your help. Press **My trainees** below.")
         pr = growth.waiting_promos(uid, seats, hqmod.is_boss(uid))
         if pr:
             waiting.append(f"{len(pr)} promotion card(s) to answer in your supervisors channel")
         if switch("crew_work"):
             mine = missions.mine(uid)
             if mine:
-                waiting.append(f"{len(mine)} mission(s) you claimed (Missions)")
+                waiting.append(f"**{len(mine)}** mission(s) you claimed. Press **Missions** below to see them.")
             for q_uid, d in quiet.quiet_for_manager(uid, now):
                 waiting.append(f"Check in with <@{q_uid}>: quiet for {d} days (a kind message, offer leave)")
         sh = crew.open_shift(uid)
@@ -490,10 +533,12 @@ class Desk(commands.Cog):
             parts.append(cards.section("Leave", f"On leave until {lv['end_day']}. Nothing is expected of you.\n"
                                                 "Back early? Press **I'm back** below."))
         elif nxt:
-            parts.append(cards.section("Leave", f"{nxt['start']} to {nxt['end_day']} ({nxt['status']})"))
+            parts.append(cards.section("Leave", f"Your next leave: {nxt['start']} to {nxt['end_day']}. " + (
+                "It is approved." if nxt["status"] == "approved" else
+                "It still needs a yes. You get a DM with the answer.")))
         return parts
 
-    def desk_view(self, uid: int) -> cards.CardView:
+    def desk_view(self, uid: int, art: bool = False) -> cards.CardView:
         on_leave = crew.on_leave_now(uid, today())
         s = crew.get(uid)
         seated = bool(s and s.status == "active")
@@ -519,7 +564,7 @@ class Desk(commands.Cog):
             row3.append(DeskButton("team"))
         if seated:
             row3.append(DeskButton("unresign" if exits.pending(uid) else "resign"))
-        return cards.CardView(cards.container(*self.desk_parts(uid), cards.divider(), cards.row(*row1),
+        return cards.CardView(cards.container(*self.desk_parts(uid, art=art), cards.divider(), cards.row(*row1),
                                               cards.row(*row2[:5]), cards.row(*row3),
                                               cards.small("Only you can see this. Doing real work signs you on by "
                                                           "itself.")), timeout=600)
@@ -555,7 +600,8 @@ class Desk(commands.Cog):
         self.mark_board()
         if hours is None:
             return "You weren't signed on."
-        return f"Signed off ({why}). Shift: {hours:.1f} h."
+        return (f"You are signed off. This shift was **{hours:.1f}** hours long."
+                + ("" if why == "you signed off" else f" ({why[:1].upper()}{why[1:]}.)"))
 
     async def on_duty_role(self, uid: int, on: bool) -> None:
         key = (hqmod.conf().get("main_roles") or {}).get("on_duty")
@@ -581,7 +627,8 @@ class Desk(commands.Cog):
         clash = db.one("SELECT * FROM hq_leave WHERE user_id=? AND status IN ('approved','pending') AND NOT "
                        "(end_day<? OR start>?)", user.id, first, last)
         if clash:
-            return f"You already have leave {clash['start']} to {clash['end_day']} ({clash['status']})."
+            return (f"You already have leave {clash['start']} to {clash['end_day']} "
+                    f"({'approved' if clash['status'] == 'approved' else 'still waiting for a yes'}).")
         recent = crew.leaves_recent(user.id, now)
         who = crew.leave_approver_for(user.id, days, now)
         status = "approved" if who == "auto" else "pending"
@@ -596,8 +643,9 @@ class Desk(commands.Cog):
             return (f"Leave approved: {first} to {last} ({days} days). Nothing is expected of you then.{note}\n"
                     "Back early? Open My Desk and press **I'm back** (it replaces Take leave while you're away).")
         await self.post_leave_card(lid)
-        return f"Sent for approval ({days} days goes to {'your Supervisor' if who == 'supervisor' else 'Kian'}). " \
-               "You'll get the answer by DM."
+        return (f"Your leave of **{days}** days needs a yes from "
+                f"{'your Supervisor' if who == 'supervisor' else 'Kian'}. Up to **{crew.AUTO_LEAVE_DAYS}** days of leave "
+                f"in **{crew.AUTO_LEAVE_WINDOW}** days is approved at once. More needs a yes. You get the answer by DM.")
 
     def leave_card(self, r, flag_only: bool = False) -> discord.Embed:
         seats = crew.all_seats()
@@ -649,7 +697,7 @@ class Desk(commands.Cog):
         if r is None or r["status"] != "pending":
             return "Already decided."
         if not self.may_decide(by.id, r):
-            return "Only someone above them in the chain can decide this (never themselves)."
+            return "Only a manager above this person can answer this leave request. Nobody answers their own."
         if not db.changes("UPDATE hq_leave SET status=?, decided_by=? WHERE id=? AND status='pending'",
                           "approved" if ok else "denied", by.id, lid):
             return "Already decided."

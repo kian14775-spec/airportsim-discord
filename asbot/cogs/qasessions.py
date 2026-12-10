@@ -43,8 +43,8 @@ def card_view(r) -> cards.CardView:
             "ended": "Ended. The debrief is in the thread.", "cancelled": "**Cancelled.**"}[st]
     parts = [cards.title(r["title"], when),
              cards.text(f"**Testing:**\n{checklist_text(r)}"),
-             cards.text(f"**Joined {len(joined)}/{r['slots']}:** {people(joined) or 'nobody yet'}"
-                        + (f"\n**Here:** {len(present)}" if st in ("live", "ended") else "")),
+             cards.text(f"**Joined ({len(joined)} of {r['slots']} places):** {people(joined) or 'nobody yet'}"
+                        + (f"\n**Pressed I'm here:** {len(present)}" if st in ("live", "ended") else "")),
              cards.small(f"Host <@{r['host_id']}>" + (f" · {head}" if head else ""))]
     if st == "planned":
         parts.append(cards.row(SessionButton("join", r["id"]), SessionButton("leave", r["id"]),
@@ -58,7 +58,7 @@ def roll_view(r) -> cards.CardView:
                                  "this session). Done with the list? Press **I tested the list**."),
         cards.text(f"**Testing:**\n{checklist_text(r)}"),
         cards.row(SessionButton("here", r["id"]), SessionButton("log", r["id"]), SessionButton("done", r["id"])),
-        cards.small("Miles for this session: be on the roll call AND log a bug or finish the list."),
+        cards.small("To get Miles for this session: press **I'm here**, then log a bug or finish the list."),
         accent=ui.SLATE))
 
 

@@ -72,7 +72,7 @@ def test_open_round_rules():
     assert hr.open_round("qa", 0, 7, HEAD, NOW)[0].startswith("Seats: 1 to")
     assert hr.open_round("qa", 2, 15, HEAD, NOW)[0].startswith("A round is open for 1 to 14")
     rid = open_qa()
-    assert hr.open_round("qa", 1, 3, HEAD, NOW)[0].startswith("This team already has a round open")
+    assert hr.open_round("qa", 1, 3, HEAD, NOW)[0].startswith("This team already has a hiring round open")
     assert hr.open_round("support", 1, 3, OTHERHEAD, NOW)[0] is None, "two teams can hire at once"
     seats = crew.all_seats()
     assert hr.can_run(HEAD, "qa", seats, False) and not hr.can_run(OTHERHEAD, "qa", seats, False)
@@ -408,6 +408,26 @@ def test_apply_two_pages_and_receipt():
     i = mk()
     asyncio.run(c.apply_start(i, rid))
     assert "already have an application" in i.response.send_message.call_args.args[0]
+
+
+def test_the_bot_can_stand_in_for_an_applicant_who_is_away():
+    """Test week 2026-12-10: the tester who had to apply was at school, so nobody could test review > hire."""
+    fresh()
+    c = make_cog()
+    c.refresh_round = mock.AsyncMock()
+    assert "No Support round is open" in asyncio.run(c.stand_in_apply(777, "support"))
+    err, rid = hr.open_round("support", 1, 1, HEAD, db.now())
+    assert err is None
+    them = NS(id=777, joined_at=None, created_at=NS(timestamp=lambda: db.now() - 400 * 86400))
+    c.main = lambda: NS(id=1, get_member=lambda u: them if u == 777 else None)
+    assert "isn't in the main server" in asyncio.run(c.stand_in_apply(778, "support"))
+    said = asyncio.run(c.stand_in_apply(777, "support"))
+    assert "Applied for <@777>" in said and "The normal check would have said" in said, said
+    a = hr.latest_app(777)
+    assert a["round_id"] == rid and a["state"] == "review" and db.kv_get(f"standin:{a['id']}")
+    assert hr.answers(a) and all(v == hmod.STAND_IN for _, v in hr.answers(a)), "every form question has an answer"
+    assert "already has an application" in asyncio.run(c.stand_in_apply(777, "support"))
+    c.refresh_round.assert_awaited_once()
 
 
 def test_loop_closes_and_reminds_once_a_day():

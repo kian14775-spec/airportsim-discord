@@ -102,7 +102,7 @@ def test_buttons_and_alumni():
         await cog.press(it(30), "back", 30)
         assert quiet.state(30).get("back")
         await cog.press(it(20), "alum", 30)                           # a Supervisor can't
-        assert "Head's call" in said[-1]
+        assert "Only the Head of their team" in said[-1]
         await cog.press(it(10), "alum", 30)                           # the Head gets a confirm first
         assert "Move <@30> to Alumni?" in said[-1] and not removed
         await cog.press(it(10), "alumyes", 30)

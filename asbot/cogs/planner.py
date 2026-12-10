@@ -68,6 +68,13 @@ class Planner(commands.Cog):
             except Exception as e:  # noqa: BLE001
                 log.exception("plan %s step %s", plan["id"], st)
                 out.append(f"Step {st} failed: {type(e).__name__}")
+        hiring = self.bot.get_cog("Hiring")
+        for st in plan.get("apply") or []:      # the bot stands in for a tester who is away
+            try:
+                out.append(await hiring.stand_in_apply(int(st["user"]), st["team"]) if hiring else "Hiring is off.")
+            except Exception as e:  # noqa: BLE001
+                log.exception("plan %s step %s", plan["id"], st)
+                out.append(f"Step {st} failed: {type(e).__name__}")
         sent = []
         for p in plan.get("posts") or []:
             ch = g.get_channel(int(p["channel"]))

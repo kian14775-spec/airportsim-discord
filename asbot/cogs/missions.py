@@ -221,8 +221,10 @@ class Missions(commands.Cog):
             open_lines.append(f"…and {len(board) - 10} more")
         fields.append((f"Open for {team_name(s.team if s else None)} ({len(board)})",
                        "\n".join(open_lines) or "Nothing open right now. The bot adds missions when it finds a gap.", False))
-        return ui.card("Missions", "Small jobs the bot made from real gaps. Claim one, do it, send proof. Someone "
-                       "above you checks it: Miles + an active day. A claim lasts 48 h.", fields=fields, tone="brand")
+        return ui.card("Missions", "Missions are small jobs the bot found. Pick one in the **Claim a mission** menu "
+                       "and do it. Then send proof in the **Send proof for...** menu. A manager checks it. If it is "
+                       "good, you get Miles (points) and the day counts as worked. You have "
+                       f"**{ms.settings()['claim_hours']}** hours after you claim.", fields=fields, tone="brand")
 
     async def show(self, it: discord.Interaction) -> None:
         if not is_on():
@@ -235,7 +237,7 @@ class Missions(commands.Cog):
             return err
         self.dirty()
         m = ms.get(mid)
-        return (f"It's yours for 48 h: **{m['title']}**\n{ms.howto(m)}\n\n"
+        return (f"It's yours for **{ms.settings()['claim_hours']}** hours: **{m['title']}**\n{ms.howto(m)}\n\n"
                 "Find it again any time: **My Desk → Missions → Yours**. Done? Send proof from there.")
 
     async def proof(self, user: discord.abc.User, mid: int, text: str) -> str:
@@ -304,7 +306,7 @@ class Missions(commands.Cog):
             self.dirty()
             return "Approved. They got the Miles and a DM."
         await self.close_card(m, f"↩ Sent back by <@{actor.id}>: {reason}")
-        await self.dm(uid, embed=ui.card("Mission sent back", f"**{m['title']}**\n{reason}\n\nYou have 48 h more. Send new "
+        await self.dm(uid, embed=ui.card("Mission sent back", f"**{m['title']}**\n{reason}\n\nYou have **{ms.settings()['claim_hours']}** more hours. Send new "
                                          "proof from My Desk → Missions.", tone="wait"))
         return "Sent back. They got your reason by DM."
 

@@ -151,7 +151,7 @@ def rejoin_block(r, actor: int, seats: dict, is_boss: bool) -> str | None:
     if is_boss:
         return None
     if crew.LEVEL.get(r["rank"], 0) > crew.LEVEL["senior"]:
-        return "A Supervisor (or higher) seat coming back is Kian's call."
+        return "Only Kian can let a Supervisor (or higher) come back."
     me = seats.get(actor)
     if me and me.status == "active" and ((me.rank == "head" and me.team == r["team"]) or me.rank == "ops"):
         return None

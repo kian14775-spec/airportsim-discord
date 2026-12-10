@@ -470,7 +470,8 @@ class PrioritySelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot
         cog: Tickets = interaction.client.get_cog("Tickets")
         t = ticket(self.tid)
         if not t or t["status"] == "closed" or cog.may_handle(interaction.user, t):
-            return await interaction.response.send_message("Not available.", ephemeral=True)
+            return await interaction.response.send_message(
+                "You can't change the priority here: the ticket is closed, or it is not yours to handle.", ephemeral=True)
         pr = self.item.values[0]
         db.run("UPDATE tickets SET priority=? WHERE id=?", pr, t["id"])
         if pr == "urgent":
@@ -989,8 +990,9 @@ class Tickets(commands.Cog):
             *parts, cards.text(line),
             cards.divider(),
             cards.row(QueueButton("next", desk), QueueButton("mine", desk), ticketlist.BrowseButton(), _help("hb_support")),
-            cards.small("Take next = the oldest ticket you're allowed to handle. Start a message with // for a "
-                        "staff-only note. Close asks how it was solved." + (f" {more}" if more else "")),
+            cards.small("**Take next ticket** gives you the oldest ticket you are allowed to handle. To write a note "
+                        "only staff can see, start your message with //. **Close now** asks how it was solved."
+                        + (f" {more}" if more else "")),
             accent=ui.NEUTRAL))
 
     async def post_queues(self) -> None:
@@ -1155,12 +1157,19 @@ class Tickets(commands.Cog):
             cards.divider(),
             cards.section("Quick commands", "`?close` · `?ask` · `?claim` · `?urgent` · `?takeover` · `?r hello` · "
                                             "`?history` · `?delete` (spam) · `?tickets` · `?t 142` · `?help` for all"),
-            cards.section("Buttons", "**Claim** · **Ask to close** (the member confirms) · **Close now** · "
-                                     "**Ask a dev** (Dev Desk; the answer lands here) · **Take over** · **Save fix as answer** · priority"),
+            cards.section("Buttons", "**Claim**: the ticket is yours.\n"
+                                     "**Ask to close**: asks the member if it is solved. It closes when they say yes.\n"
+                                     "**Close now**: closes it and asks you how it was solved.\n"
+                                     "**Ask a dev**: sends it to the developers. Their answer comes back here.\n"
+                                     "**Take over**: you take the chat from the Support Agent.\n"
+                                     "**Save fix as answer**: saves your fix so the bot can give it next time.\n"
+                                     "**Set priority**: a menu to mark the ticket low, normal or urgent."),
             cards.divider(),
             cards.section("Title dots", "🎧 Support Agent on it · 🟢 new · 🔵 claimed · 🟡 waiting on member · "
                                         "⏳ asked to close · 🔴 urgent"),
-            cards.section("Timers", "No reply in 30 min: Support Team gets one ping. Member silent 48 h: auto-close."),
+            cards.section("Timers", f"If no staff member replies in **{NUDGE_AFTER // 60}** minutes, the bot pings the "
+                                    "staff on duty (or the Support Team) once. If the member does not answer for "
+                                    f"**{CLOSE_AFTER // 3600}** hours, the ticket closes by itself."),
             cards.divider(),
             cards.section("Finding tickets", "Closing stores the chat and removes the post. **Browse tickets** "
                                              "lists every ticket (open, closed, yours, search): pick one to jump to "
@@ -1261,7 +1270,8 @@ class Tickets(commands.Cog):
                 flag = (f"-# Instant answer {faq.label(found)} fits this, but {label.lower()} tickets always go "
                         "to a person.")
             else:
-                flag = "-# No instant answer fits this one. Fixed it? Press **Save fix** so the next member gets it."
+                flag = ("-# The bot has no ready answer for this one. Did you fix it? Press **Save fix as answer** so "
+                        "the next member gets it at once.")
             if topic_key == "appeal" and username:
                 hit = await roblox_user_by_name(username)
                 if hit:

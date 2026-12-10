@@ -56,7 +56,10 @@ def other_lines(team: str) -> list[tuple[str, str]]:
     h, ch, w = teamset.get(team, "hiring"), teamset.get(team, "chapter"), teamset.get(team, "welcome")
     nq, steps, words = len(q.get("questions") or []), len(t.get("steps") or []), teamset.words(ch)
     train = [f"A new Trainee has **{t['days']} days** to finish.",
-             f"They watch their buddy do **{t['shadow']}** real tasks, then do **{t['solo']}** alone that the buddy checks."]
+             "A buddy (an experienced teammate) trains them:",
+             f"**Step 1.** The Trainee watches the buddy work, **{t['shadow']}** time{'s' if t['shadow'] != 1 else ''}.",
+             f"**Step 2.** The Trainee does the work alone, **{t['solo']}** time{'s' if t['solo'] != 1 else ''}. "
+             "The buddy checks each one."]
     if steps:
         train.append(f"Your team added **{steps}** step{'s' if steps != 1 else ''} of its own.")
     train.append(f"Quiz: **{nq}** question{'s' if nq != 1 else ''}, pass at **{q.get('pass', 80)}%**." if nq
@@ -257,7 +260,7 @@ class TrainingModal(discord.ui.Modal):
         b = {k: teamset.bounds(x) for k, x in (("days", "training_days"), ("shadow", "shadow"), ("solo", "solo"))}
         self.days = discord.ui.TextInput(label=f"Days to finish ({b['days'][0]}-{b['days'][1]})", default=str(t["days"]),
                                          max_length=2)
-        self.shadow = discord.ui.TextInput(label=f"Tasks shadowed with the buddy ({b['shadow'][0]}-{b['shadow'][1]})",
+        self.shadow = discord.ui.TextInput(label=f"Tasks they watch the buddy do ({b['shadow'][0]}-{b['shadow'][1]})",
                                            default=str(t["shadow"]), max_length=2)
         self.solo = discord.ui.TextInput(label=f"Tasks done alone, checked ({b['solo'][0]}-{b['solo'][1]})",
                                          default=str(t["solo"]), max_length=2)

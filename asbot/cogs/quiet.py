@@ -160,7 +160,7 @@ class Quiet(commands.Cog):
         seats = crew.all_seats()
         ok, why = crew.can_remove(me, seats.get(me), hqmod.is_boss(me), s)
         if not ok:
-            return await it.response.send_message("This is the Head's call (or Kian's).", ephemeral=True)
+            return await it.response.send_message("Only the Head of their team, the Ops Manager or Kian can decide this.", ephemeral=True)
         if act == "ext":
             quiet.extend(uid, db.now())
             crew.log_seat(uid, me, "quiet ladder: 7 more days", None)

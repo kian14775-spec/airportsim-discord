@@ -147,18 +147,21 @@ def screen(uid: int, key: str, r) -> list:
     if key == "week":
         from .teamsettings import week_lines
         return [cards.title("Your week"), cards.text(week_lines(team) if team in teamset.TEAMS else "3 active days"),
-                cards.small("The bot counts it all by itself. One goal short = amber, not trouble. "
-                            "A quiet week asks less. My Desk ticks them off.")]
+                cards.small("The bot counts all of this by itself. Reach every goal and your week is green. Miss one "
+                            "and it is amber: that is OK, nobody is in trouble. In a week with very little work the "
+                            "bot asks for less. **My Desk** shows your goals.")]
     if key == "powers":
         lines = mentor.powers(rank, team)
         return [cards.title("What you do now" if rank not in mentor.LEADS else "Your powers"),
                 cards.text("\n".join(f"- {x}" for x in lines) or "-")]
     if key == "settings":
         return [cards.title("Team Settings: your team, your rules"),
-                cards.text("Like a private server's settings: Kian set the limits, you pick the numbers.\n"
-                           "- **Weekly goals:** active days, chats in the main server, team work\n"
-                           "- **Training:** days, tasks, your own steps, a quiz\n"
-                           "- **Promotion**, **hiring questions**, your words in the handbook"),
+                cards.text("Here you set the rules for your team. Kian set the lowest and highest numbers. "
+                           "You choose inside them.\n"
+                           "- **Weekly goals:** what each person must do every week.\n"
+                           "- **Training:** how long it takes and what a Trainee must do.\n"
+                           "- **Promotion:** how many green weeks a Junior needs to become Senior.\n"
+                           "- **Hiring questions** and your own words in the handbook."),
                 cards.small("New weekly goals start next Monday and go out in #staff-news. Every change is logged; "
                             "`/undo` works for 7 days. Open it any time: `/team-settings`.")]
     if key == "first":
