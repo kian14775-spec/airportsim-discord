@@ -138,6 +138,57 @@ def test_board_card_and_views():
     (deskmod.cards.BANNERS / "board_ops.gif").unlink(missing_ok=True)
 
 
+def test_every_picture_counts_the_same_people():
+    """Kian, 2026-12-10: "make sure the pictures are accurate". Found on the live server at 10:28 UTC: the Ops Center
+    said 2 on duty, the Control Tower said 1, and the bar of the running hour showed 1."""
+    from asbot import tower as tw
+    fresh()
+    now = db.now()
+    seat(1, "qa", "head")
+    seat(2, "support", "junior")
+    # 9 = the Director: signed on by hand over an hour ago, no seat, pressed nothing since (Still here keeps it open)
+    db.run("INSERT INTO hq_shifts(user_id, start, last_action, auto) VALUES(9, ?, ?, 0)", now - 4400, now - 4400)
+    db.run("INSERT INTO hq_shifts(user_id, start, last_action, auto) VALUES(1, ?, ?, 0)", now - 2400, now - 60)
+    names = lambda u: NAMES.get(u, f"user{u}")  # noqa: E731
+    o = opsdata.ops(now, names, deskmod.Desk.rank_of)
+    hour = int((now % 86400) // 3600)
+    assert crew.signed_on() == [9, 1] and len(o.on) == 2
+    assert o.today[hour] == 2, o.today                       # the running hour shows everyone on the list
+    assert o.on_spark[-1] == 2
+    assert o.staff_total == 3                                # 2 seats + the signed-on Director: never "2 of 1"
+    assert tw.on_duty(crew.all_seats()) == {1}               # paging still needs a seat
+
+    # the queue: only tickets where staff have to act
+    db.run("DELETE FROM tickets")
+    for st in ("open", "open", "waiting", "closing", "bot", "closed"):
+        db.run("INSERT INTO tickets(user_id, topic, status, created) VALUES(900, 'bug', ?, ?)", st, now)
+    assert opsdata.queue()["tickets"] == 2, opsdata.queue()
+    db.run("DELETE FROM tickets")
+
+    # a closed shift keeps its real end; an open one never reaches into the future
+    assert sum(opsdata.people_per_hour(now - now % 86400, 24, now)[hour + 1:]) == 0
+
+
+def test_pictures_say_what_the_numbers_mean():
+    assert opsart.wait_text(None) == "-" and opsart.wait_text(45) == "45 min"
+    assert opsart.wait_text(169) == "2h 49m" and opsart.wait_text(3 * 1440) == "3 days"
+    with mock.patch.object(deskmod.Desk, "__init__", lambda self, bot: None):
+        d = deskmod.Desk(None)
+    fresh()
+    now = db.now() - db.now() % 86400 + 10 * 3600 + 28 * 60          # 10:28 UTC today
+    line = d.board_clock(now)
+    assert "**10:28 UTC**" in line and f"<t:{int(now)}:t>" in line   # the reader sees it on their own clock
+    assert "Next gap" in line and line.count("<t:") == 3             # nobody has usual hours yet: a gap ahead
+    seat(1, "support", "head")
+    sp.set_tz(1, 0)
+    sp.set_field(1, "hours", list(range(len(sp.BLOCKS))))             # usually on all day: no gap line
+    assert "Next gap" not in d.board_clock(now)
+    for words in ("·", "median"):                                    # no dotted labels, no maths words
+        src = (ROOT / "asbot" / "opsart.py").read_text(encoding="utf-8")
+        body = "\n".join(ln for ln in src.splitlines() if "c.text(" in ln or "c.panel(" in ln or "c.header(" in ln)
+        assert words not in body, words
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

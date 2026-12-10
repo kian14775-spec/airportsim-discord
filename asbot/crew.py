@@ -565,6 +565,13 @@ def open_shift(user_id: int):
     return db.one("SELECT * FROM hq_shifts WHERE user_id=? AND end_at IS NULL", user_id)
 
 
+def signed_on() -> list[int]:
+    """Everyone with an open shift, longest on first. THE one meaning of "on duty" for every picture and card
+    (2026-12-10: the Ops Center said 2 on duty and the Control Tower 1, because one of them wanted an active seat)."""
+    tables()
+    return [r["user_id"] for r in db.q("SELECT user_id FROM hq_shifts WHERE end_at IS NULL ORDER BY start")]
+
+
 def sign_on(user_id: int, now: float) -> bool:
     if open_shift(user_id):
         return False

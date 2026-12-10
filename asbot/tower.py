@@ -288,6 +288,8 @@ def reporters(inc) -> list[int]:
 
 # ---------- paging ----------
 def on_duty(seats: dict) -> set[int]:
+    """Signed-on people with an active seat: who can be paged for an incident. For "how many are on duty" on a
+    card or picture use crew.signed_on(), the same list the Ops Center shows."""
     return {u for u, s in seats.items() if s.status == "active" and crew.open_shift(u)}
 
 

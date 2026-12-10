@@ -871,16 +871,34 @@ class Desk(commands.Cog):
         """The live Ops Center picture (asbot/opsart.py) from real shifts, tickets, bugs and incidents."""
         return opsart.ops_center(opsdata.ops(now or db.now(), self.name_of, self.rank_of))
 
+    @staticmethod
+    def board_clock(now: float) -> str:
+        """The picture counts in UTC and nobody on staff lives there: this line puts its times on the reader's own
+        clock (Discord shows <t:...> in their time zone)."""
+        t = datetime.fromtimestamp(now, timezone.utc)
+        out = f"The picture uses UTC time. **{t:%H:%M} UTC** is <t:{int(now)}:t> on your clock."
+        try:
+            gap = opsart.next_gap(opsdata.forecast(now), t.hour + t.minute / 60)
+        except Exception:  # noqa: BLE001  (the clock line never stops the board)
+            gap = None
+        if gap:
+            day0 = now - now % 86400
+            out += (f"\nNext gap: <t:{int(day0 + gap[0] * 3600)}:t> to <t:{int(day0 + gap[1] * 3600)}:t> on your "
+                    "clock. Nobody is usually on then.")
+        return out
+
     def board_view(self) -> cards.CardView:
         teams = hqmod.teams()
-        art = cards.art(BOARD_ART, self.board_picture())
+        now = db.now()
+        art = cards.art(BOARD_ART, self.board_picture(now))
         return cards.CardView(cards.container(
             cards.text("**My Desk** has your week, leave and ID card. Doing real work signs you on by itself; "
                        "**Sign on** shows you're around before you start."),
             *([cards.section("Missions open", self._missions_line(teams))] if switch("crew_work") else []),
             cards.row(DeskButton("open", main=True), DeskButton("on"), DeskButton("off"), HelpButton("board")),
             cards.row(OpsViewSelect()),
-            cards.small(f"Live · updated <t:{int(db.now())}:R>"),
+            cards.small(self.board_clock(now)),
+            cards.small(f"Live. Updated <t:{int(now)}:R>."),
             banner_name=art))
 
     def is_lead(self, uid: int) -> bool:

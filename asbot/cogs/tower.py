@@ -531,7 +531,6 @@ class Tower(commands.Cog):
 
     def status_text(self, now: float) -> tuple[str, str, str]:
         rows = tw.open_list()
-        seats = crew.all_seats()
         if rows:
             by = ", ".join(f"**{sum(1 for r in rows if r['sev'] == s)}** SEV-{s}" for s in (1, 2, 3)
                            if any(r["sev"] == s for r in rows))
@@ -540,7 +539,7 @@ class Tower(commands.Cog):
             head = f"**{len(rows)}** open" + (f" ({by})" if by else "") + f".{old}"
         else:
             head = "All clear: no open incidents."
-        duty = sorted(tw.on_duty(seats))
+        duty = crew.signed_on()
         duty_line = "**On duty:** " + (", ".join(f"<@{u}>" for u in duty[:12]) if duty else "nobody signed on")
         y = tw.yesterday(now)
         yl = (f"Incidents: **{y['incidents']}** (resolved **{y['resolved']}**, SEV-1 **{y['sev1']}**)"
@@ -556,10 +555,12 @@ class Tower(commands.Cog):
             return
         head, duty, _ = self.status_text(now)
         rows, y = tw.open_list(), tw.yesterday(now)
+        yday = dt.datetime.fromtimestamp(now - 86400, dt.timezone.utc)
         state = opsart.TowerState(open_by_sev={s: sum(1 for r in rows if r["sev"] == s) for s in (1, 2, 3)},
-                                 on_duty=len(tw.on_duty(crew.all_seats())), y_incidents=y["incidents"],
+                                 on_duty=len(crew.signed_on()), y_incidents=y["incidents"],
                                  y_resolved=y["resolved"], y_tickets_in=y["tickets_in"],
-                                 y_tickets_closed=y["tickets_out"], y_bugs=y["bugs"], y_timeouts=y["noise"])
+                                 y_tickets_closed=y["tickets_out"], y_bugs=y["bugs"], y_timeouts=y["noise"],
+                                 y_label=f"YESTERDAY, {yday.day} {yday:%b}".upper())
         shown = f"{ch.id}|art{opsart.ART_V}|{state}|{head}|{duty}|{hqguide.guide_text('control_tower', g.id)}"
         if db.kv_get("tower_status_shown") == shown and db.panel("tower_status"):
             return

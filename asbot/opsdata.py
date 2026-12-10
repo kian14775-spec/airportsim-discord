@@ -39,7 +39,9 @@ def _rows(sql: str, *args) -> list:
 
 
 # ---------- what's waiting ----------
-TICKETS_WAITING = "SELECT COUNT(*) FROM tickets WHERE status NOT IN ('closed','bot','closing')"
+# only tickets where staff have to do something: 'waiting' = staff answered and the member has to reply,
+# 'closing' = the member was asked if it's solved, 'bot' = the Support Agent is still on it
+TICKETS_WAITING = "SELECT COUNT(*) FROM tickets WHERE status='open'"
 BUGS_WAITING = "SELECT COUNT(*) FROM qa_bugs WHERE state IN ('new','reproduced') AND dup_of IS NULL"
 INCIDENTS_OPEN = "SELECT COUNT(*) FROM tower_incidents WHERE status!='resolved'"
 
@@ -82,11 +84,13 @@ def _end(r, now: float) -> float:
 
 
 def people_per_hour(since: float, hours: int, now: float) -> list[int]:
-    """Distinct people on in each hour from `since` (open shifts count up to now)."""
+    """Distinct people on in each hour from `since`. An open shift counts up to now: that person is on the
+    "on duty now" list right now, so the bar of this hour has to show them too (the 20-minute rule of `_end` is
+    for hours credit, and it left a signed-on person out of the current hour)."""
     seen: list[set] = [set() for _ in range(hours)]
     until = since + hours * 3600
     for r in shifts(since, until):
-        end = _end(r, now)
+        end = now if r["end_at"] is None else r["e"]
         t = max(r["start"], since)
         while t < min(end, until):      # hour by hour: a 10-minute step missed the first minutes of a new hour
             h = int((t - since) // 3600)
@@ -179,7 +183,8 @@ def ops(now: float, name_of, rank_of) -> opsart.Ops:
     queue_spark = [queue_at(spark_from + i * 3600 + 3599) for i in range(11)] + [sum(queue().values())]
     return opsart.Ops(clock=f"{t:%H:%M} UTC", now_hour=t.hour + t.minute / 60, on=on, queue=queue(),
                       first_reply_min=first_reply_min(now),
-                      staff_total=sum(1 for s in seats.values() if s.status == "active"),
+                      staff_total=len({u for u, s in seats.items() if s.status == "active"}
+                                      | {r["user_id"] for r in db.q("SELECT user_id FROM hq_shifts WHERE end_at IS NULL")}),
                       today=today, forecast=forecast(now, seats), on_spark=on_spark, queue_spark=queue_spark)
 
 
