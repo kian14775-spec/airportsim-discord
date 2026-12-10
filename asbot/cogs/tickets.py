@@ -1156,8 +1156,9 @@ class Tickets(commands.Cog):
                                      "**Close now**: closes it and asks you how it was solved.\n"
                                      "**Send to devs**: for game bugs. One press: the bot checks it, writes the "
                                      "report and adds the screenshots. News comes back here.\n"
-                                     "**Send to QA** (bug tickets): the same one press, for a bug the testers "
-                                     "should try to repeat first.\n"
+                                     "**Send to QA** (bug tickets): QA is the team of testers. One press sends "
+                                     "them the bug, and they try to repeat it. A real bug goes on to the "
+                                     "developers.\n"
                                      "**Take over**: you take the chat from the Support Agent.\n"
                                      "**Save fix as answer**: saves your fix so the bot can give it next time.\n"
                                      "**Set priority**: a menu to mark the ticket low, normal or urgent."),
