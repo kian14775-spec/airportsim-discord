@@ -3,6 +3,8 @@ the role mirror (HQ seat -> HQ roles + the main server's team role) and access t
 Rules live in asbot/crew.py. Commands exist only in Staff HQ (the cog is added with guilds=[hq])."""
 from __future__ import annotations
 
+import asyncio
+import io
 import json
 import logging
 from datetime import datetime, timezone
@@ -11,7 +13,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import crew, db, records, ui
+from .. import crew, db, opsart, opsdata, records, ui
 from ..core import cfg, guarded, log_staff, role as role_by_key, channel as channel_by_key, switch
 
 log = logging.getLogger(__name__)
@@ -363,6 +365,21 @@ class HQ(commands.Cog):
                             log.warning("hq boss role %s: %s", uid, e)
 
     # ---- seats ----
+    async def arrival_art(self, member, team: str, title: str, boss: int | None, promoted: bool) -> bytes | None:
+        """The flip board under a welcome / promotion line in #crew-notices, drawn off the event loop.
+        None = no picture (a picture never blocks a seat change)."""
+        try:
+            s = crew.all_seats().get(member.id)
+            b = self.bot.get_user(boss) if boss else None
+            data = opsart.Arrival(name=member.display_name, title=title, team=opsdata.team_key(team),
+                                  staff_no=crew.staff_no_text(s.staff_no) if s else "",
+                                  boss=getattr(b, "display_name", None) or "Kian", promoted=promoted,
+                                  date=f"{datetime.now(timezone.utc):%d %b}".lstrip("0"))
+            return await asyncio.to_thread(opsart.arrivals_board, data)
+        except Exception as e:  # noqa: BLE001
+            log.warning("arrivals board %s: %s", member.id, e)
+            return None
+
     async def set_seat(self, actor: discord.abc.User, member: discord.abc.User, team: str | None, rank: str,
                        reason: str | None) -> str:
         seats = crew.all_seats()
@@ -418,8 +435,10 @@ class HQ(commands.Cog):
                 line = (f"**Promoted:** {member.mention} is now **{now}**. Well done!"
                         if before and before.status == "active" else
                         f"**Welcome:** {member.mention} joins as **{now}**. Say hi!")
+                art = await self.arrival_art(member, team, now, boss, promoted=bool(before and before.status == "active"))
+                kw = {"file": discord.File(io.BytesIO(art), "arrivals.gif")} if art else {}
                 try:
-                    await ch.send(line, allowed_mentions=discord.AllowedMentions.none())
+                    await ch.send(line, allowed_mentions=discord.AllowedMentions.none(), **kw)
                 except discord.HTTPException as e:
                     log.warning("crew notice: %s", e)
         crew.work(actor.id, "seat", f"seat:{member.id}:{db.now()}")

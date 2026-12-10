@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import math
+import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -62,6 +63,7 @@ class Canvas:
         self.sweeps: list[tuple] = []
         self.runners: list[tuple] = []
         self.radars: list[tuple] = []
+        self.flaps: list[tuple] = []
 
     def rect(self, x, y, w, h, fill=None, outline=None, r=12, width=1):
         self.d.rounded_rectangle([x * S, y * S, (x + w) * S - 1, (y + h) * S - 1], radius=r * S,
@@ -176,10 +178,46 @@ class Canvas:
                 d.ellipse([bx - 4 * S, by - 4 * S, bx + 4 * S, by + 4 * S], fill=col + (int(110 + 145 * glow),))
             self._paste(fr, patch.convert("RGB"), box)
 
-    def gif(self, frames: int = 12, ms: int = 160) -> bytes:
+    FLAP_W, FLAP_H, FLAP_GAP = 22, 32, 2
+    FLAP_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+    def flap_row(self, x, y, cells: int, text: str, colour=None):
+        """A row of an airport flip board: `cells` small tiles, the text in capitals, one letter per tile. In the
+        GIF every letter spins through a few others and then settles, left to right, like a real board."""
+        text = unicodedata.normalize("NFKD", text).upper()       # a flip board has plain capitals and digits only
+        text = " ".join("".join(ch for ch in text if ch in self.FLAP_CHARS or ch in " -.'").split())
+        if len(text) > cells:                                    # too long: whole words only, never half a word
+            cut = text[:cells + 1].rsplit(" ", 1)[0] if " " in text[:cells + 1] else text[:cells]
+            text = cut if len(cut) >= cells // 2 else text[:cells]
+        for i in range(cells):
+            self.rect(x + i * (self.FLAP_W + self.FLAP_GAP), y, self.FLAP_W, self.FLAP_H, fill=PANEL2, r=4)
+        self.flaps.append((x, y, cells, text, colour or INK))
+
+    def _flap_frame(self, fr: Image.Image, k: int, frames: int) -> None:
+        step = self.FLAP_W + self.FLAP_GAP
+        for x, y, cells, text, col in self.flaps:
+            box = (int(x * S), int(y * S), int((x + cells * step) * S), int((y + self.FLAP_H) * S))
+            patch = self.im.crop(box)
+            d = ImageDraw.Draw(patch, "RGBA")
+            for i, ch in enumerate(text):
+                if ch == " ":
+                    continue
+                settle = 3 + i * (frames - 6) / 25                # the left letters stop first
+                # frame 0 is the finished board: that is what people with "play GIFs" off see
+                done = k == 0 or k >= settle or k == frames - 1
+                shown = ch if done else self.FLAP_CHARS[(i * 7 + k * 13 + len(text)) % len(self.FLAP_CHARS)]
+                cx = (i * step + self.FLAP_W / 2) * S
+                d.text((cx, self.FLAP_H / 2 * S), shown, font=_font("num", 19), fill=col if done else DIM, anchor="mm")
+            for i in range(cells):                                # the gap between the two halves of a flap
+                x0 = i * step * S
+                d.line([(x0, self.FLAP_H / 2 * S), (x0 + self.FLAP_W * S, self.FLAP_H / 2 * S)], fill=PANEL + (255,),
+                       width=S)
+            self._paste(fr, patch, box)
+
+    def gif(self, frames: int = 12, ms: int = 160, hold: int | None = None, lead: int | None = None) -> bytes:
         """The picture as a looping GIF. Only the small moving parts differ between frames, so the file stays small
         (the static part is stored once) and drawing costs one resize plus a few tiny patches."""
-        if not (self.pulses or self.sweeps or self.runners or self.radars):
+        if not (self.pulses or self.sweeps or self.runners or self.radars or self.flaps):
             return self.png()
         base = self.im.resize((self.w, self.h), Image.LANCZOS).convert("RGB")
         rgb = []
@@ -187,6 +225,7 @@ class Canvas:
             t = k / frames
             fr = base.copy()
             self._radar_frame(fr, t)                            # a radar beam is there in every frame, the first too
+            self._flap_frame(fr, k, frames)
             rgb.append(fr)
             for x, y, r, col in self.pulses if k else ():
                 reach = r * 3.2
@@ -241,8 +280,9 @@ class Canvas:
             d.paste(255, mask=same)
             slim.append(d)
         buf = io.BytesIO()
-        slim[0].save(buf, "GIF", save_all=True, append_images=slim[1:], duration=ms, loop=0, disposal=1,
-                     transparency=255, optimize=False)
+        # `lead` / `hold`: how long the first / last frame stays (a flip board rests, spins, settles, rests again)
+        slim[0].save(buf, "GIF", save_all=True, append_images=slim[1:], loop=0, disposal=1, transparency=255,
+                     duration=[lead or ms] + [ms] * (frames - 2) + [hold or ms], optimize=False)
         return buf.getvalue()
 
     def _paste(self, frame: Image.Image, patch: Image.Image, box: tuple) -> None:
@@ -882,6 +922,53 @@ def my_desk(p: DeskWeek) -> bytes:
         c.text(kx + 18, ky + kh / 2 - 13, lbl, "label", 10, MUTED)
         c.text(kx + 18, ky + kh / 2 + 14, val, "num", 26, vcol)
     return c.gif()
+
+
+# ---------------------------------------------------------------- Arrivals board (#crew-notices: a new seat or rank)
+@dataclass
+class Arrival:
+    name: str
+    title: str                      # "Support Trainee"
+    team: str | None                # picture team key (support / qa / content / dev)
+    staff_no: str                   # "AS-0042"
+    boss: str = ""                  # who they report to
+    promoted: bool = False          # a new rank, not a first seat
+    date: str = ""                  # "10 DEC" (UTC), the day it happened
+
+
+BOARD_W = 820
+BOARD_H = 338
+
+
+def arrivals_board(a: Arrival) -> bytes:
+    """An airport flip board for the whole staff: who arrived (or got a new rank), their seat, staff number and
+    boss. The letters spin and settle left to right, rest for a few seconds, then the board starts again."""
+    col = team_colour(a.team)
+    c = Canvas(BOARD_H, BOARD_W)
+    c.text(PAD, 46, "NEW RANK" if a.promoted else "ARRIVALS", "label", 20, INK)
+    word, wcol = ("UPGRADED", ORANGE) if a.promoted else ("LANDED", GREEN)
+    cw = c.tw(word, "label", 13) + 22
+    c.chip(c.w - PAD - cw, 46, word, wcol)
+    c.dot(c.w - PAD - cw - 16, 46, 5, wcol)
+    c.line([(PAD, 78), (c.w - PAD, 78)], LINE)
+    px, py, pw, ph = PAD, 96, c.w - 2 * PAD, 210
+    c.rect(px, py, pw, ph, fill=PANEL, outline=LINE, r=16)
+    c.rect(px, py + 18, 5, ph - 36, fill=col, r=2)                # the team's colour on the edge
+    x0 = px + 146
+    step = Canvas.FLAP_W + Canvas.FLAP_GAP
+    rows = [("PASSENGER", a.name, INK), ("NEW SEAT" if a.promoted else "SEAT", a.title, col),
+            ("REPORTS TO", a.boss or "KIAN", INK)]
+    for i, (label, text, tcol) in enumerate(rows):
+        y = py + 20 + i * 46
+        c.text(px + 24, y + 16, label, "label", 11, MUTED)
+        c.flap_row(x0, y, 25, text, tcol)
+    y = py + 20 + 3 * 46
+    c.text(px + 24, y + 16, "STAFF NO", "label", 11, MUTED)
+    c.flap_row(x0, y, 7, a.staff_no)
+    if a.date:
+        c.text(x0 + 14 * step + 4, y + 16, "DATE", "label", 11, MUTED)
+        c.flap_row(x0 + 17 * step, y, 8, a.date)
+    return c.gif(frames=22, ms=85, hold=6500, lead=1200)
 
 
 # ---------------------------------------------------------------- Boarding pass (the welcome picture of a new seat)

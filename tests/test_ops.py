@@ -264,6 +264,75 @@ def test_control_tower_radar():
     (OUT / "tower_radar.gif").write_bytes(busy)
 
 
+def test_arrivals_board():
+    """Kian, 2026-12-10: "be creative". A welcome or promotion line in #crew-notices comes with an airport flip
+    board. The first frame is the finished board (people with "play GIFs" off see the real text), the letters spin
+    and settle, then the board rests."""
+    import asyncio
+    import io
+    from types import SimpleNamespace as NS
+    from unittest import mock
+
+    from PIL import Image
+    hire = opsart.arrivals_board(opsart.Arrival("uhXylor", "Support Trainee", "support", "AS-0042", "Jinx"))
+    promo = opsart.arrivals_board(opsart.Arrival("Zoë ✈ Müller", "Head of Quality Assurance", "qa", "AS-0007",
+                                                 "Kian", promoted=True))
+    assert hire != promo
+    for data in (hire, promo):
+        assert data[:4] == b"GIF8" and len(data) < 400_000, len(data)
+        im = Image.open(io.BytesIO(data))
+        assert im.size == (opsart.BOARD_W, opsart.BOARD_H) and im.info.get("loop") == 0 and im.n_frames > 6
+        frames, durs = [], []
+        for k in range(im.n_frames):
+            im.seek(k)
+            frames.append(im.convert("RGB").tobytes())
+            durs.append(im.info.get("duration"))
+        assert frames[0] == frames[-1], "the first frame is the finished board"
+        assert frames[1] != frames[0], "then the letters spin"
+        assert durs[0] >= 1000 and durs[-1] >= 6000, durs      # it rests longer than it spins
+        assert sum(durs[1:-1]) < 2500, durs
+    # a name with accents or symbols still fits on a board of plain capitals
+    c = opsart.Canvas(100, 820)
+    c.flap_row(10, 10, 25, "Zoë ✈ Müller")
+    assert c.flaps[0][3] == "ZOE MULLER", c.flaps[0][3]
+    c.flap_row(10, 50, 12, "The Earl of Lemsip")                 # too long: whole words, never half a word
+    assert c.flaps[1][3] == "THE EARL OF", c.flaps[1][3]
+    (OUT / "arrivals_board.gif").write_bytes(hire)
+
+    # the seat change posts it under the welcome line, and under the promotion line
+    from asbot import crew, mentor
+    from asbot.cogs import hq as hqmod
+    crew.tables()
+    mentor.tables()
+    db.run("DELETE FROM crew WHERE user_id=?", 4242)
+
+    async def run():
+        sent = []
+
+        async def send(text, **kw):
+            sent.append((text, kw))
+        ch = NS(send=send)
+        bot = NS(user=NS(id=999), guild_id=1, get_guild=lambda g: None, get_cog=lambda n: None,
+                 get_user=lambda i: NS(display_name="Jinx"))
+        with mock.patch.object(hqmod.HQ, "__init__", lambda self, b: None):
+            hq = hqmod.HQ(bot)
+        hq.bot = bot
+        for name in ("dm", "hq_log", "sync_roles", "sync_access"):
+            setattr(hq, name, mock.AsyncMock())
+        hq.hq = lambda: NS(id=1)
+        user = NS(id=4242, bot=False, mention="<@4242>", display_name="uhXylor")
+        with mock.patch.object(hqmod, "channel_by_key", lambda g, key: ch if key == "crew_notices" else None):
+            await hq.set_seat(NS(id=1), user, "support", "trainee", "hired")
+            await hq.set_seat(NS(id=1), user, "support", "junior", None)
+        assert len(sent) == 2, sent
+        assert sent[0][0].startswith("**Welcome:**") and sent[1][0].startswith("**Promoted:**")
+        for text, kw in sent:
+            assert kw["file"].filename == "arrivals.gif" and kw["file"].fp.read(4) == b"GIF8"
+            assert not kw["allowed_mentions"].users                      # nobody is pinged
+    asyncio.run(run())
+    db.run("DELETE FROM crew WHERE user_id=?", 4242)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
