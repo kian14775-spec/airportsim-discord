@@ -164,6 +164,15 @@ async def run(client: discord.Client):
     await g.me.remove_roles(polls, reason="self-test")
     check(True, "bot can give/remove a ping role it sits above")
 
+    # Staff HQ: without this base permission no slash command exists for non-admin staff (found 2026-12-10;
+    # Kian is admin, so he never saw it). The layout tool does not manage @everyone's base permissions.
+    import yaml
+    hq_id = ((yaml.safe_load((ROOT / "config" / "bot.yaml").read_text(encoding="utf-8")) or {}).get("hq") or {}).get("guild_id")
+    hq = client.get_guild(int(hq_id)) if hq_id else None
+    if hq:
+        check(hq.default_role.permissions.use_application_commands,
+              "Staff HQ: staff can use slash commands (@everyone has Use Application Commands)")
+
 
 async def main():
     load_dotenv(ROOT / ".env")

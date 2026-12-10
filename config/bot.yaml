@@ -367,7 +367,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
   desks_live: true                       # ON 2026-12-05 (Kian: move staff work to HQ now) - true = new tickets go to the HQ desks (help-desk, reports, appeals) instead of #inbox
   tower_only: true                       # ON 2026-12-05 - true = raids/anti-nuke/hacked cards go to HQ #control-tower only, not main #alerts
   logs_to_hq: true                       # ON 2026-12-05 - true = main #alerts/#actions -> HQ #staff-actions, #activity -> HQ #chat-log
-  crew_work: false                       # true = Missions, the Media desk and the Monday reports run (step 10)
+  crew_work: true                        # ON 2026-12-10 for the test week (Kian's OK) - Missions, the Content desk, quiet check-ins and the Monday reports run
   # (all 6 switches above also turn on for good when Kian presses Launch: core.LAUNCH_SWITCHES)
   # Launch day (asbot/launch.py + cogs/launch.py, step 8 part 3): /launch preview, /launch go in Staff HQ.
   launch:
@@ -430,7 +430,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
     decide_days: 7            # every applicant hears back by close + 7 days
     escalate_day: 10          # from this day after the close Kian gets the daily reminder too
     keep_days: 90             # applications are deleted this long after the round closed
-    announce: true            # one line in #announcements when a round opens
+    announce: false           # OFF 2026-12-10 for the test week's quiet round (Kian's OK); true = one line in #announcements when a round opens
     you_get: "A seat in Staff HQ, training with a buddy, and a clear way up: Trainee → Junior → Senior → Supervisor → Head. Staff is volunteer work: no Robux, no items."
     needs: "14 days in this server · Discord account 90+ days · Roblox linked (Link Roblox in #rules-and-verify) · no strikes in 60 days · active 3 days a week"
     fit: "**Good fit:** you like the game, you're calm with people, and you can help on 3 days a week.\n**Not a fit:** you want Robux, items or power. Staff is volunteer work.\nNot sure? Apply anyway: the form is 2 short pages."

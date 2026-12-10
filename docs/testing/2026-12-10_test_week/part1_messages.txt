@@ -1,0 +1,136 @@
+# Staff HQ test week · 10 to 15 Dec
+<@714333948817309702> <@883771364408954880> <@703663328949436446> <@1093149403029708891> <@1387444570429722697>
+
+You five test the whole Staff HQ before real staff get hired. The seats from this morning were random: forget them. Your real test seat is below.
+
+**The rules**
+- **No help.** Nobody explains anything: not Kian, not each other. Everything you need should already be in the server (the cards, the handbook, the bot's DMs, the ? buttons). If it isn't, that is a finding. Write it down and keep going.
+- **Try to break it.** Press what you shouldn't. Do things twice, in the wrong order, half finished. Use your phone for at least half of it.
+- **Play it for real.** Real answers, real bugs from the game, real replies to "players".
+- Anything marked **PUBLIC** is seen by players in the main server. Keep it clean and start it with the word TEST.
+- Test seats mean nothing after the test. "Trainee" here is not a demotion.
+
+**The cast, part 1 (today to Sat 12 Dec)**
+- <@714333948817309702> **Head of Support**
+- <@883771364408954880> **Support Supervisor**
+- <@1387444570429722697> **no seat**: first a normal player, then you apply for staff, then you are the new hire
+- <@703663328949436446> **Head of QA**
+- <@1093149403029708891> **QA Trainee**
+- Kian: Director and developer. He only answers what the system sends him.
+
+**Part 2 (Sun 13 to Tue 15 Dec):** seats change. New post here on Sunday.
+
+**Start:** your seat is set today. When the bot contacts you, go. Your own list is further down.
+=====
+## Where your notes go: right here in {NOTES}
+One message per thing, the moment it happens (you will forget later):
+```
+Where:      channel / card / command
+I tried:
+It did:
+I expected:
+```
+Add a screenshot. Say phone or PC.
+
+**What to write down**
+- Something broke, or did nothing
+- You didn't know what to do next (the most important one)
+- A word, card or button you didn't understand
+- A DM that never came, or came twice
+- You could see or press something you shouldn't (or couldn't, and should)
+- The bot said no and didn't say why
+- Too much text, or not enough
+- Anything that would make it better
+
+**Tuesday 15 Dec:** one last message each. Every system you touched, rated *easy / ok / confusing*, and the 3 things you would change first.
+=====
+## Everyone does these (alone, no comparing notes)
+1. **First 10 minutes.** Follow whatever the bot sends after your seat is set, all the way to the end.
+2. **Handbook.** Read your chapters. Ask the search 3 real questions.
+3. **Channels.** List what you can see. Does it match what the handbook says you should see?
+4. **My Desk.** Open every button on it. Is everything on it true?
+5. **Your week.** Do real work on 3 different days and chat in the main server. Is it counted right? Then try to cheat it: spam, delete your messages, sign on and do nothing.
+6. **Leave.** Take 3 days, then come back early. Then try bad ones: a date in the past, 200 days, two that overlap.
+7. **Raise it.** Send one of every kind except Emergency. Where does each one go? How does the answer reach you?
+8. **Commands.** Type / in the HQ. Try every Airport Simulator command you can see, on yourself and on other people, also the ones above your rank. Was every "no" clear about why?
+9. **ID card, org chart, Ops Center.** Is everything on them correct right now? Does the board change when people start and stop working?
+10. **Your day DM.** Move its time, turn it off, turn it on, ask for it now.
+11. **Idle.** Do some work, then leave Discord for an hour. What happened?
+12. **As a player** (main server, PUBLIC): check a tester with /staffcheck, and report one tester's message (right-click it, Apps).
+=====
+## <@714333948817309702> · Head of Support
+1. You were seated this morning and haven't started. Start: do everything the bot asks until your channels open.
+2. **Hire someone.** Open a hiring round for Support: 1 seat, 1 day (PUBLIC, it shows in the main server). uhXylor applies. If real members apply too, treat them fairly.
+3. Review blind with Jinx, shortlist, interview, hire. Also try: hire before shortlisting, hire a 2nd person into the 1 seat, close the round early.
+4. **Team Settings.** Change a weekly goal, a training step, a quiz question and a hiring question. Try to go past Kian's limits. On Monday: did it take effect, and who was told?
+5. **Tickets.** Take them, reply, leave a staff-only note, ask a dev a question, send a bug to QA, close with different outcomes. Try to answer a ticket you haven't taken.
+6. **Player reports and appeals.** Decide what comes in. Is the proof you need easy to find?
+7. **Control Tower.** When Jinx claims a card, step in on it.
+8. Give uhXylor a Note. Try to give Velar a Warning (not your team).
+9. Remove uhXylor's seat as a mistake, then undo it. Did everything come back (staff number, training, manager, channels)?
+10. **Records.** Find everything the server knows about uhXylor.
+11. Ask for 35 days of leave. Who decides?
+12. Try: change your own seat, make Jinx a Head, seat someone into QA, open a QA hiring round, /launch, /dev.
+=====
+## <@883771364408954880> · Support Supervisor
+1. You took leave this morning: come back early.
+2. Kian moves you from Trainee to Supervisor. What did the bot tell you? Was it enough to do the job?
+3. **Hiring.** Review the applications. Can you see names? Vote with reasons. Try to shortlist or hire (you shouldn't be able to).
+4. **Your Trainee.** When uhXylor is hired he reports to you. Do everything his training needs from you until he is signed off, then promote him to Junior yourself.
+5. uhXylor asks you for 20 days of leave, twice. First time say no (what does he get?). Second time approve it, then undo your approval.
+6. Give uhXylor a Warning. Then undo it. What did he see each time?
+7. **Control Tower.** Claim an incident card, act, resolve it. Claim another and leave it for 40 minutes.
+8. **Tickets.** Take next, answer 3 like a real agent, close them. Try to take 5 at once.
+9. Open Team Settings. Can you change anything (you shouldn't)?
+10. Raise it: one "about my manager". Who got it? Then send one Emergency as a drill (first word TEST). Who got paged?
+11. Report uhXylor's TEST message in main #general when it appears.
+12. Try: remove uhXylor's seat, make him Senior, decide an appeal, open a hiring round.
+=====
+## <@1387444570429722697> · player, then applicant, then new hire
+Your HQ roles are taken away when this starts. Until you are hired, keep your notes and paste them here after.
+
+**A. Player** (main server, PUBLIC)
+1. In #support, try to fix 3 different problems without opening a ticket. Were the answers right?
+2. Open 4 tickets: game help, a purchase, a real bug you know, "something else". Reply slowly on one. Ignore one completely for 2 days. Rate the ones that close.
+3. Send a game ban appeal.
+4. /staffcheck Earl, Jinx and yourself. /application before you have applied.
+
+**B. Applicant**
+5. Apply for Support when the round opens. Try to apply twice. Check /application as it moves.
+6. Right after applying, post in main #general: `TEST - please ignore`. Then wait and see what happens to you. Can you get it undone?
+7. Do the interview.
+
+**C. New hire** (the most important test of the whole week)
+8. From "you're hired" to your first real task: write down every moment you didn't know what to do next.
+9. Do your training with Jinx. Is every check clear? Do you know what is left?
+10. As a Trainee, try a ticket, an incident card and an appeal. What are you allowed?
+11. Ask for 20 days of leave. Jinx answers. Ask again.
+12. Raise something to your manager, and one "about my manager".
+13. When things happen to you (a Note, a Warning, your seat removed and restored, a promotion): what did the bot tell you each time? Did you understand why?
+=====
+## <@703663328949436446> · Head of QA
+1. Kian moves you from Trainee to Head. What did the bot tell you? Was it enough to do the job?
+2. **Team Settings** for QA: weekly goals, a training step, the quiz, the promotion numbers. Try to go past Kian's limits.
+3. **Your Trainee.** QA has no Supervisor, so geo is yours. Does the server know that? Do everything his training needs, sign him off, promote him to Junior. Then undo the promotion and do it again.
+4. **Bugs.** Log 2 real game bugs with proof. Test geo's. Confirm one with a severity. Mark one as a copy of another. Send one back for more info. Follow one to the very end (Kian plays the developer).
+5. A player's bug arrives from a Support ticket. Handle it.
+6. **Test session.** Plan one for Friday or Saturday and run it with geo: reminders, roll call, bugs logged inside it, the wrap-up. Plan a 2nd one and cancel it.
+7. geo sends you a Normal Raise it on day 1. **Do not answer it.** We are testing what happens after 48 hours.
+8. Ask for 20 days of leave. Who decides for a Head?
+9. Report uhXylor's TEST message in main #general when it appears.
+10. As a player (PUBLIC): open a purchase ticket in main #support and be a difficult customer.
+11. Try: open a Support hiring round, seat someone in Support, warn Jinx, take a Support ticket, claim an incident card.
+=====
+## <@1093149403029708891> · QA Trainee
+1. You finished setup this morning. Ask the bot to send it again. Does it?
+2. **Training** with Velar. Do every check. Is it always clear what is left and who has to do it?
+3. **Bugs.** Log 3 real game bugs, one of them badly on purpose (no steps). Test Velar's. Try to test your own. Try to confirm one. Re-test one after it is fixed.
+4. **Test session.** Join Velar's, leave, join again. Do the reminders come? Roll call. Log a bug inside it. Press Done too early.
+5. Try to plan a session yourself.
+6. Day 1: send Velar a Normal Raise it. He won't answer. Track where it goes and when.
+7. Ask for 20 days of leave. QA has no Supervisor: who gets it?
+8. As a player (PUBLIC): open a "report a player" ticket about something made up, and a bug ticket.
+9. Report uhXylor's TEST message in main #general when it appears.
+10. Try Support things: take a ticket, claim an incident card. Which Support channels can you see?
+11. Resign with a last day 3 days away. Then cancel it.
+12. When Velar promotes you: what changed, and what did the bot tell you?

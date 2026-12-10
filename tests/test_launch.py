@@ -50,7 +50,8 @@ def test_switches_off_until_launch_then_on_for_good():
     real = core.cfg()
     # 2026-12-05 Kian: staff work moved to HQ early = these 3 on in config; the fresh-start ones wait for Launch
     assert all(real["hq"][s] for s in ("desks_live", "tower_only", "logs_to_hq"))
-    assert not any(real["hq"][s] for s in ("mirror_enforce", "lock_door", "crew_work"))
+    # 2026-12-10: crew_work is on for the test week (Kian's OK); the door + mirror still wait for Launch
+    assert not any(real["hq"][s] for s in ("mirror_enforce", "lock_door"))
     hq = {**real["hq"], **{s: False for s in core.LAUNCH_SWITCHES}}
     with mock.patch.object(core, "cfg", return_value={**real, "hq": hq}):
         for s in core.LAUNCH_SWITCHES:

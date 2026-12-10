@@ -254,13 +254,14 @@ def test_open_posts_the_cards():
             mock.patch.object(hmod, "channel", side_effect=lambda g, k: chan):
         assert "Hiring rounds are opened by" in asyncio.run(c.open(NS(id=SEN), "qa", 2, 7))
         out = asyncio.run(c.open(NS(id=HEAD), "qa", 2, 7))
-    assert out.startswith("Open: **QA**") and len(sent) == 3, "member card + announcement + round card"
+    n = 3 if hmod.hset().get("announce", True) else 2   # the #announcements line can be switched off (config hq.hiring.announce)
+    assert out.startswith("Open: **QA**") and len(sent) == n, "member card (+ announcement) + round card"
     ids = [x.custom_id for x in sent[0]["view"].children]
     r = hr.open_rounds()[0]
     assert ids == [f"asbot:hire:apply:{r['id']}", "asbot:hire:info:qa", "asbot:hire:mine"]
     assert "Robux" not in sent[0]["embed"].description or "no Robux" in sent[0]["embed"].description, \
         "never promise prizes"
-    assert [x.split(":")[3] for x in ids_of(sent[2]["view"])] == ["review", "close", "help"]
+    assert [x.split(":")[3] for x in ids_of(sent[-1]["view"])] == ["review", "close", "help"]
     assert r["post_msg"] and r["card_msg"]
 
 
