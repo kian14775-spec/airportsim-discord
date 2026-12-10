@@ -237,6 +237,33 @@ def test_commands_and_places_are_links():
                         raise AssertionError(f"{f.name}: {code[:90]}")
 
 
+def test_control_tower_radar():
+    """Kian, 2026-12-10: "be creative". The Control Tower's light is a radar: the beam turns all the time and
+    every open incident is a dot in its severity colour. Calm: only the radar and the live dot move."""
+    import io
+
+    from PIL import Image, ImageChops
+    clear = opsart.tower_status(opsart.TowerState({1: 0, 2: 0, 3: 0}, 2, 0, 0, 3, 0, 0, 0))
+    busy = opsart.tower_status(opsart.TowerState({1: 1, 2: 0, 3: 2}, 2, 4, 3, 12, 10, 2, 5,
+                                                 blips=[(41, 1), (42, 3), (44, 3)]))
+    for data in (clear, busy):
+        assert data[:4] == b"GIF8" and len(data) < 250_000, len(data)
+        im = Image.open(io.BytesIO(data))
+        assert im.n_frames == 24 and im.info.get("loop") == 0
+        frames = []
+        for k in range(im.n_frames):
+            im.seek(k)
+            frames.append(im.convert("RGB"))
+        for a, b in zip(frames, frames[1:]):
+            box = ImageChops.difference(a, b).getbbox()
+            assert box is not None, "the beam moves in every frame"
+            # nothing right of the radar panel moves except the small live dot in the header
+            moved = ImageChops.difference(a.crop((440, 100, 1100, 336)), b.crop((440, 100, 1100, 336))).getbbox()
+            assert moved is None, moved
+    assert clear != busy
+    (OUT / "tower_radar.gif").write_bytes(busy)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

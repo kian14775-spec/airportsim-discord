@@ -7,6 +7,7 @@ Drawn at 2x and scaled down so edges stay smooth. Each function takes plain data
 from __future__ import annotations
 
 import io
+import math
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -16,7 +17,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 FONTS = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 S = 2
 W = 1100
-ART_V = 4       # raise when the look of a picture changes: cards that only redraw on new data (Control Tower) follow
+ART_V = 5       # raise when the look of a picture changes: cards that only redraw on new data (Control Tower) follow
 PAD = 32
 
 BG = (10, 15, 22)
@@ -60,6 +61,7 @@ class Canvas:
         self.pulses: list[tuple] = []
         self.sweeps: list[tuple] = []
         self.runners: list[tuple] = []
+        self.radars: list[tuple] = []
 
     def rect(self, x, y, w, h, fill=None, outline=None, r=12, width=1):
         self.d.rounded_rectangle([x * S, y * S, (x + w) * S - 1, (y + h) * S - 1], radius=r * S,
@@ -137,20 +139,56 @@ class Canvas:
         """A small light that travels along a line from x0 to x1 (a plane on its route). It fades in and out."""
         self.runners.append((x0, y, x1, r, colour))
 
+    def radar(self, x, y, r, blips=()):
+        """A radar screen: rings, a soft green beam that turns once per loop, and a blip per (angle, distance 0-1,
+        colour) that lights up when the beam passes it and then fades. The rings are drawn once; the beam and the
+        blips are the moving part."""
+        for k in (1, 2 / 3, 1 / 3):
+            rr = r * k
+            self.d.ellipse([(x - rr) * S, (y - rr) * S, (x + rr) * S, (y + rr) * S],
+                           fill=(13, 30, 30) if k == 1 else None, outline=GREEN + (70 if k == 1 else 38,), width=S)
+        self.line([(x - r, y), (x + r, y)], GREEN + (30,))
+        self.line([(x, y - r), (x, y + r)], GREEN + (30,))
+        self.radars.append((x, y, r, list(blips)))
+
+    def _radar_frame(self, fr: Image.Image, t: float) -> None:
+        for x, y, r, blips in self.radars:
+            box = (int((x - r - 8) * S), int((y - r - 8) * S), int((x + r + 8) * S) + 1, int((y + r + 8) * S) + 1)
+            patch = self.im.crop(box).convert("RGBA")
+            cx, cy = x * S - box[0], y * S - box[1]
+            rr = (r - 1) * S
+            lead = 360 * t - 90                                  # the beam starts at the top and turns clockwise
+            beam = Image.new("RGBA", patch.size, (0, 0, 0, 0))
+            bd = ImageDraw.Draw(beam)
+            for i in range(8):                                   # the trail: strongest right behind the beam
+                bd.pieslice([cx - rr, cy - rr, cx + rr, cy + rr], lead - 64 + i * 8, lead, fill=GREEN + (11,))
+            ex = cx + rr * math.cos(math.radians(lead))
+            ey = cy + rr * math.sin(math.radians(lead))
+            bd.line([(cx, cy), (ex, ey)], fill=GREEN + (150,), width=S)
+            patch = Image.alpha_composite(patch, beam)
+            d = ImageDraw.Draw(patch, "RGBA")
+            for ang, dist, col in blips:
+                since = ((lead + 90) - ang) % 360 / 360          # 0 = the beam just passed it, 1 = it comes back
+                glow = (1 - since) ** 2
+                bx = cx + rr * dist * math.cos(math.radians(ang - 90))
+                by = cy + rr * dist * math.sin(math.radians(ang - 90))
+                d.ellipse([bx - 9 * S, by - 9 * S, bx + 9 * S, by + 9 * S], fill=col + (int(60 * glow),))
+                d.ellipse([bx - 4 * S, by - 4 * S, bx + 4 * S, by + 4 * S], fill=col + (int(110 + 145 * glow),))
+            self._paste(fr, patch.convert("RGB"), box)
+
     def gif(self, frames: int = 12, ms: int = 160) -> bytes:
         """The picture as a looping GIF. Only the small moving parts differ between frames, so the file stays small
         (the static part is stored once) and drawing costs one resize plus a few tiny patches."""
-        if not (self.pulses or self.sweeps or self.runners):
+        if not (self.pulses or self.sweeps or self.runners or self.radars):
             return self.png()
         base = self.im.resize((self.w, self.h), Image.LANCZOS).convert("RGB")
-        first = base.quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-        # every frame, the first one too, goes through the SAME colour mapping: else the still parts (all the white
-        # text) come out a shade different in frame 1 and the whole picture flickers once per loop
-        out = [base.quantize(palette=first, dither=Image.Dither.NONE)]
-        for k in range(1, frames):
+        rgb = []
+        for k in range(frames):
             t = k / frames
             fr = base.copy()
-            for x, y, r, col in self.pulses:
+            self._radar_frame(fr, t)                            # a radar beam is there in every frame, the first too
+            rgb.append(fr)
+            for x, y, r, col in self.pulses if k else ():
                 reach = r * 3.2
                 box = (int((x - reach) * S), int((y - reach) * S), int((x + reach) * S) + 1, int((y + reach) * S) + 1)
                 patch = self.im.crop(box)
@@ -161,7 +199,7 @@ class Canvas:
                 d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=col + (int(130 * (1 - t)),), width=max(2, S))
                 d.ellipse([cx - r * S, cy - r * S, cx + r * S, cy + r * S], fill=col)
                 self._paste(fr, patch, box)
-            for x0, y, x1, r, col in self.runners:
+            for x0, y, x1, r, col in self.runners if k else ():
                 box = (int((x0 - 3 * r) * S), int((y - 3 * r) * S), int((x1 + 3 * r) * S) + 1, int((y + 3 * r) * S) + 1)
                 patch = self.im.crop(box)
                 d = ImageDraw.Draw(patch, "RGBA")
@@ -172,7 +210,7 @@ class Canvas:
                               fill=col + (int(a * glow),))
                 d.ellipse([cx - r * S, cy - r * S, cx + r * S, cy + r * S], fill=col + (int(255 * min(1, glow + 0.35)),))
                 self._paste(fr, patch, box)
-            for x, y, w, h, r, tint in self.sweeps:
+            for x, y, w, h, r, tint in self.sweeps if k else ():
                 box = (int(x * S), int(y * S), int((x + w) * S), int((y + h) * S))
                 patch = self.im.crop(box).convert("RGBA")
                 glow = Image.new("RGBA", patch.size, (0, 0, 0, 0))
@@ -188,7 +226,10 @@ class Canvas:
                 glow.putalpha(ImageChops.multiply(glow.getchannel("A"), mask))
                 patch = Image.alpha_composite(patch, glow).convert("RGB")
                 self._paste(fr, patch, box)
-            out.append(fr.quantize(palette=first, dither=Image.Dither.NONE))
+        # every frame, the first one too, goes through the SAME colour mapping: else the still parts (all the white
+        # text) come out a shade different in frame 1 and the whole picture flickers once per loop
+        first = rgb[0].quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        out = [fr.quantize(palette=first, dither=Image.Dither.NONE) for fr in rgb]
         # a GIF frame is one rectangle, and the moving parts sit far apart: so every pixel that did not change since
         # the frame before becomes "see-through" (index 255, kept free above). Long see-through runs cost nearly nothing.
         slim = [out[0]]
@@ -621,6 +662,7 @@ class TowerState:
     y_bugs: int
     y_timeouts: int
     y_label: str = "YESTERDAY"          # "YESTERDAY, 9 DEC"
+    blips: list = field(default_factory=list)   # (incident id, sev) per open incident: its dot on the radar
 
 
 SEV_COL = {1: RED, 2: ORANGE, 3: CYAN}
@@ -634,17 +676,23 @@ def tower_status(s: TowerState, sample: bool = False) -> bytes:
     worst = min((k for k, v in s.open_by_sev.items() if v), default=None)
     col = GREEN if not total else SEV_COL.get(worst, ORANGE)
     c.rect(PAD, y, 400, 196, fill=PANEL, outline=LINE, r=16)
-    c.text(PAD + 22, y + 30, "RIGHT NOW", "label", 12, MUTED)
-    (c.pulse if total else c.dot)(PAD + 44, y + 92, 12, col)     # open incidents: the big light pulses
-    c.text(PAD + (84 if total else 66), y + 92, "ALL CLEAR" if not total else f"{total} OPEN", "num", 40,
-           col if total else INK)
-    cx = PAD + 22
+    # the tower's radar: the beam turns all the time, every open incident is a dot in its severity colour
+    # (the same incident always sits in the same place: its number decides the spot)
+    c.radar(PAD + 100, y + 98, 74, [((i * 137) % 360, 0.3 + ((i * 53) % 60) / 100, SEV_COL.get(sev, CYAN))
+                                    for i, sev in s.blips[:12]])
+    tx = PAD + 196
+    c.text(tx, y + 44, "RIGHT NOW", "label", 12, MUTED)
+    c.text(tx, y + 92, "ALL CLEAR" if not total else f"{total} OPEN", "num", 30, col if total else INK)
     if total:
+        cx, cy = tx, y + 138
         for k in (1, 2, 3):
             if s.open_by_sev.get(k):
-                cx += c.chip(cx, y + 150, f"SEV-{k}: {s.open_by_sev[k]}", SEV_COL[k], 12) + 8
+                label = f"SEV-{k}: {s.open_by_sev[k]}"
+                if cx + c.tw(label, "label", 11) + 22 > PAD + 388:       # the next chip starts a new row
+                    cx, cy = tx, cy + 32
+                cx += c.chip(cx, cy, label, SEV_COL[k], 11) + 8
     else:
-        c.text(cx, y + 150, "No open incidents", "text", 20, MUTED)
+        c.text(tx, y + 134, "No open incidents", "text", 20, MUTED)
     tiles = [("NEW INCIDENTS", s.y_incidents, f"{s.y_resolved} of them solved"),
              ("NEW TICKETS", s.y_tickets_in, f"{s.y_tickets_closed} closed"),
              ("NEW BUGS", s.y_bugs, "found by testers"), ("TIMEOUTS", s.y_timeouts, "given by the bot")]
@@ -657,7 +705,7 @@ def tower_status(s: TowerState, sample: bool = False) -> bytes:
         c.text(x + 16, y + 58, label, "label", 10, MUTED)
         c.text(x + 16, y + 112, str(n), "num", 42, INK)
         c.text(x + 16, y + 166, c.fit(sub, "text", 17, tw - 28), "text", 17, MUTED)
-    return c.gif()
+    return c.gif(frames=24, ms=110)                              # a full turn of the beam in about 2.6 seconds
 
 
 # ---------------------------------------------------------------- Dev board (#dev-desk)

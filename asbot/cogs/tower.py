@@ -561,7 +561,8 @@ class Tower(commands.Cog):
                                  on_duty=len(crew.signed_on()), y_incidents=y["incidents"],
                                  y_resolved=y["resolved"], y_tickets_in=y["tickets_in"],
                                  y_tickets_closed=y["tickets_out"], y_bugs=y["bugs"], y_timeouts=y["noise"],
-                                 y_label=f"YESTERDAY, {yday.day} {yday:%b}".upper())
+                                 y_label=f"YESTERDAY, {yday.day} {yday:%b}".upper(),
+                                 blips=[(r["id"], r["sev"]) for r in rows])
         shown = f"{ch.id}|art{opsart.ART_V}|{state}|{head}|{duty}|{hqguide.guide_text('control_tower', g.id)}"
         if db.kv_get("tower_status_shown") == shown and db.panel("tower_status"):
             return
