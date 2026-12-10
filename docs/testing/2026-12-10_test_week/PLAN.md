@@ -9,7 +9,7 @@ What gets posted: `part1_messages.txt` (8 posts). Part 2 draft is at the bottom 
 | # | Finding | Why it matters |
 |---|---|---|
 | 1 | **Slash commands are off for every non-admin in Staff HQ.** The HQ's base permission "Use Application Commands" is off and no channel turns it on. | `/desk /id /org /seat /raise /day /undo /records /lift /team-settings /hiring` do not exist for staff. Buttons still work. Kian is admin, so he never saw it. |
-| 2 | The bot works on **seats**, not roles. Hand-given roles only open channels. | uhXylor has 4 hand-given roles and no seat: every button refuses him. |
+| 2 | The bot works on **seats**, not roles. Hand-given roles only open channels. | uhXylor holds a real QA Trainee seat; his Head + Management roles were hand-given and did nothing in the bot. |
 | 3 | Hand-given roles show channels the seat should not. | geo (QA Trainee) sees #tickets, #control-tower, #staff-actions, #leadership. The "do I only see my team" test is useless until roles match seats. |
 | 4 | Earl was seated Head of Support at 06:40 UTC and has not signed the Crew Agreement. | Until he does, Support has no working Head. |
 | 5 | Dalz holds the one Operations Manager seat (not signed). | Raises and approvals that go up the chain park on him for 48 h. No tester can be Ops. |
@@ -27,7 +27,7 @@ One person in every position a decision needs. 5 people can't fill 3 teams at on
 |---|---|---|---|
 | Earl | Head of Support | Kian | hiring round, Team Settings, records, remove + undo, appeals |
 | Jinx | Support Supervisor | Earl | blind review, trains + promotes his Trainee, leave 15-30 days, warnings, incidents |
-| uhXylor | none > applicant > Support Trainee | Jinx | player tickets, the real hiring path, the full new-hire walk |
+| uhXylor | none (Kian removes his QA Trainee seat) > applicant > Support Trainee | Jinx | player tickets, the real hiring path, the full new-hire walk |
 | Velar | Head of QA | Kian | Team Settings, trains geo, bug confirm, test sessions |
 | geo | QA Trainee | Velar (no QA Supervisor: empty seat skips up) | bugs, sessions, training, the 48 h unanswered raise |
 
@@ -84,9 +84,10 @@ One person in every position a decision needs. 5 people can't fill 3 teams at on
 
 ## 4. What only Kian can do
 
-Before the start (3 commands, type them in the HQ):
+Before the start (4 commands, type them in the HQ):
 ```
 /seat remove member:@Dalz        (why: Mistake)
+/seat remove member:@uhXylor     (why: Mistake - NOT Fired, or he can't apply for 180 days)
 /seat set member:@Velar team:QA rank:Head
 /seat set member:@Jinx team:Support rank:Supervisor
 ```
@@ -107,3 +108,12 @@ During the week (you are the developer and the top of the chain):
 - geo (Content): the Content mentor walk; submit 2 things; missions; resign for real with 0 days, then /rejoin.
 - Velar (Head of QA, now with no Trainee): who does geo's open work go to; Monday crew report; the verified bug.
 - Everyone, Monday + Tuesday: Staff of the Week, the Monday reports, did the new weekly goals start, was My Desk right for last week.
+
+## 7. Done on 2026-12-10 (08:00-08:15 UTC)
+- Staff HQ @everyone got Use Application Commands (slash commands now work for staff). `tools/selftest.py` checks it.
+- `hq.crew_work: true`, `hq.hiring.announce: false` (commit 510c0c9, deployed). After the week: put `announce` back to true.
+- The restart reset every seated person's roles to their seat (hand-given extras gone).
+- Temp channel #test-week (id 1580496155060604950, CREW category, not in layout/hq.yaml): the 8 brief posts, pinned. Member overwrites for the 5 testers. Delete it after the week.
+- Pointer ping in #crew-chat.
+- First tester finding (Jinx, 08:04 UTC, #crew-chat): on leave and can't find how to end it ("I'm back" is on My Desk, he didn't find it).
+- Already failing before this work: `tests/test_ops.py` test_ops_numbers (depends on the time of day).
