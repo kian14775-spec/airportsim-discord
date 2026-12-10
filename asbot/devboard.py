@@ -157,6 +157,22 @@ def answer(item_id: int, text: str, by: int) -> None:
     _log(item_id, "answered", by)
 
 
+def edit(item_id: int, title: str, body: str, by: int | None) -> None:
+    """Staff fixed what the bot wrote."""
+    db.run("UPDATE dev_items SET title=?, body=?, updated=? WHERE id=?", " ".join(title.split())[:120] or "Untitled",
+           body[:3000], db.now(), item_id)
+    _log(item_id, "report fixed", by)
+
+
+BACK = "Sent back to staff: not a job for the developers"
+
+
+def send_back(item_id: int, by: int | None) -> None:
+    """Not a game bug and not a developer question: off the board, back to the staff who sent it."""
+    set_status(item_id, "wontfix", by, BACK)
+    db.run("UPDATE dev_items SET public=0 WHERE id=?", item_id)
+
+
 def set_thread(item_id: int, thread_id: int) -> None:
     db.run("UPDATE dev_items SET thread_id=? WHERE id=?", thread_id, item_id)
 

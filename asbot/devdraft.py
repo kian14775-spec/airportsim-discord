@@ -13,7 +13,9 @@ from . import devboard as dv
 
 PROBLEM = re.compile(r"\b(can'?t|cannot|couldn'?t|doesn'?t|does not|didn'?t|did not|won'?t|will not|isn'?t|not working|"
                      r"broken|broke|stuck|crash\w*|freez\w*|missing|disappear\w*|bug\w*|glitch\w*|error|lost|lag\w*|"
-                     r"kick\w*|wrong|never|no longer|keeps?|fall\w* through|invisible)\b", re.I)
+                     r"kick\w*|wrong|never|no longer|keeps?|fall\w* through|fell through|invisible|can not|unable|"
+                     r"fail\w*|frozen|gone|ontop|on top of|floating|clip\w*|upside ?down|black screen|"
+                     r"(?:not|don'?t|do not) (?:work|load|spawn|show|open|start|mov|sav|connect|respond)\w*)\b", re.I)
 SAY_HI = re.compile(r"^(hi|hey|hello|yo|sup|pls|please|help|plz|um+|so|ok|okay)[\s,!.:]+", re.I)
 URL = re.compile(r"https?://\S+")
 AREAS = (  # (area, words); first match wins, so the most specific comes first
@@ -74,6 +76,31 @@ class Draft:
         if self.roblox:
             lines.append(f"Player: {self.roblox}")
         lines.append(f"Priority guess: P{self.priority}")
+        return "\n".join(lines)
+
+    def body(self, said: str, player: str = "", shots: int = 0, note: str = "") -> str:
+        """The whole dev item, written by the bot: one fact per line, what the player said on top."""
+        quote = " ".join((said or "").split())[:700]
+        lines = ["**What the player said**", f"> {quote}" if quote else "> (nothing written)",
+                 f"**Area:** {self.area}", f"**Device:** {self.device}"]
+        if self.place:
+            lines.append(f"**Where:** {self.place}")
+        if self.aircraft:
+            lines.append(f"**Aircraft:** {self.aircraft}")
+        if self.steps:
+            lines.append("**Steps**\n" + "\n".join(f"{i}. {s}" for i, s in enumerate(self.steps, 1)))
+        if self.expected:
+            lines.append(f"**Should happen:** {self.expected}")
+        if self.tried:
+            lines.append(f"**Already tried:** {self.tried}")
+        if self.proof:
+            lines.append("**Links:** " + " ".join(self.proof))
+        if player:
+            lines.append(f"**Player:** {player}")
+        if shots:
+            lines.append(f"**Screenshots:** **{shots}**, in the message under this card")
+        if note:
+            lines.append(note)
         return "\n".join(lines)
 
 

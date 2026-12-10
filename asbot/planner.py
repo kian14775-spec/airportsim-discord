@@ -93,6 +93,9 @@ def check(plans: list[dict]) -> list[str]:
         for st in p.get("apply") or []:
             if not str(st.get("user") or "").isdigit() or st.get("team") not in ("qa", "support", "media"):
                 bad.append(f"{pid}: an apply step needs user and team (qa / support / media)")
+        for iid in p.get("dev_back") or []:
+            if not str(iid).isdigit():
+                bad.append(f"{pid}: dev_back needs dev item numbers (7 for DEV-7)")
         for post in p.get("posts") or []:
             text = str(post.get("text") or "")
             if not post.get("channel") or not text.strip():

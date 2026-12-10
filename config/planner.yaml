@@ -53,6 +53,11 @@ plans:
           Jinx, your Support round now has one application: the bot filed it for uhXylor (the answers say TEST). Do the whole path with it: **Review next** and vote (Earl too), **Close now**, the ranking, shortlist, interview, hire. In the interview thread the bot answers for them, so you never have to wait.
           And yes, roles stack: the Admin role you saw on uhXylor in the main server is an old role. It has nothing to do with the new seat.
 
+  - id: dev7-back                     # Kian, 2026-12-10: DEV-7 is a player's question (ticket 0056), not a game bug:
+    at: "2026-12-10T09:55:00Z"        # off the dev board, back to Support
+    reason: "DEV-7 is a question, not a game bug"
+    dev_back: [7]
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

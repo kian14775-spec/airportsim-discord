@@ -351,7 +351,7 @@ def _help(topic: str):
     return HelpButton(topic)
 
 class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t:(?P<action>[a-z]+):(?P<id>\d+)"):
-    LABELS = {"claim": ("Claim", discord.ButtonStyle.primary), "dev": ("Ask a dev", discord.ButtonStyle.secondary),
+    LABELS = {"claim": ("Claim", discord.ButtonStyle.primary), "dev": ("Send to devs", discord.ButtonStyle.secondary),
               "close": ("Ask to close", discord.ButtonStyle.success), "force": ("Close now", discord.ButtonStyle.danger),
               "unban": ("Unban in game", discord.ButtonStyle.success),
               "uclose": ("Close my ticket", discord.ButtonStyle.secondary),
@@ -412,9 +412,11 @@ class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
             await log_staff(cog.guild, f"Ticket {t['id']:04d} claimed by {member.mention}", kind="Tickets",
                             event="ticket_claimed")
         elif self.action == "dev":
-            from .devdesk import AskDevModal
-            d = card_data(t["id"])
-            await interaction.response.send_modal(AskDevModal(t["id"], f"{d.get('problem', '')} {d.get('extra', '')}"))
+            dcog = interaction.client.get_cog("DevDesk")     # one press: the bot checks it and writes the report
+            if dcog is None:
+                return await interaction.response.send_message("The Dev Desk isn't running right now. Try again "
+                                                               "in a minute.", ephemeral=True)
+            await dcog.send_from_ticket(interaction, t["id"])
         elif self.action == "qa":   # a player's bug -> a QA bug card in Staff HQ (step 5a)
             qcog = interaction.client.get_cog("QA")
             if qcog is None:
@@ -1161,7 +1163,8 @@ class Tickets(commands.Cog):
             cards.section("Buttons", "**Claim**: the ticket is yours.\n"
                                      "**Ask to close**: asks the member if it is solved. It closes when they say yes.\n"
                                      "**Close now**: closes it and asks you how it was solved.\n"
-                                     "**Ask a dev**: sends it to the developers. Their answer comes back here.\n"
+                                     "**Send to devs**: for game bugs. One press: the bot checks it, writes the "
+                                     "report and adds the screenshots. News comes back here.\n"
                                      "**Take over**: you take the chat from the Support Agent.\n"
                                      "**Save fix as answer**: saves your fix so the bot can give it next time.\n"
                                      "**Set priority**: a menu to mark the ticket low, normal or urgent."),

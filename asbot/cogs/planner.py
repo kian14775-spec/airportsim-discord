@@ -75,6 +75,13 @@ class Planner(commands.Cog):
             except Exception as e:  # noqa: BLE001
                 log.exception("plan %s step %s", plan["id"], st)
                 out.append(f"Step {st} failed: {type(e).__name__}")
+        dev = self.bot.get_cog("DevDesk")
+        for iid in plan.get("dev_back") or []:  # a dev item that is not for the developers goes back to the staff
+            try:
+                out.append(await dev.send_back(int(iid), boss) if dev else "The Dev Desk is off.")
+            except Exception as e:  # noqa: BLE001
+                log.exception("plan %s dev_back %s", plan["id"], iid)
+                out.append(f"Step dev_back {iid} failed: {type(e).__name__}")
         sent = []
         for p in plan.get("posts") or []:
             ch = g.get_channel(int(p["channel"]))

@@ -113,31 +113,107 @@ def test_cog_p1_alert_and_raise():
     asyncio.run(run())
 
 
-def test_ask_from_ticket_and_answer_back():
+def test_send_to_devs_is_one_press_and_the_bot_writes_it():
+    """Kian, 2026-12-10: staff press one button. The bot checks it is a game problem, fills in every field and copies
+    the screenshots. Nobody types anything. A question does not go to the developers by itself."""
     fresh()
     c = make_cog()
     tid = db.run("INSERT INTO tickets(user_id, topic, status, created, thread_id) VALUES(55,'help','open',?,900)",
                  db.now())
-    tk.set_card(tid, problem="my gamepass is gone", profile={"roblox": {"id": 9, "name": "pilot"}})
-    sent, notes = [], []
-    thread = NS(send=mock.AsyncMock(side_effect=lambda **k: notes.append(k)))
+    tk.set_card(tid, problem="my gamepass is gone after i bought it", profile={"roblox": {"id": 9, "name": "pilot"}})
+    sent, notes, dev_posts, replies = [], [], [], []
+    shot = NS(content_type="image/png", size=1000, filename="a.png", to_file=mock.AsyncMock(return_value="FILE"))
+    big = NS(content_type="image/png", size=99_000_000, filename="big.png", to_file=mock.AsyncMock())
+    doc = NS(content_type="application/pdf", size=10, filename="x.pdf", to_file=mock.AsyncMock())
+    msgs = [NS(author=NS(bot=True), attachments=[shot, big, doc],
+               embeds=[NS(author=NS(name="Pilot (member)"),
+                          description="I rejoined twice on mobile and it is still missing")]),
+            NS(author=NS(bot=True), attachments=[],
+               embeds=[NS(author=NS(name="Jinx (Support)"), description="the game is broken and crashed")])]
+
+    async def history(**k):
+        for m in list(msgs):
+            yield m
+    thread = NS(send=mock.AsyncMock(side_effect=lambda *a, **k: notes.append(k)), history=history)
     tcog = NS(send_to_user=mock.AsyncMock(side_effect=lambda t, e, **k: sent.append(e) or True),
-              refresh=mock.AsyncMock(), fetch_thread=mock.AsyncMock(return_value=thread))
+              refresh=mock.AsyncMock(), fetch_thread=mock.AsyncMock(return_value=thread),
+              may_handle=lambda u, t: None)
     c.bot.get_cog = lambda n: tcog if n == "Tickets" else None
+    dev_thread = NS(send=mock.AsyncMock(side_effect=lambda *a, **k: dev_posts.append((a, k))), delete=mock.AsyncMock())
+    c.bot.get_channel = lambda i: dev_thread
+
+    async def post_item(iid):
+        dv.set_thread(iid, 777)
+    c.post_item = post_item
+    it = NS(user=NS(id=3, mention="<@3>"), response=NS(is_done=lambda: False, defer=mock.AsyncMock()),
+            followup=NS(send=mock.AsyncMock(side_effect=lambda *a, **k: replies.append((a, k)))))
+
+    def words(view):
+        return " ".join(i.content for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay))
 
     async def run():
-        msg = await c.ask_from_ticket(tid, "purchase", "Gamepass missing after buying", "rejoined twice",
-                                      "my gamepass is gone", NS(id=3, mention="<@3>"))
-        assert msg.startswith("Sent as DEV-1") and db.kv_get(f"ticket_dev:{tid}") == 1
+        await c.send_from_ticket(it, tid)
         item = dv.get(1)
-        assert "pilot" in item["body"] and "rejoined twice" in item["body"] and dv.jl(item["reporters"]) == [55]
-        assert "developers" in sent[-1].title.lower()
+        assert item["kind"] == "purchase" and db.kv_get(f"ticket_dev:{tid}") == 1, dict(item)
+        body = item["body"]
+        assert body.startswith("**What the player said**") and "rejoined twice" in body and "pilot" in body, body
+        assert "**Area:** Purchases" in body and "**Device:** Mobile" in body and "**Screenshots:** **1**" in body
+        assert " · " not in body and "crashed" not in body, "one fact per line; staff words are not the player's"
+        assert dv.jl(item["reporters"]) == [55] and item["by_id"] == 3
+        assert dev_posts[0][1]["files"] == ["FILE"] and "Screenshots from ticket" in dev_posts[0][0][0]
+        big.to_file.assert_not_awaited()
+        doc.to_file.assert_not_awaited()
+        assert "developers" in sent[-1].title.lower() and "report" in sent[-1].description
+        note = notes[-1]
+        assert note["embed"].title == "Sent to the developers: DEV-1" and "Fix the report" in note["embed"].description
+        assert "**Area:** Purchases" in note["embed"].description and " · " not in note["embed"].description
+        assert [getattr(i, "custom_id", None) for i in note["view"].children] == ["asbot:dvf:1"]
+        assert "Sent as **DEV-1**" in replies[-1][0][0] and "**1** screenshot." in replies[-1][0][0]
+        await c.send_from_ticket(it, tid)                         # a second press sends nothing new
+        assert "already with the developers" in replies[-1][0][0] and dv.get(2) is None
+
         dev = NS(id=KIAN, display_name="Kian", display_avatar=NS(url="http://x"))
         n = await c.send_answer(1, dev, "Rejoin, it's fixed now")
-        assert n == 1 and sent[-1].author.name == "Kian · Developer" and notes
+        assert n == 1 and sent[-1].author.name == "Kian · Developer"
         db.run("UPDATE tickets SET status='closed' WHERE id=?", tid)
         await c.send_answer(1, dev, "Second answer")
         assert sent[-1].title == f"About ticket {tid:04d}"
+
+        # a question: the bot does not send it, it says why and what to do instead
+        msgs.clear()
+        tid2 = db.run("INSERT INTO tickets(user_id, topic, status, created, thread_id) VALUES(56,'help','open',?,901)",
+                      db.now())
+        tk.set_card(tid2, problem="i dont have a problem i want ask about can i upload video in liveries for "
+                                  "tutorial pls?")
+        await c.send_from_ticket(it, tid2)
+        gate = replies[-1][1]["view"]
+        assert "Not sent to the developers" in words(gate) and "reads like a question" in words(gate)
+        assert "Answer the member yourself" in words(gate) and dv.get(2) is None
+        ids = [getattr(i, "custom_id", None) for i in gate.walk_children()]
+        assert f"asbot:dvg:bug:{tid2}" in ids and f"asbot:dvg:ask:{tid2}" in ids
+        await c.send_from_ticket(it, tid2, force="question")       # staff: only a developer knows this
+        q = dv.get(2)
+        assert q["kind"] == "question" and "**Bot check:**" in q["body"] and db.kv_get(f"ticket_dev:{tid2}") == 2
+
+        # a developer sends it back: off the board, the ticket is told, the post is deleted
+        text = await c.send_back(2, KIAN)
+        assert "off the dev board" in text and dv.get(2)["status"] == "wontfix" and dv.get(2)["reason"] == dv.BACK
+        assert db.kv_get(f"ticket_dev:{tid2}") is None and dev_thread.delete.await_count == 1
+        assert notes[-1]["embed"].title == "DEV-2 came back from the developers"
+        assert "already closed" in await c.send_back(2, KIAN)
+    asyncio.run(run())
+
+
+def test_fix_the_report():
+    fresh()
+    r, _ = dv.add("bug", "Cargo dor stuck", "**Area:** Other", by=3, ticket_id=5)
+    dv.edit(r["id"], "Cargo door stuck at La Palma", "**Area:** Ground crew", 3)
+    r = dv.get(r["id"])
+    assert r["title"] == "Cargo door stuck at La Palma" and r["body"] == "**Area:** Ground crew"
+
+    async def run():
+        m = ddmod.FixModal(None, r)
+        assert m.what.default == r["title"] and m.body.default == r["body"]
     asyncio.run(run())
 
 

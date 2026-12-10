@@ -1,6 +1,5 @@
 """Offline tests for Send to devs: the bot drafts the dev report from what the player wrote (asbot/devdraft.py)
 and the Ask-a-dev form opens with it filled in. python tests/test_devdraft.py"""
-import asyncio
 import os
 import sys
 import tempfile
@@ -11,7 +10,6 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("ASBOT_DATA", tempfile.mkdtemp())
 os.environ.setdefault("GUILD_ID", "1347984080842788914")
 
-import discord  # noqa: E402
 
 from asbot import db, devboard as dv, devdraft as dd  # noqa: E402
 
@@ -62,23 +60,34 @@ def test_similar_and_many_reports():
     assert dd.draft("the cargo door won't close at la palma").priority == 1     # 5+ reports: P1
 
 
-def test_form_is_filled():
+def test_the_bot_writes_the_whole_report():
+    """Send to devs has no form any more: the bot writes the dev item, one fact per line."""
     fresh()
-    from asbot.cogs.devdesk import AskDevModal
+    d = dd.draft(CARGO)
+    b = d.body(CARGO, "pilot (`9`)", 2)
+    assert b.startswith("**What the player said**") and "**Area:** Ground crew" in b, b
+    assert "**Player:** pilot" in b and "**Screenshots:** **2**" in b and " · " not in b
+    assert "**Screenshots:**" not in d.body(CARGO) and "(nothing written)" in dd.draft("").body("")
 
-    async def run():
-        m = AskDevModal(7, CARGO)
-        assert m.what.default.startswith("Open the cargo door")
-        assert m.report.default.startswith("Area: Ground crew") and len(m.report.default) <= 1500
-        assert [o.value for o in m.kind.options if o.default] == ["bug"]
-        assert len(m.children) <= 5
-        dv.add("bug", "Cargo door won't close at La Palma")
-        m2 = AskDevModal(8, "the cargo door won't close at la palma")
-        assert any(isinstance(c, discord.ui.TextDisplay) and "Sending adds to it" in c.content for c in m2.children)
-        assert len(m2.children) <= 5
-        q = AskDevModal(9, "how do i get the bigger planes")
-        assert [o.value for o in q.kind.options if o.default] == ["question"]
-    asyncio.run(run())
+
+def test_gate_only_lets_game_problems_through():
+    """Kian, 2026-12-10: the bot checks it is a game bug before anything lands on the dev board."""
+    from asbot import devgate
+    for text, kind in (("my plane is stuck at the gate and wont move", "bug"),
+                       ("i bought the gamepass and didnt get it", "purchase"),
+                       ("someone is using exploits to fly around", "exploit"),
+                       ("the baggage cart falls through the floor at la palma on mobile", "bug"),
+                       ("player passenger is ontop of plane when boarded", "bug"),
+                       ("can you fix the jetbridge it doesnt connect", "bug")):
+        c = devgate.check(text)
+        assert c.ok and c.kind == kind, (text, c)
+    for text, kind in (("i dont have a problem i want ask about can i upload video in liveries for tutorial pls?",
+                        "question"),
+                       ("how do i get the a350", "question"), ("when is the 747 coming", "question"),
+                       ("how much robux is the gamepass", "question"), ("can u add more planes", "idea"),
+                       ("thanks", "empty"), ("", "empty")):
+        c = devgate.check(text)
+        assert not c.ok and c.kind == kind and c.why, (text, c)
 
 
 if __name__ == "__main__":
