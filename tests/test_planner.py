@@ -88,26 +88,39 @@ def make(plan_results=None):
 
     sent, pins, logs = [], [], []
 
+    notices, deleted = [], []
+
     async def send(text, allowed_mentions=None):
-        m = NS(id=len(sent) + 1, text=text, users=[u.id for u in allowed_mentions.users])
+        m = NS(id=len(sent) + 1, text=text, users=[u.id for u in allowed_mentions.users], channel=None)
 
         async def pin(reason=None):
             pins.append(m.id)
+            n = NS(id=100 + m.id, type=pmod.discord.MessageType.pins_add, author=NS(id=1))
+
+            async def delete():
+                deleted.append(n.id)
+            n.delete = delete
+            notices.append(n)
         m.pin = pin
+        m.channel = ch
         sent.append(m)
         return m
+
+    async def history(limit=None):
+        for n in notices + [NS(id=999, type=pmod.discord.MessageType.default, author=NS(id=7))]:
+            yield n
 
     async def hq_log(text):
         logs.append(text)
 
-    ch = NS(id=5, send=send)
+    ch = NS(id=5, send=send, history=history)
     g = NS(chunked=True, get_member=lambda uid: None if uid == 404 else NS(id=uid),
            get_channel=lambda cid: ch if cid == 5 else None)
     hq = NS(hq=lambda: g, remove_seat=remove_seat, set_seat=set_seat, hq_log=hq_log)
     bot = NS(get_cog=lambda name: hq if name == "HQ" else None, user=NS(id=1))
     with mock.patch.object(pmod.tasks.Loop, "start", lambda self, *a, **k: None):
         cog = pmod.Planner(bot)
-    return cog, hq, g, NS(calls=calls, sent=sent, pins=pins, logs=logs)
+    return cog, hq, g, NS(calls=calls, sent=sent, pins=pins, logs=logs, deleted=deleted)
 
 
 PLAN = {"id": "t1", "at": "2026-12-10T08:00:00Z", "reason": "Test",
@@ -132,6 +145,7 @@ def test_run_goes_through_the_seat_code_in_order():
     assert [m.text for m in seen.sent] == ["one <@12> <@12> @everyone", "two"]
     assert seen.sent[0].users == [12] and seen.sent[1].users == [], "only people named in the text are pinged"
     assert seen.pins == [2, 1], "pinned backwards, so the pin list reads top-down"
+    assert sorted(seen.deleted) == [101, 102], "the bot's own 'pinned a message' notices are removed, nothing else"
     assert any("Channel 6 is gone" in x for x in out)
 
 

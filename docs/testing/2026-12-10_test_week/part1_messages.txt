@@ -1,7 +1,7 @@
 # Staff HQ test week · 10 to 15 Dec
 <@883771364408954880> <@714333948817309702> <@703663328949436446> <@1093149403029708891> <@1387444570429722697>
 
-You five test the Staff HQ before real staff are hired. **The whole week is the test.** There is nothing to wait for: you can start now.
+You five test the Staff HQ before real staff are hired: **this Discord server and its bot, not the game.** The whole week is the test. There is nothing to wait for: you can start now.
 
 **How it works**
 1. The bot already put you in a test seat (see below).

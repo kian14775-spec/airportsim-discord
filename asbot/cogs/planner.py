@@ -84,6 +84,13 @@ class Planner(commands.Cog):
                 await asyncio.sleep(1)
             except discord.HTTPException as e:
                 out.append(f"A pin failed: {e}")
+        for ch in {m.channel.id: m.channel for m in sent}.values():   # "X pinned a message" notices are noise: take ours away again
+            try:
+                async for m in ch.history(limit=len(sent) * 2 + 10):
+                    if m.type is discord.MessageType.pins_add and m.author.id == self.bot.user.id:
+                        await m.delete()
+            except discord.HTTPException as e:
+                log.warning("plan %s pin notices: %s", plan["id"], e)
         if plan.get("posts"):
             out.append(f"{len(plan['posts'])} post(s) sent.")
         return out or ["Nothing to do."]
