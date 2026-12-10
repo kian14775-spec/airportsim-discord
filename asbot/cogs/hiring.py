@@ -98,7 +98,7 @@ def glance(f: dict) -> str:
     """The facts next to an application, one per line (a dotted row was hard to read: Kian, 2026-12-10)."""
     bits = [f"Discord account: **{_age(f['account_days'])}** old", f"In this server: **{_age(f['server_days'])}**"]
     if f.get("chat_days") is not None:
-        bits.append(f"Chatted on **{f['chat_days']}** of the last 7 days")
+        bits.append(f"Chatted on **{min(f['chat_days'], 7)}** of the last 7 days")
     bits += [f"Strikes: **{f['strikes']}**", "Roblox account: linked"]
     return "\n".join(bits)
 
@@ -109,6 +109,7 @@ def quick_read(a, f: dict) -> list[str]:
     out.append("✓ Clean record" if not f["strikes"] else f"! {f['strikes']} strike{'s' if f['strikes'] != 1 else ''}")
     cd = f.get("chat_days")
     if cd is not None:
+        cd = min(cd, 7)
         out.append(f"✓ Active this week ({cd} of 7 days)" if cd >= 3 else f"! Quiet in chat ({cd} of 7 days)")
     if f["server_days"] < 30:
         out.append(f"! New to the server ({f['server_days']} days)")
@@ -188,16 +189,52 @@ def vote_view(a, r, left: int) -> cards.CardView:
     return v
 
 
+NEXT_STEP = {
+    "review": "Like them? Press **Shortlist** at the bottom. Then you see their name and can interview them.\n"
+              "Not a fit? Press **Not this time**. They get a kind DM.",
+    "short": "1. Press **Interview** at the bottom. The bot opens a private thread and asks them 3 questions.\n"
+             "2. Read their answers there.\n"
+             "3. Come back here and press **Hire** or **Not this time**.\n"
+             "-# Already sure? You may press **Hire** now and skip the interview.",
+    "interview": "1. Open the interview: {thread}. It is a private thread in the main server.\n"
+                 "2. Read their answers there.\n"
+                 "3. Come back here and press **Hire** or **Not this time**.",
+    "hired": "Nothing. They are hired and got a DM that says what to do first.",
+    "declined": "Nothing. They got a kind DM with the date they can apply again.",
+}
+
+
 def decide_view(a, r, note: str | None = None) -> cards.CardView:
-    parts = app_card(a, r, a["state"] != "review", True)
-    cut = parts[-1][1]
+    """The card the Head decides on. Short on purpose (test week, Jinx: after pressing Interview "nothing changed",
+    the result sat at the top of a card as long as the whole application): who, votes, facts, then what just
+    happened and what to do now, right above the buttons. The answers are one press away (Read their answers)."""
+    f = json.loads(a["facts"])
+    reveal = a["state"] != "review"
+    who = f"<@{a['user_id']}>" if reveal else "No name yet: it shows when you shortlist them."
+    if reveal and a["roblox_id"]:
+        who += f"\n[Their Roblox profile](https://www.roblox.com/users/{a['roblox_id']}/profile)"
+    s, n = hr.score(a["id"])
+    reasons = [f"No: {v['reason']}" for v in hr.votes(a["id"]) if v["vote"] == "no" and v["reason"]]
+    votes = hr.tally(a["id"]) + (f"\nScore: **{s:.1f}** of 2" if s is not None else "") \
+        + ("\n" + "\n".join(reasons[:4]) if reasons else "")
+    parts = [cards.title(f"Applicant #{a['no']} · {team_name(r['team'])}", who),
+             cards.section("Where they are", f"**{hr.STATE_NAMES[a['state']]}**"),
+             cards.section("Votes", votes), cards.section("Facts", glance(f)),
+             cards.section("Quick read", "\n".join(quick_read(a, f)))]
+    if a["note"]:
+        parts.append(cards.small(f"Feedback sent: {a['note'][:150]}"))
+    parts.append(cards.divider())
     if note:
-        parts.insert(1, cards.text(f"**{note}**"))
+        parts.append(cards.section("Just now", note))
+    step = NEXT_STEP.get(a["state"])
+    if step:
+        parts.append(cards.section("What to do now", step.format(
+            thread=f"<#{a['thread_id']}>" if a["thread_id"] else "the interview thread")))
     acts = {"review": ("short", "no"), "short": ("talk", "hire", "no", "unshort"),
             "interview": ("hire", "no")}.get(a["state"], ())
     v, _ = with_buttons(parts, [DecideButton(act, a["id"]) for act in acts] or None,
-                        [RoundButton("rank", a["round_id"], label="Back to ranking")]
-                        + ([FullButton(a["id"])] if cut else []))
+                        [FullButton(a["id"], "Read their answers"),
+                         RoundButton("rank", a["round_id"], label="Back to ranking")])
     return v
 
 
@@ -382,8 +419,8 @@ class DecideButton(discord.ui.DynamicItem[discord.ui.Button],
 
 class FullButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hire:full:(?P<aid>\d+)"):
     """Long answers are cut on the card; this sends them whole (privately, no name)."""
-    def __init__(self, aid: int):
-        super().__init__(discord.ui.Button(label="Read in full", style=discord.ButtonStyle.secondary,
+    def __init__(self, aid: int, label: str = "Read in full"):
+        super().__init__(discord.ui.Button(label=label, style=discord.ButtonStyle.secondary,
                                            custom_id=f"asbot:hire:full:{aid}"))
         self.aid = aid
 
@@ -898,7 +935,7 @@ class Hiring(commands.Cog):
                                                   f"{th.mention} (3 questions, answer within 48 hours).", tone="good"))
         crew.work(actor.id, "hiring_interview", f"hiretalk:{aid}")
         await self.refresh_round(r["id"])
-        return f"Interview open: {th.mention}. Read their answers there, then press Hire or Not this time."
+        return f"The interview is open: {th.mention}. The bot asked them the 3 questions there."
 
     async def end_thread(self, a, text: str) -> None:
         if not a["thread_id"]:

@@ -165,10 +165,11 @@ def _strikes(uid: int) -> int:
 
 def _chat_days(uid: int, now: float) -> int | None:
     try:
-        rows = db.q("SELECT created FROM msglog WHERE author_id=? AND created>=?", uid, now - 7 * DAY)
+        since = (now // DAY - 6) * DAY      # today + the 6 days before: 7 calendar days (7 x 24 h touches 8: "8 of 7")
+        rows = db.q("SELECT created FROM msglog WHERE author_id=? AND created>=?", uid, since)
     except sqlite3.OperationalError:
         return None
-    return len({int(r["created"] // DAY) for r in rows})
+    return min(7, len({int(r["created"] // DAY) for r in rows}))
 
 
 def roblox_of(uid: int) -> int | None:
