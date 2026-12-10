@@ -525,7 +525,10 @@ class Hiring(commands.Cog):
     # ---- opening ----
     async def open(self, actor: discord.abc.User, team: str, seats_n: int, days: int, announce: bool = True) -> str:
         if not self.runs(actor.id, team):
-            return "Hiring rounds are opened by the team's Head, the Ops Manager or Kian."
+            mine = crew.get(actor.id)
+            own = f" You are Head of {team_name(mine.team)}: pick **{team_name(mine.team)}** as the team." \
+                if mine and mine.status == "active" and mine.rank == "head" and mine.team != team else ""
+            return f"A {team_name(team)} round is opened by the Head of {team_name(team)}, the Ops Manager or Kian.{own}"
         err, rid = hr.open_round(team, seats_n, days, actor.id, db.now())
         if err:
             return err

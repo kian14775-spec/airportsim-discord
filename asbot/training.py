@@ -159,9 +159,13 @@ def stop(uid: int, why: str = "stopped") -> None:
 
 
 # ---------- the 5 checks ----------
+def id_parts(uid: int) -> tuple[bool, bool]:
+    """(Roblox linked with this bot, time zone set): the two halves of the ID check."""
+    return db.one("SELECT 1 FROM links WHERE discord_id=?", uid) is not None, bool(db.kv_get(f"tz_set:{uid}"))
+
+
 def id_done(uid: int) -> bool:
-    linked = db.one("SELECT 1 FROM links WHERE discord_id=?", uid) is not None
-    return linked and bool(db.kv_get(f"tz_set:{uid}"))
+    return all(id_parts(uid))
 
 
 def ticks_of(r) -> list[int]:

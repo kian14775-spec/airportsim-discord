@@ -63,8 +63,11 @@ def train_card(r, for_trainee: bool) -> discord.Embed:
     fields = [("Buddy", f"<@{r['buddy_id']}>" if r["buddy_id"] else "Being found", True),
               ("Finish by", f"<t:{int(r['due'])}:D>" + (" (extended)" if r["extended"] else ""), True)]
     if for_trainee and not st["id"]:
-        fields.append(("ID set up", "Set your time zone on My Desk, and link Roblox in the main server (#verify).",
-                       False))
+        linked, tz = tr.id_parts(r["user_id"])   # say which half is missing (tester 2026-12-10: "linked, but not here")
+        fields.append(("ID set up", "\n".join((
+            "✓ Roblox linked" if linked else "○ Roblox: the bot has no Roblox account for you yet. Main server → "
+            "#rules-and-verify → press **Verify** (also when another bot verified you before).",
+            "✓ Time zone set" if tz else "○ Time zone: **My Desk → Time zone**.")), False))
     if r["state"] == "done":
         body += "\n\n**Training done.** Junior comes after 2 green weeks."
     return ui.card(f"Training · {who} · {n}/{len(st)}", body, fields=fields, tone="good" if r["state"] == "done" else "brand")
@@ -331,6 +334,15 @@ class Growth(commands.Cog):
         r = tr.get(it.user.id)
         if r is None:
             return await it.response.send_message("You have no training.", ephemeral=True)
+        if r["state"] == "on" and not tr.id_parts(it.user.id)[0]:   # verified with Bloxlink only: look it up once
+            await it.response.defer(ephemeral=True)
+            from ..core import linked_roblox
+            g = self.bot.get_guild(getattr(self.bot, "guild_id", 0) or 0) or self.hq()
+            try:
+                await linked_roblox(g, it.user)      # saves a Bloxlink link when it finds one
+            except Exception as e:  # noqa: BLE001
+                log.info("training link lookup: %s", e)
+            return await it.followup.send(embed=train_card(r, True), view=train_view(r, True), ephemeral=True)
         await it.response.send_message(embed=train_card(r, True), view=train_view(r, True), ephemeral=True)
 
     async def show_trainees(self, it: discord.Interaction) -> None:

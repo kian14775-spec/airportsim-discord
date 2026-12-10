@@ -405,8 +405,10 @@ class HQ(commands.Cog):
                 await self.dm(member.id, embed=desk.rank_kit(s, seats))
         await self.hq_log(f"Seat: <@{member.id}> {was} -> **{now}** by <@{actor.id}>"
                           + (f" · {reason}" if reason else ""))
+        wait = "" if crew.agreed(member.id) else \
+            "\nTheir roles and channels come the moment they press **I agree** in #start-here. The bot DMed them how."
         return f"<@{member.id}> is now **{now}** ({crew.staff_no_text(s.staff_no)}), reporting to " + \
-               (f"<@{boss}>." if boss else "Kian.")
+               (f"<@{boss}>." if boss else "Kian.") + wait
 
     async def remove_seat(self, actor_id: int, uid: int, reason: str | None, auto: bool = False,
                           why: str = "stepped") -> str:
@@ -745,8 +747,9 @@ class HQ(commands.Cog):
     async def seat_set(self, interaction: discord.Interaction, member: discord.Member,
                        team: app_commands.Choice[str], rank: app_commands.Choice[str], reason: str | None = None):
         t = None if team.value == "none" else team.value
+        await interaction.response.defer(ephemeral=True)   # roles + DMs + logs take longer than Discord's 3 seconds
         msg = await self.set_seat(interaction.user, member, t, rank.value, reason)
-        await interaction.response.send_message(msg, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        await interaction.followup.send(msg, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @seat.command(name="remove", description="Take someone's seat away (every staff role in both servers)")
     @app_commands.describe(why="Only Fired starts the 180-day wait to apply again")

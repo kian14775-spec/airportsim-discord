@@ -252,7 +252,7 @@ def test_open_posts_the_cards():
     c.hq = lambda: NS(id=5)
     with mock.patch.object(hmod, "role", return_value=None), \
             mock.patch.object(hmod, "channel", side_effect=lambda g, k: chan):
-        assert "Hiring rounds are opened by" in asyncio.run(c.open(NS(id=SEN), "qa", 2, 7))
+        assert "round is opened by the Head of" in asyncio.run(c.open(NS(id=SEN), "qa", 2, 7))
         out = asyncio.run(c.open(NS(id=HEAD), "qa", 2, 7))
     n = 3 if hmod.hset().get("announce", True) else 2   # the #announcements line can be switched off (config hq.hiring.announce)
     assert out.startswith("Open: **QA**") and len(sent) == n, "member card (+ announcement) + round card"
