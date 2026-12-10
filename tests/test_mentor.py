@@ -148,6 +148,15 @@ def test_dm_then_thread_fallback():
         c.bot = NS(get_user=lambda u: NS(send=lambda *a, **kw: ok_send(**kw)), get_guild=lambda g: None)
         mentor.begin(TRN, "hire", "trainee", "qa")
         assert await c.send(TRN) == "dm" and mentor.get(TRN)["msg_id"] == 5
+        # the first screen carries the boarding pass: a moving picture with their name, seat and staff number
+        assert sent[-1]["file"].filename == mmod.PASS_FILE
+        assert any(isinstance(i, discord.ui.MediaGallery) for i in sent[-1]["view"].walk_children())
+        gif = sent[-1]["file"].fp.read()
+        assert gif[:4] == b"GIF8" and len(gif) < 150_000, len(gif)
+        mentor.advance(TRN, 0)                                   # Start: the next screens have no picture
+        assert not any(isinstance(i, discord.ui.MediaGallery) for i in mmod.render(TRN, art=True).walk_children())
+        assert await c.pass_art(TRN, NS(display_name="Tim")) is None
+        mentor.begin(TRN, "hire", "trainee", "qa")
 
         async def closed(*a, **kw):
             raise discord.Forbidden(NS(status=403, reason="x"), "dms off")

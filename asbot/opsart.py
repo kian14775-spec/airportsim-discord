@@ -16,6 +16,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 FONTS = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 S = 2
 W = 1100
+ART_V = 3       # raise when the look of a picture changes: cards that only redraw on new data (Control Tower) follow
 PAD = 32
 
 BG = (10, 15, 22)
@@ -57,6 +58,7 @@ class Canvas:
         self.d = ImageDraw.Draw(self.im, "RGBA")
         self.pulses: list[tuple] = []
         self.sweeps: list[tuple] = []
+        self.runners: list[tuple] = []
 
     def rect(self, x, y, w, h, fill=None, outline=None, r=12, width=1):
         self.d.rounded_rectangle([x * S, y * S, (x + w) * S - 1, (y + h) * S - 1], radius=r * S,
@@ -130,10 +132,14 @@ class Canvas:
         Kian found a white light "a bit too much" (2026-12-10)."""
         self.sweeps.append((x, y, w, h, r, colour or CYAN))
 
+    def runner(self, x0, y, x1, r, colour):
+        """A small light that travels along a line from x0 to x1 (a plane on its route). It fades in and out."""
+        self.runners.append((x0, y, x1, r, colour))
+
     def gif(self, frames: int = 12, ms: int = 160) -> bytes:
         """The picture as a looping GIF. Only the small moving parts differ between frames, so the file stays small
         (the static part is stored once) and drawing costs one resize plus a few tiny patches."""
-        if not (self.pulses or self.sweeps):
+        if not (self.pulses or self.sweeps or self.runners):
             return self.png()
         base = self.im.resize((self.w, self.h), Image.LANCZOS).convert("RGB")
         first = base.quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
@@ -153,6 +159,17 @@ class Canvas:
                 cx, cy = x * S - box[0], y * S - box[1]
                 d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=col + (int(130 * (1 - t)),), width=max(2, S))
                 d.ellipse([cx - r * S, cy - r * S, cx + r * S, cy + r * S], fill=col)
+                self._paste(fr, patch, box)
+            for x0, y, x1, r, col in self.runners:
+                box = (int((x0 - 3 * r) * S), int((y - 3 * r) * S), int((x1 + 3 * r) * S) + 1, int((y + 3 * r) * S) + 1)
+                patch = self.im.crop(box)
+                d = ImageDraw.Draw(patch, "RGBA")
+                glow = 1 - abs(2 * t - 1) ** 2               # soft at both ends of the trip
+                cx, cy = (x0 + (x1 - x0) * t) * S - box[0], y * S - box[1]
+                for k2, a in ((2.4, 40), (1.6, 80)):
+                    d.ellipse([cx - r * k2 * S, cy - r * k2 * S, cx + r * k2 * S, cy + r * k2 * S],
+                              fill=col + (int(a * glow),))
+                d.ellipse([cx - r * S, cy - r * S, cx + r * S, cy + r * S], fill=col + (int(255 * min(1, glow + 0.35)),))
                 self._paste(fr, patch, box)
             for x, y, w, h, r, tint in self.sweeps:
                 box = (int(x * S), int(y * S), int((x + w) * S), int((y + h) * S))
@@ -784,4 +801,78 @@ def my_desk(p: DeskWeek) -> bytes:
         c.rect(kx, ky, kw, kh, fill=PANEL, outline=LINE, r=14)
         c.text(kx + 18, ky + kh / 2 - 13, lbl, "label", 10, MUTED)
         c.text(kx + 18, ky + kh / 2 + 14, val, "num", 26, vcol)
+    return c.gif()
+
+
+# ---------------------------------------------------------------- Boarding pass (the welcome picture of a new seat)
+@dataclass
+class Pass:
+    name: str
+    title: str                      # "Support Trainee"
+    team: str | None                # picture team key (support / qa / content / dev)
+    staff_no: str                   # "AS-0042"
+    boss: str = ""                  # who they report to
+    promoted: bool = False          # a new rank, not a first seat
+
+
+PASS_W = 820
+
+
+def boarding_pass(p: Pass) -> bytes:
+    """A boarding pass with the person's name on it: the first thing a new staff member sees (Kian, 2026-12-10:
+    "when people join, they must be like, wow"). A light flies the route to Staff HQ and the gate light pulses."""
+    h = 300
+    c = Canvas(h, PASS_W)
+    col = team_colour(p.team) if p.team else CYAN
+    x, y, w, hh = 20, 20, c.w - 40, h - 40
+    stub = 200                                          # the tear-off part on the right
+    c.rect(x, y, w, hh, fill=PANEL, outline=LINE, r=22)
+    c.rect(x, y, 10, hh, fill=col + (255,), r=5)        # the team's colour down the left edge
+    tx = x + w - stub
+    for i in range(int(hh // 14)):                      # the tear line
+        c.rect(tx - 1, y + 8 + i * 14, 2, 7, fill=LINE, r=1)
+    c.dot(tx, y, 11, BG)
+    c.dot(tx, y + hh, 11, BG)
+    # the main part
+    lx = x + 40
+    c.text(lx, y + 34, "BOARDING PASS", "label", 12, MUTED)
+    c.text(tx - 30, y + 34, "AIRPORT SIMULATOR STAFF", "label", 10, DIM, anchor="rm")
+    c.text(lx, y + 82, c.fit(p.name, "num", 38, tx - lx - 40), "num", 38, INK)
+    c.text(lx, y + 122, c.fit(("Now " if p.promoted else "") + p.title, "text", 23, tx - lx - 40), "text", 23, col)
+    # the route: where they come from -> Staff HQ
+    ry = y + 172
+    a, b = ("YOUR OLD SEAT", "YOUR NEW SEAT") if p.promoted else ("MAIN SERVER", "STAFF HQ")
+    c.text(lx, ry, a, "label", 11, MUTED)
+    ax = lx + c.tw(a, "label", 11) + 16
+    bx = tx - 40 - c.tw(b, "label", 11) - 16
+    step = 12
+    for i in range(int((bx - ax) // step) + 1):
+        c.rect(ax + i * step, ry - 1, 5, 2, fill=DIM, r=1)
+    c.dot(ax, ry, 4, DIM)
+    c.dot(bx, ry, 4, col)
+    c.text(bx + 16, ry, b, "label", 11, INK)
+    c.runner(ax, ry, bx, 5, col)
+    # the facts under the route
+    fy = y + 214
+    cols = [("STAFF NO", p.staff_no), ("REPORTS TO", p.boss or "Kian"), ("GATE", "My Desk")]
+    cw = (tx - lx - 30) / len(cols)
+    for i, (label, val) in enumerate(cols):
+        c.text(lx + i * cw, fy, label, "label", 9, DIM)
+        c.text(lx + i * cw, fy + 24, c.fit(val, "num", 17, cw - 14), "num", 17, INK)
+    # the stub: a bar code made from the staff number, and the gate light
+    sx = tx + 28
+    c.text(sx, y + 34, "BOARDING", "label", 10, MUTED)
+    c.pulse(sx + 8, y + 70, 6, GREEN)
+    c.text(sx + 26, y + 71, "NOW", "num", 22, GREEN)
+    seed = sum(ord(ch) * (i + 7) for i, ch in enumerate(p.staff_no + p.name)) or 1
+    bxx = sx
+    by, bh = y + 108, 92
+    while bxx < x + w - 30:
+        seed = (seed * 1103515245 + 12345) % (2 ** 31)
+        bw = 2 + seed % 4
+        if bxx + bw > x + w - 28:
+            break
+        c.rect(bxx, by, bw, bh, fill=INK + (160,), r=0)
+        bxx += bw + 2 + (seed >> 5) % 4
+    c.text(sx, y + hh - 28, p.staff_no, "label", 11, MUTED)
     return c.gif()

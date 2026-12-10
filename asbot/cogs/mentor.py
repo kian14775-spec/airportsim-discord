@@ -2,13 +2,15 @@
 state from the database, so they keep working after a restart. DMs closed = a private thread in #start-here."""
 from __future__ import annotations
 
+import asyncio
+import io
 import logging
 from datetime import datetime, timezone
 
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, hqguide, mentor, records, staffprofile as sp, teamset
+from .. import cards, crew, db, hqguide, mentor, opsart, opsdata, records, staffprofile as sp, teamset
 from ..core import cfg, channel, guarded
 from . import hq as hqmod
 
@@ -199,7 +201,25 @@ def screen(uid: int, key: str, r) -> list:
             cards.small("You can change your profile any time on My Desk.")]
 
 
-def render(uid: int) -> cards.CardView:
+PASS_FILE = "boarding-pass.gif"     # the picture on the first screen (opsart.boarding_pass)
+
+
+def pass_data(uid: int, name: str, boss_name) -> "opsart.Pass | None":
+    """What the boarding pass shows, or None when the open screen is not a first screen."""
+    key = mentor.current(uid)[0]
+    if key not in ("welcome", "promo"):
+        return None
+    seats = crew.all_seats()
+    s = seats.get(uid)
+    boss = crew.manager(uid, seats, hqmod.director(), hqmod.founders())
+    return opsart.Pass(name=name, title=_who(uid)[0],
+                       team=opsdata.team_key(s.team) if s and s.status == "active" else None,
+                       staff_no=crew.staff_no_text(s.staff_no) if s else "", boss=boss_name(boss) if boss else "Kian",
+                       promoted=key == "promo")
+
+
+def render(uid: int, art: bool = False) -> cards.CardView:
+    """`art` = the boarding pass is attached to this message (only the first screen shows it)."""
     r = mentor.get(uid)
     if r is None:
         return cards.CardView(cards.container(cards.text("No setup here.")))
@@ -207,6 +227,8 @@ def render(uid: int) -> cards.CardView:
         return cards.CardView(cards.container(*screen(uid, "done", r)))
     key, i, n = mentor.current(uid)
     parts = screen(uid, key, r)
+    if art and key in ("welcome", "promo"):
+        parts.insert(0, discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{PASS_FILE}")))
     rows = {"play": ("devices", "langs"), "clock": ("tz",), "when": ("days", "hours")}.get(key, ())
     parts += [cards.row(FieldSelect(f, uid)) for f in rows]
     if key == "settings":
@@ -249,11 +271,13 @@ class Mentor(commands.Cog):
 
     async def send(self, uid: int, nudge: str | None = None) -> str:
         """Post the current screen as a new message: DM first, else a private thread in #start-here."""
+        art = None
         try:
             user = self.bot.get_user(uid) or await self.bot.fetch_user(uid)
+            art = await self.pass_art(uid, user)
             if nudge:
                 await user.send(nudge)
-            m = await user.send(view=render(uid))
+            m = await user.send(view=render(uid, art=bool(art)), **self.pass_kw(art))
             mentor.place(uid, m.channel.id, m.id)
             return "dm"
         except (discord.Forbidden, discord.HTTPException) as e:
@@ -269,12 +293,28 @@ class Mentor(commands.Cog):
             await th.add_user(member)
             await th.send(f"{member.mention} your DMs are closed, so your setup is here. Only you (and the bot) "
                           "use this thread.")
-            m = await th.send(view=render(uid))
+            m = await th.send(view=render(uid, art=bool(art)), **self.pass_kw(art))
             mentor.place(uid, th.id, m.id, thread=True)
             return "thread"
         except discord.HTTPException as e:
             log.warning("mentor thread %s: %s", uid, e)
             return "none"
+
+    async def pass_art(self, uid: int, user) -> bytes | None:
+        """The boarding pass for a first screen, drawn off the event loop. None = no picture (never blocks a setup)."""
+        try:
+            def boss_name(b: int) -> str:
+                u = self.bot.get_user(b)
+                return getattr(u, "display_name", None) or "your boss"
+            data = pass_data(uid, getattr(user, "display_name", None) or getattr(user, "name", "") or "You", boss_name)
+            return await asyncio.to_thread(opsart.boarding_pass, data) if data else None
+        except Exception as e:  # noqa: BLE001
+            log.warning("boarding pass %s: %s", uid, e)
+            return None
+
+    @staticmethod
+    def pass_kw(art: bytes | None) -> dict:
+        return {"file": discord.File(io.BytesIO(art), PASS_FILE)} if art else {}
 
     async def press(self, it: discord.Interaction, act: str, uid: int, step: int) -> None:
         if it.user.id != uid:
