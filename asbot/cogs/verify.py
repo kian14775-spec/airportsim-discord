@@ -133,6 +133,46 @@ async def welcome_dm(member: discord.Member) -> None:
         pass
 
 
+async def unlink_member(member: discord.Member) -> bool:
+    """Forget this member's Roblox account: link row gone, Traveler off, nickname back. False = there was no link."""
+    link = db.one("SELECT * FROM links WHERE discord_id=?", member.id)
+    if not link:
+        return False
+    db.run("DELETE FROM links WHERE discord_id=?", member.id)
+    verified = role(member.guild, "verified")
+    try:
+        if verified and verified in member.roles:
+            await member.remove_roles(verified, reason="Roblox link removed")
+        if member.nick == link["roblox_name"] and member.id != member.guild.owner_id:
+            await member.edit(nick=None, reason="Roblox link removed")
+    except discord.Forbidden:
+        pass
+    timeline.add(member.id, "member", f"Removed their Roblox link ({link['roblox_name']})")
+    await log_staff(member.guild, "", kind="Verifications", event="unlinked", embed=log_card(
+        "Roblox link removed", f"{member.mention} removed their link to [{link['roblox_name']}]"
+        f"(https://www.roblox.com/users/{link['roblox_id']}/profile) (`{link['roblox_id']}`)", user=member))
+    return True
+
+
+class LinkedView(discord.ui.View):
+    """Under "You're already verified": link another Roblox account, or remove the link (the privacy page's promise)."""
+
+    def __init__(self):
+        super().__init__(timeout=600)
+
+    @discord.ui.button(label="Link a different account", style=discord.ButtonStyle.secondary)
+    async def relink(self, interaction: discord.Interaction, _):
+        await ask_link(interaction)
+
+    @discord.ui.button(label="Remove my link", style=discord.ButtonStyle.danger)
+    async def remove(self, interaction: discord.Interaction, _):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        gone = await unlink_member(interaction.user)
+        await interaction.followup.send(
+            "Your Roblox link is removed. Press **Link Roblox** whenever you want to link again."
+            if gone else "There was no Roblox link to remove.", ephemeral=True)
+
+
 async def start_verify(interaction: discord.Interaction):
     """Verify button and /help both land here."""
     link = db.one("SELECT * FROM links WHERE discord_id=?", interaction.user.id)
@@ -140,6 +180,8 @@ async def start_verify(interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
         problems = await apply_verified(interaction.user, link["roblox_id"], link["roblox_name"])
         msg = f"You're already verified as **{link['roblox_name']}**."
+        if robloxauth.offered_to(interaction.user.id, cfg().get("verify")):   # only people who can link again
+            return await interaction.followup.send("\n".join([msg, *problems]), view=LinkedView(), ephemeral=True)
         return await interaction.followup.send("\n".join([msg, *problems]), ephemeral=True)
     verified = role(interaction.guild, "verified")
     if verified and verified in interaction.user.roles:   # verified earlier, e.g. through Bloxlink

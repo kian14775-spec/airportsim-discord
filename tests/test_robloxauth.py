@@ -181,6 +181,38 @@ def test_link_button_signs_in_testers_and_tells_the_rest_it_is_paused():
     verify.WAITING.clear()
 
 
+def test_linked_member_can_link_again_or_remove_the_link():
+    """A linked tester sees both buttons; Remove my link deletes the row, takes Traveler off and resets the nickname."""
+    from types import SimpleNamespace
+    from unittest import mock
+    from asbot.cogs import verify
+
+    async def go():
+        labels = [b.label for b in verify.LinkedView().children]
+        assert labels == ["Link a different account", "Remove my link"]
+        db.run("INSERT OR REPLACE INTO links VALUES(?, ?, ?, ?)", 555, 1234567, "Builderman", 1.0)
+        traveler, calls = object(), []
+
+        async def remove_roles(*r, reason=None):
+            calls.append(("roles", r))
+
+        async def edit(nick="?", reason=None):
+            calls.append(("nick", nick))
+
+        async def log_staff(*a, **kw):
+            calls.append(("log", kw.get("event")))
+        member = SimpleNamespace(id=555, nick="Builderman", roles=[traveler], mention="<@555>", remove_roles=remove_roles,
+                                 edit=edit, guild=SimpleNamespace(owner_id=1))
+        with (mock.patch.object(verify, "role", lambda g, k: traveler),
+              mock.patch.object(verify, "log_staff", log_staff),
+              mock.patch.object(verify, "log_card", lambda *a, **kw: None)):
+            assert await verify.unlink_member(member) is True
+            assert db.one("SELECT * FROM links WHERE discord_id=?", 555) is None
+            assert calls == [("roles", (traveler,)), ("nick", None), ("log", "unlinked")]
+            assert await verify.unlink_member(member) is False        # nothing left to remove
+    asyncio.run(go())
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
