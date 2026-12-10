@@ -192,13 +192,15 @@ def vote_view(a, r, left: int) -> cards.CardView:
 NEXT_STEP = {
     "review": "Like them? Press **Shortlist** at the bottom. Then you see their name and can interview them.\n"
               "Not a fit? Press **Not this time**. They get a kind DM.",
-    "short": "1. Press **Interview** at the bottom. The bot opens a private thread and asks them 3 questions.\n"
-             "2. Read their answers there.\n"
-             "3. Come back here and press **Hire** or **Not this time**.\n"
+    "short": "1. Press **Interview** at the bottom. The bot sends them 3 questions by DM.\n"
+             "2. Their answers show up in a thread in this channel. The bot pings you.\n"
+             "3. Then press **Hire** or **Not this time**.\n"
              "-# Already sure? You may press **Hire** now and skip the interview.",
-    "interview": "1. Open the interview: {thread}. It is a private thread in the main server.\n"
-                 "2. Read their answers there.\n"
-                 "3. Come back here and press **Hire** or **Not this time**.",
+    "interview": "1. Open the interview: {thread}. It is a thread here in Staff HQ.\n"
+                 "2. Their answers show up there. The bot pings you when they are in.\n"
+                 "3. Then press **Hire** or **Not this time**, here or with **Open their card** in the thread.",
+    "answered": "Read the answers above.\nWant to know more? Press **Ask a follow-up** on the first post.\n"
+                "Ready? Press **Open their card** on the first post, then **Hire** or **Not this time**.",
     "hired": "Nothing. They are hired and got a DM that says what to do first.",
     "declined": "Nothing. They got a kind DM with the date they can apply again.",
 }
@@ -449,6 +451,152 @@ class FullButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hir
             await interaction.followup.send(c[:2000], ephemeral=True, allowed_mentions=NONE)
 
 
+def stand_in_answers(team: str) -> list[tuple[str, str]]:
+    """The form answers the bot writes for a tester who is away: one per question (config hq.hiring.stand_in).
+    A question without a written answer (the Head changed the team's questions) gets the plain TEST line."""
+    t = hr.text(team)
+    si = hset().get("stand_in") or {}
+    p1, p2 = (t.get("page1") or [])[:5], (t.get("questions") or [])[:5]
+    a1 = si.get("page1") or []
+    same = [x.get("q") for x in ((hset().get("teams") or {}).get(team) or {}).get("questions") or []][:5] == \
+        [x.get("q") for x in p2]
+    a2 = ((si.get(team) or {}).get("form") or []) if same else []
+    return [(it["q"], a1[i] if i < len(a1) else STAND_IN) for i, it in enumerate(p1)] + \
+        [(it["q"], a2[i] if i < len(a2) else STAND_IN) for i, it in enumerate(p2)]
+
+
+def interview_card(a, r, qs: list[str], stand_in: bool) -> cards.CardView:
+    """The first post of the interview thread in Staff HQ."""
+    how = ("This is a test application. The bot stands in for someone who is away, so it answers below."
+           if stand_in else
+           "The bot sent them these questions by DM. Their answers show up in this thread.\nThey have **48 hours**.")
+    parts = [cards.title(f"Interview · {team_name(r['team'])}", f"<@{a['user_id']}>"), cards.text(how),
+             cards.divider(), cards.section("The questions", "\n".join(f"**{i}.** {q}" for i, q in enumerate(qs, 1))),
+             cards.divider(),
+             cards.small("Want to know more? Press **Ask a follow-up**. The bot sends your question to them by DM.\n"
+                         "Ready to decide? Go back to the applicant's card and press **Hire** or **Not this time**."),
+             cards.row(AskButton(a["id"]), DecideOpen(a["id"]))]
+    return cards.CardView(cards.container(*parts), timeout=None)
+
+
+class InterviewButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hire:iv:(?P<f>[01]):(?P<aid>\d+)"):
+    """In the applicant's DM: opens the form for the interview questions (or for one follow-up question)."""
+    def __init__(self, aid: int, follow: bool = False):
+        super().__init__(discord.ui.Button(label="Answer" if follow else "Answer the questions",
+                                           style=discord.ButtonStyle.success,
+                                           custom_id=f"asbot:hire:iv:{int(follow)}:{aid}"))
+        self.aid, self.follow = aid, follow
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["aid"]), match["f"] == "1")
+
+    async def callback(self, interaction: discord.Interaction):
+        a = hr.get_app(self.aid)
+        r = hr.get_round(a["round_id"]) if a else None
+        if not r or a["user_id"] != interaction.user.id:
+            return await interaction.response.send_message("This isn't your interview.", ephemeral=True)
+        if a["state"] != "interview":
+            return await interaction.response.send_message(
+                "This interview is closed. **/application** in the server shows where your application is.",
+                ephemeral=True)
+        key = f"iv_q:{self.aid}" if self.follow else f"iv_done:{self.aid}"
+        if self.follow and not db.kv_get(key):
+            return await interaction.response.send_message("You already answered that one. Thank you!", ephemeral=True)
+        if not self.follow and db.kv_get(key):
+            return await interaction.response.send_message(
+                "Your answers are in. Thank you! The team reads them and answers you by DM.", ephemeral=True)
+        qs = [db.kv_get(key)] if self.follow else (hr.text(r["team"]).get("interview") or [])
+        await interaction.response.send_modal(InterviewModal(self.aid, qs[:5], self.follow))
+
+
+class InterviewModal(discord.ui.Modal):
+    def __init__(self, aid: int, qs: list[str], follow: bool):
+        super().__init__(title="One more question" if follow else "Your interview")
+        self.aid, self.qs, self.follow, self.inputs = aid, qs, follow, []
+        for i, q in enumerate(qs, 1):
+            ti = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=900,
+                                      placeholder="Write in your own words.")
+            self.inputs.append(ti)
+            self.add_item(discord.ui.Label(text="Your answer" if follow else f"Question {i}",
+                                           description=q if len(q) <= 100 else q[:97] + "...", component=ti))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        cog: Hiring = interaction.client.get_cog("Hiring")
+        a = hr.get_app(self.aid)
+        if not a or a["state"] != "interview":
+            return await interaction.response.send_message("This interview is closed.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        ok = await cog.interview_answers(a, [(q, ti.value.strip()) for q, ti in zip(self.qs, self.inputs)],
+                                         follow=self.follow)
+        if not ok:
+            return await interaction.followup.send("Something went wrong on our side. Please press the button again "
+                                                   "in a minute.", ephemeral=True)
+        if self.follow:
+            db.kv_set(f"iv_q:{self.aid}", "")
+        else:
+            db.kv_set(f"iv_done:{self.aid}", 1)
+        await interaction.followup.send("Sent. Thank you! ✈ The team reads your answers. You hear back by DM.",
+                                        ephemeral=True)
+
+
+class AskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hire:ask:(?P<aid>\d+)"):
+    """In the interview thread in Staff HQ: a follow-up question, sent to the applicant by DM."""
+    def __init__(self, aid: int):
+        super().__init__(discord.ui.Button(label="Ask a follow-up", style=discord.ButtonStyle.primary,
+                                           custom_id=f"asbot:hire:ask:{aid}"))
+        self.aid = aid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["aid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(AskModal(self.aid))
+
+
+class AskModal(discord.ui.Modal, title="Ask a follow-up"):
+    q = discord.ui.TextInput(label="Your question for them", style=discord.TextStyle.paragraph, max_length=900)
+
+    def __init__(self, aid: int):
+        super().__init__()
+        self.aid = aid
+
+    async def on_submit(self, interaction: discord.Interaction):
+        cog: Hiring = interaction.client.get_cog("Hiring")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        text = str(self.q).strip()
+        msg = await cog.interview_ask(interaction.user, self.aid, text)
+        if msg.startswith("Sent"):
+            try:
+                await interaction.channel.send(f"**{interaction.user.display_name} asked:** {text[:1500]}",
+                                               allowed_mentions=NONE)
+            except (discord.HTTPException, AttributeError):
+                pass
+        await interaction.followup.send(msg, ephemeral=True)
+
+
+class DecideOpen(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hire:open:(?P<aid>\d+)"):
+    """In the interview thread: opens the applicant's card (Hire / Not this time), so nobody has to look for it."""
+    def __init__(self, aid: int):
+        super().__init__(discord.ui.Button(label="Open their card", style=discord.ButtonStyle.secondary,
+                                           custom_id=f"asbot:hire:open:{aid}"))
+        self.aid = aid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["aid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        a = hr.get_app(self.aid)
+        r = hr.get_round(a["round_id"]) if a else None
+        cog: Hiring = interaction.client.get_cog("Hiring")
+        if not r or not cog.runs(interaction.user.id, r["team"]):
+            return await interaction.response.send_message("Decisions are for the team's Head (and Kian).",
+                                                           ephemeral=True)
+        await interaction.response.send_message(view=decide_view(a, r), ephemeral=True, allowed_mentions=NONE)
+
+
 class PickApp(discord.ui.Select):
     def __init__(self, apps: list):
         opts = []
@@ -485,7 +633,8 @@ class Hiring(commands.Cog):
         self.bot = bot
         hr.tables()
         self.drafts: dict[tuple[int, int], list] = {}
-        bot.add_dynamic_items(ApplyButton, InfoButton, MineButton, RoundButton, VoteButton, DecideButton, FullButton)
+        bot.add_dynamic_items(ApplyButton, InfoButton, MineButton, RoundButton, VoteButton, DecideButton, FullButton,
+                              InterviewButton, AskButton, DecideOpen)
         self.loop.start()
 
     def cog_unload(self):
@@ -693,9 +842,7 @@ class Hiring(commands.Cog):
         now = db.now()
         joined = self.joined(m)
         why = hr.check(uid, r["id"], joined, m.created_at.timestamp(), now)   # logged, not a stop: it is a stand-in
-        t = hr.text(team)
-        qs = [it["q"] for it in (t.get("page1") or [])[:5] + (t.get("questions") or [])[:5]]
-        aid = hr.add_app(r["id"], uid, [(q, STAND_IN) for q in qs],
+        aid = hr.add_app(r["id"], uid, stand_in_answers(team),
                          hr.facts(uid, joined or now, m.created_at.timestamp(), now), now)
         db.kv_set(f"standin:{aid}", 1)
         await self.refresh_round(r["id"])
@@ -887,7 +1034,8 @@ class Hiring(commands.Cog):
             "Press **Ranking**. Best score first. Open an applicant in the menu and press **Shortlist**: now you see "
             "their name. You can shortlist 2 people for each seat.\n\n"
             "**Step 4. Interview**\n"
-            "Press **Interview**. The bot opens a private thread with 3 questions for them.\n\n"
+            "Press **Interview**. The bot sends them 3 questions by DM. Their answers show up in a thread "
+            "in this channel.\n\n"
             "**Step 5. Decide**\n"
             "Press **Hire** or **Not this time**. Then press **Answer the rest**: everyone else gets a kind DM. "
             "Everyone gets an answer within 7 days.")),
@@ -895,47 +1043,100 @@ class Hiring(commands.Cog):
 
     # ---- deciding ----
     async def interview(self, actor: discord.abc.User, aid: int) -> str:
+        """The interview stays in Staff HQ (Kian, test week: jumping to the main server for it was weird). The bot
+        sends the applicant the questions by DM with a form; their answers land in a thread under the round card."""
         a = hr.get_app(aid)
         r = hr.get_round(a["round_id"])
         if a["state"] != "short":
             return "Interviews are for shortlisted applicants without one yet."
-        g = self.main()
-        sup = channel(g, "support") if g else None
-        them, me = (g.get_member(a["user_id"]), g.get_member(actor.id)) if g else (None, None)
-        if sup is None:
-            return "I can't find #support in the main server."
-        if them is None:
-            return "They're not in the main server any more."
-        if me is None:
-            return "You need to be in the main server to interview."
-        qs = hr.text(r["team"]).get("interview") or []
+        g = self.hq()
+        lead = None
+        if g:
+            lead = (g.get_channel(r["card_ch"]) if r["card_ch"] else None) or channel(g, f"{r['team']}_leads")
+        if not isinstance(lead, discord.TextChannel):
+            return "I can't find your team's supervisors channel in Staff HQ."
         try:
-            th = await sup.create_thread(name=f"Interview · {team_name(r['team'])} · {them.display_name}"[:100],
-                                         type=discord.ChannelType.private_thread, invitable=False,
-                                         auto_archive_duration=4320, reason=f"hiring interview {aid}")
-            await th.add_user(them)
-            await th.add_user(me)
-            await th.send(content=f"{them.mention} {me.mention}", embed=ui.card(
-                f"Interview: {team_name(r['team'])} ✈",
-                f"Hi {them.display_name}! You're on the shortlist. Answer these 3 here, in your own words, within "
-                f"48 hours. {me.display_name} may ask a follow-up.\n\n" +
-                "\n".join(f"**{i}.** {q}" for i, q in enumerate(qs, 1)), tone="brand"),
-                # a stand-in application = they are away (school, work): no ping, they read it when they are back
-                allowed_mentions=discord.AllowedMentions(users=[me] if db.kv_get(f"standin:{aid}") else [them, me]))
+            them = self.bot.get_user(a["user_id"]) or await self.bot.fetch_user(a["user_id"])
+        except discord.HTTPException:
+            return "I can't find that Discord account any more."
+        qs = hr.text(r["team"]).get("interview") or []
+        stand_in = bool(db.kv_get(f"standin:{aid}"))
+        name = getattr(them, "display_name", None) or them.name
+        if not stand_in:      # the questions go out first: no thread for someone the bot can't reach
+            v = discord.ui.View(timeout=None)
+            v.add_item(InterviewButton(aid))
+            sent = await self.dm(a["user_id"], embed=ui.card(
+                "You're on the shortlist! ✈",
+                f"The **{team_name(r['team'])}** team has **{len(qs)}** short questions for you.\n\n"
+                + "\n".join(f"**{i}.** {q}" for i, q in enumerate(qs, 1))
+                + "\n\nPress **Answer the questions** and write in your own words. You have **48 hours**.",
+                tone="good"), view=v)
+            if not sent:
+                return (f"I can't DM {name}: their DMs are closed, so they can't get the questions. "
+                        "You can still press **Hire** or **Not this time** without an interview.")
+        try:
+            th = await lead.create_thread(name=f"Interview · {team_name(r['team'])} · {name}"[:100],
+                                          type=discord.ChannelType.public_thread, auto_archive_duration=4320,
+                                          reason=f"hiring interview {aid}")
+            await th.send(content=f"<@{actor.id}>", view=interview_card(a, r, qs, stand_in),
+                          allowed_mentions=discord.AllowedMentions(users=[discord.Object(id=actor.id)]))
         except discord.HTTPException as e:
             log.warning("hiring interview %s: %s", aid, e)
-            return f"I couldn't open the thread ({e.status}). Check my permissions in #support."
+            return f"I couldn't open the interview thread ({e.status}). Check my permissions in {lead.mention}."
         if not hr.to_interview(aid, th.id):
             return "Someone already started one."
-        if db.kv_get(f"standin:{aid}"):      # a test application the bot filed for someone who is away
-            await th.send("**Test.** " + them.display_name + " is away, so the bot answers for them: \""
-                          + STAND_IN + "\"\nYou can decide now: press **Hire** or **Not this time** on the round card.",
-                          allowed_mentions=NONE)
-        await self.dm(a["user_id"], embed=ui.card("You're on the shortlist! ✈", f"A short interview is waiting for you: "
-                                                  f"{th.mention} (3 questions, answer within 48 hours).", tone="good"))
+        db.kv_set(f"iv_by:{aid}", actor.id)
+        if stand_in:          # a test application the bot filed for someone who is away: the bot answers too
+            ans = ((hset().get("stand_in") or {}).get(r["team"]) or {}).get("interview") or []
+            await self.interview_answers(hr.get_app(aid), [(q, ans[i] if i < len(ans) else STAND_IN)
+                                                           for i, q in enumerate(qs)], test=True)
         crew.work(actor.id, "hiring_interview", f"hiretalk:{aid}")
         await self.refresh_round(r["id"])
-        return f"The interview is open: {th.mention}. The bot asked them the 3 questions there."
+        return (f"The interview is open: {th.mention}. " +
+                ("The bot answered for them there (they are away)." if stand_in else
+                 "The bot sent them the questions by DM. Their answers show up in that thread."))
+
+    async def interview_answers(self, a, pairs: list[tuple[str, str]], test: bool = False, follow: bool = False) -> bool:
+        """Put the applicant's answers in the interview thread in Staff HQ and tell the interviewer."""
+        if not a or not a["thread_id"]:
+            return False
+        by = db.kv_get(f"iv_by:{a['id']}")
+        head = "A follow-up answer" if follow else "Their answers"
+        if test:
+            head += " (test: the bot answers, they are away)"
+        parts = [cards.title(head, f"<@{a['user_id']}>"), cards.divider()]
+        for q, ans in pairs:
+            parts.append(cards.text(f"**{q[:300]}**\n" + "\n".join(f"> {x}" for x in (ans or "-")[:900].splitlines())))
+        parts += [cards.divider(), cards.section("What to do now", NEXT_STEP["answered"])]
+        try:
+            th = self.bot.get_channel(a["thread_id"]) or await self.bot.fetch_channel(a["thread_id"])
+            await th.send(view=cards.CardView(cards.container(*parts)), allowed_mentions=NONE)
+            if by:
+                await th.send(f"<@{by}> the answers are in.",
+                              allowed_mentions=discord.AllowedMentions(users=[discord.Object(id=int(by))]))
+        except discord.HTTPException as e:
+            log.warning("hiring interview answers %s: %s", a["id"], e)
+            return False
+        return True
+
+    async def interview_ask(self, actor: discord.abc.User, aid: int, question: str) -> str:
+        """A follow-up question from the thread in Staff HQ: sent to the applicant by DM with an answer button."""
+        a = hr.get_app(aid)
+        r = hr.get_round(a["round_id"]) if a else None
+        if not r or a["state"] != "interview":
+            return "This interview is closed."
+        if not hr.can_review(actor.id, r["team"], crew.all_seats(), hqmod.is_boss(actor.id)):
+            return "Only that team's Supervisors and Head can ask."
+        if db.kv_get(f"standin:{aid}"):
+            return "This is a test application: the bot stands in for someone who is away, so nobody can answer."
+        db.kv_set(f"iv_q:{aid}", question[:900])
+        v = discord.ui.View(timeout=None)
+        v.add_item(InterviewButton(aid, follow=True))
+        if not await self.dm(a["user_id"], embed=ui.card(
+                "One more question ✈", f"The {team_name(r['team'])} team asks:\n\n**{question[:900]}**\n\n"
+                "Press **Answer** and write in your own words.", tone="brand"), view=v):
+            return "I can't DM them: their DMs are closed."
+        return "Sent to them by DM. Their answer shows up in this thread."
 
     async def end_thread(self, a, text: str) -> None:
         if not a["thread_id"]:
@@ -983,7 +1184,7 @@ class Hiring(commands.Cog):
         sent = await self.dm(uid, embed=ui.card(
             "You're hired! ✈", f"Welcome to the **{team_name(r['team'])}** team as a **Trainee**. A buddy shows you the "
             "ropes; your checklist is on My Desk." + invite, tone="good"))
-        await self.end_thread(a, "✅ Decision made: you're hired! Check your DMs. This thread closes now.")
+        await self.end_thread(a, "Decision: **hired**. This interview is closed.")
         crew.work(actor.id, "hiring_decide", f"hiredecide:{aid}")
         await self.hq_log(f"Hired: <@{uid}> as {team_name(r['team'])} Trainee by <@{actor.id}> · Round #{r['id']}")
         hr.maybe_done(r["id"])
@@ -1004,7 +1205,7 @@ class Hiring(commands.Cog):
             + (f"\n\n**Feedback:** {a['note']}" if a["note"] else "")
             + f"\n\nYou can apply again from <t:{int(again)}:D>. Turn on **Hiring alerts** to hear about the next round.",
             tone="wait"))
-        await self.end_thread(a, "Thanks for your answers. The team decided: not this time. This thread closes now.")
+        await self.end_thread(a, "Decision: **not this time**. This interview is closed.")
         crew.work(actor.id, "hiring_decide", f"hiredecide:{aid}")
         if quiet:
             hr.maybe_done(r["id"])

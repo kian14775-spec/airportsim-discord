@@ -434,6 +434,44 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
     you_get: "A seat in Staff HQ, training with a buddy, and a clear way up: Trainee → Junior → Senior → Supervisor → Head. Staff is volunteer work: no Robux, no items."
     needs: "14 days in this server · Discord account 90+ days · Roblox linked (Link Roblox in #rules-and-verify) · no strikes in 60 days · active 3 days a week"
     fit: "**Good fit:** you like the game, you're calm with people, and you can help on 3 days a week.\n**Not a fit:** you want Robux, items or power. Staff is volunteer work.\nNot sure? Apply anyway: the form is 2 short pages."
+    # Test weeks only: what the bot writes when it stands in for a tester who is away (plan step `apply`). One answer
+    # per question, in the order of the questions below, so reviewers and interviewers get something real to read.
+    stand_in:
+      page1:
+      - "(Test) UTC+1"
+      - "(Test) Weekdays after 17:00 and most of the weekend."
+      - "(Test) I play the game every day and I like helping new players find their way. I would like to do that as staff."
+      - "(Test) Yes, I was a helper in a small Roblox server for half a year."
+      - "(Test) About a year."
+      qa:
+        form:
+        - "(Test) What happened: the tug drove through the hangar door. Where: hangar 2. Steps: sit in the tug, drive at the closed door. It should stop at the door."
+        - "(Test) I test it again on the newest version, write down my steps and my device, and say in the bug thread that it is still there."
+        - "(Test) Ground vehicles and pushback."
+        - "(Test) PC and phone."
+        interview:
+        - "(Test) What were you doing when it broke? What did you see on your screen? Which device are you on?"
+        - "(Test) Both test again on the newest version and write down their steps. If they still disagree, the Head decides."
+        - "(Test) I write down every time it happens: what I did just before, where, my device and the time. A clip helps. Then the developer can look for what those times share."
+      support:
+        form:
+        - "(Test) Hi! Sorry your purchase did not arrive, I understand that is annoying. Can you send me your Roblox name and what you bought? I will look into it right away."
+        - "(Test) I never give or ask for a password. I tell them staff will never ask for it, and I report the person who asked."
+        - "(Test) The rules are the same for friends. I remind them in a calm way, and if they go on I report it like anyone else."
+        - "(Test) English and Dutch."
+        interview:
+        - "(Test) I stay calm and thank them for telling us. I look up what happened in the log. If the ban was wrong I pass it to a Senior, because I can't lift a ban myself. I tell the player what happens next."
+        - "(Test) The rude person first if they are hurting others, because that gets worse while I wait. Then the missing purchase, then the bug."
+        - "(Test) I stay polite and tell them once that I can only help if they stop swearing. If they go on, I close the ticket and report it."
+      media:
+        form:
+        - "(Test) https://example.com/clip-1 and https://example.com/clip-2"
+        - "(Test) TikTok three times a week and YouTube Shorts once a week."
+        - "(Test) A 20-second clip: a full flight from gate to gate, sped up, with the landing in slow motion at the end."
+        interview:
+        - "(Test) One short teaser now, the trailer when the update is live, and a thank-you post in the evening. TikTok and YouTube first."
+        - "(Test) Their channel, how old it is, what they posted before and if it fits the game. Then I ask my Head."
+        - "(Test) Friendly and short: thanks for the feedback, what did you not like? Then I pass it on. I never argue in public."
     page1:                    # page 1 of the form, the same for every team (max 5, label max 45 characters)
     - {q: "Your time zone", hint: "like UTC+2 or EST", long: false}
     - {q: "Which days and times can you help?", hint: "like weekdays after 17:00, weekends all day"}
@@ -451,7 +489,7 @@ hq:                         # Staff HQ: seats, chain of command, Raise it, Your 
         interview:
         - "A player's report says only: 'game broken pls fix'. Which 3 questions do you ask them?"
         - "Two testers disagree about whether a bug is fixed. What do you do?"
-        - "Spot the bug: your interviewer posts a clip or picture here. What is wrong, and how would you report it?"
+        - "A bug only happens sometimes. How do you write a report that a developer can still use?"
       support:
         job: "Help players in tickets: game help, purchases, reports and appeals. Keep the community safe and friendly."
         questions:

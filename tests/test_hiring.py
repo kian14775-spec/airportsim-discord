@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("ASBOT_DATA", tempfile.mkdtemp())
 os.environ.setdefault("GUILD_ID", "1347984080842788914")
 
+import discord  # noqa: E402
 import yaml  # noqa: E402
 
 from asbot import crew, db, hiring as hr  # noqa: E402
@@ -425,9 +426,68 @@ def test_the_bot_can_stand_in_for_an_applicant_who_is_away():
     assert "Applied for <@777>" in said and "The normal check would have said" in said, said
     a = hr.latest_app(777)
     assert a["round_id"] == rid and a["state"] == "review" and db.kv_get(f"standin:{a['id']}")
-    assert hr.answers(a) and all(v == hmod.STAND_IN for _, v in hr.answers(a)), "every form question has an answer"
+    assert hr.answers(a) and all(v.startswith("(Test)") for _, v in hr.answers(a)), "every form question has an answer"
     assert "already has an application" in asyncio.run(c.stand_in_apply(777, "support"))
     c.refresh_round.assert_awaited_once()
+
+
+def test_the_interview_stays_in_staff_hq():
+    """Kian, test week: the Head had to jump to a thread in the main server. Now the bot DMs the questions (a form)
+    and the answers land in a thread under the round card in Staff HQ."""
+    fresh()
+    c = make_cog()
+    c.refresh_round = mock.AsyncMock()
+    rid = open_qa()
+    aid, sid = apply(A1, rid), apply(A2, rid)
+    hr.close_round(rid, NOW)
+    hr.shortlist(aid, True), hr.shortlist(sid, True)
+    posts = []
+    th = NS(id=555, mention="<#555>", send=mock.AsyncMock(side_effect=lambda *a, **k: posts.append((a, k))))
+    lead = mock.Mock(spec=discord.TextChannel)
+    lead.create_thread, lead.mention = mock.AsyncMock(return_value=th), "<#9>"
+    hr.set_round(rid, card_ch=9)
+    c.hq = lambda: NS(get_channel=lambda i: lead)
+    c.bot.get_user = lambda u: NS(id=u, name="pat", display_name="Pat")
+    c.bot.get_channel = lambda i: th
+    c.dm = mock.AsyncMock(return_value=False)
+    assert "DMs are closed" in asyncio.run(c.interview(NS(id=HEAD), aid))
+    assert hr.get_app(aid)["state"] == "short" and not lead.create_thread.called, "no thread for someone I can't reach"
+    c.dm = mock.AsyncMock(return_value=True)
+    out = asyncio.run(c.interview(NS(id=HEAD), aid))
+    a = hr.get_app(aid)
+    assert "<#555>" in out and "by DM" in out and a["state"] == "interview" and a["thread_id"] == 555
+    dm = c.dm.call_args.kwargs
+    assert "Answer the questions" in dm["embed"].description and "48 hours" in dm["embed"].description
+    assert [i.custom_id for i in dm["view"].children] == [f"asbot:hire:iv:0:{aid}"]
+    assert lead.create_thread.call_args.kwargs["type"] is discord.ChannelType.public_thread
+    first = text_of(posts[0][1]["view"])
+    assert "by DM" in first and "Ask a follow-up" in first and posts[0][1]["content"] == f"<@{HEAD}>"
+    assert asyncio.run(c.interview_answers(a, [("Why QA?", "I like finding bugs")]))
+    assert "I like finding bugs" in text_of(posts[-2][1]["view"]) and f"<@{HEAD}>" in posts[-1][0][0]
+    # a follow-up goes out by DM with its own answer button
+    assert asyncio.run(c.interview_ask(NS(id=OTHERHEAD), aid, "When?")).startswith("Only that team")
+    assert asyncio.run(c.interview_ask(NS(id=HEAD), aid, "When can you start?")).startswith("Sent")
+    assert "When can you start?" in c.dm.call_args.kwargs["embed"].description
+    assert [i.custom_id for i in c.dm.call_args.kwargs["view"].children] == [f"asbot:hire:iv:1:{aid}"]
+    # the bot stands in for someone who is away: no DM, it answers every question in the thread itself
+    db.kv_set(f"standin:{sid}", 1)
+    c.dm.reset_mock()
+    out = asyncio.run(c.interview(NS(id=HEAD), sid))
+    assert "they are away" in out and not c.dm.called
+    told = text_of(posts[-2][1]["view"])
+    qs = hr.text("qa")["interview"]
+    assert all(q in told for q in qs) and told.count("(Test)") == len(qs), told
+    assert "interview is open" in hr.status_text(hr.get_app(aid), hr.get_round(rid)).lower()
+
+
+def test_stand_in_answers_fit_the_questions():
+    for team in ("qa", "support", "media"):
+        t = hr.text(team)
+        got = hmod.stand_in_answers(team)
+        assert [q for q, _ in got] == [x["q"] for x in t["page1"][:5] + t["questions"][:5]]
+        assert all(a.startswith("(Test)") for _, a in got), (team, got)
+        assert len({a for _, a in got}) == len(got), "no answer twice (the card flags that)"
+        assert len(hmod.hset()["stand_in"][team]["interview"]) == len(t["interview"])
 
 
 def test_loop_closes_and_reminds_once_a_day():

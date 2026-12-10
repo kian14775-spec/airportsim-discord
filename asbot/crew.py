@@ -12,6 +12,7 @@ Who reports to whom (an empty seat is skipped, so a report never dead-ends):
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from . import db
@@ -106,6 +107,28 @@ def parse_tz(text: str) -> int | None:
     except ValueError:
         return None
     return sign * mins if mins <= 14 * 60 else None
+
+
+_CLOCK = re.compile(r"(\d{1,2})(?:[:.h]?(\d{2}))?\s*(am|pm)?")
+
+
+def tz_from_clock(text: str, now: float) -> int | None:
+    """Their offset in minutes, worked out from the time on their own clock right now: '14:30', '2:30 pm',
+    '1430', '9 am'. Nobody has to know what a UTC offset is (Jinx, test week: typed GMT+2, read 'UTC+2' as wrong).
+    A bare number ('2') is not a clock time: None, so the caller reads it as an offset."""
+    s = (text or "").strip().lower().replace(".m.", "m").replace(" ", "")
+    m = _CLOCK.fullmatch(s)
+    if not m or (m[2] is None and m[3] is None):
+        return None
+    h, mi = int(m[1]), int(m[2] or 0)
+    if m[3]:
+        if not 1 <= h <= 12:
+            return None
+        h = h % 12 + (12 if m[3] == "pm" else 0)
+    if h > 23 or mi > 59:
+        return None
+    diff = round(((h * 60 + mi - int(now // 60)) % 1440) / 15) * 15 % 1440
+    return diff - 1440 if diff >= 14 * 60 else diff      # 0 to +13:45, or -10 to -0:15
 
 
 def tz_text(mins: int) -> str:

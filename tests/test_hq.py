@@ -48,6 +48,14 @@ def test_titles_and_tz():
     assert crew.staff_no_text(42) == "AS-0042"
     assert crew.parse_tz("UTC+2") == 120 and crew.parse_tz("-5") == -300 and crew.parse_tz("+5:30") == 330
     assert crew.parse_tz("GMT") == 0 and crew.parse_tz("banana") is None and crew.parse_tz("+20") is None
+    # the time zone form asks for the time on your clock (Jinx typed "GMT +2" and read "UTC+2" as wrong)
+    noon = 1796904000.0 - 1796904000.0 % 86400 + 12 * 3600          # 12:00 UTC
+    assert crew.tz_from_clock("14:00", noon) == 120 and crew.tz_from_clock("2:00 pm", noon) == 120
+    assert crew.tz_from_clock("1403", noon) == 120, "a few minutes off still rounds to the zone"
+    assert crew.tz_from_clock("07:00", noon) == -300 and crew.tz_from_clock("17:30", noon) == 330
+    assert crew.tz_from_clock("12:00", noon) == 0 and crew.tz_from_clock("9 am", noon) == -180
+    assert crew.tz_from_clock("2", noon) is None and crew.tz_from_clock("+2", noon) is None
+    assert crew.tz_from_clock("25:00", noon) is None and crew.tz_from_clock("banana", noon) is None
     assert crew.tz_text(330) == "UTC+5:30" and crew.tz_text(-300) == "UTC-5"
 
 

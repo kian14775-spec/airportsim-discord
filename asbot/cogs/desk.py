@@ -260,18 +260,27 @@ class DeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hqd
 
 
 class TzModal(discord.ui.Modal, title="Your time zone"):
-    tz = discord.ui.TextInput(label="Your UTC offset, like UTC+2, -5 or +5:30", max_length=10)
+    tz = discord.ui.TextInput(label="What time is it for you right now?", placeholder="Like 14:30 or 2:30 pm",
+                              max_length=10)
 
     async def on_submit(self, interaction: discord.Interaction):
-        mins = crew.parse_tz(str(self.tz))
+        raw = str(self.tz)
+        mins = crew.tz_from_clock(raw, db.now())      # the time on their clock; "+2" / "GMT+2" still work
+        if mins is None:
+            mins = crew.parse_tz(raw)
         s = crew.get(interaction.user.id)
         if mins is None or not s:
-            return await interaction.response.send_message("Write it like UTC+2, -5 or +5:30.", ephemeral=True)
+            return await interaction.response.send_message(
+                "I couldn't read that. Write the time on your clock right now, like **14:30** or **2:30 pm**.",
+                ephemeral=True)
         s.tz_min = mins
         crew.save(s)
         db.kv_set(f"tz_set:{interaction.user.id}", 1)   # training check 1
-        await interaction.response.send_message(f"Saved: {crew.tz_text(mins)}. Your local time is "
-                                                f"{local_time(mins)}.", ephemeral=True)
+        t = datetime.fromtimestamp(db.now() + mins * 60, timezone.utc)
+        await interaction.response.send_message(
+            f"Saved. For the bot it is now **{t:%H:%M}** where you live.\n"
+            f"-# That is {crew.tz_text(mins).replace('UTC', 'GMT')} (the same as {crew.tz_text(mins)}). "
+            "Not your time? Press **Time zone** again.", ephemeral=True)
 
 
 class Desk(commands.Cog):

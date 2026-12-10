@@ -280,10 +280,11 @@ def status_text(a, r) -> str:
                     f"you'll hear back by {when(answer_by(r))}.")
         return f"**{team.upper()}**: the round closed, the team is deciding. You'll hear back by {when(answer_by(r))}."
     if st == "short":
-        return f"**{team.upper()}**: you're on the shortlist! You may get a short interview in #support. " \
+        return f"**{team.upper()}**: you're on the shortlist! You may get a few short questions from the bot by DM. " \
                f"Answer by {when(answer_by(r))}."
     if st == "interview":
-        return f"**{team.upper()}**: interview open: <#{a['thread_id']}> (answer the questions there)."
+        return (f"**{team.upper()}**: your interview is open. The bot sent you the questions by DM. "
+                "Press **Answer the questions** there.")
     if st == "hired":
         return f"**{team.upper()}**: hired! Check your DMs for the Staff HQ invite."
     again = (a["decided"] or a["created"]) + settings()["cooldown_days"] * DAY
