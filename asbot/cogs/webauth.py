@@ -8,6 +8,7 @@ import html
 import json
 import logging
 import os
+from pathlib import Path
 
 import discord
 from aiohttp import web
@@ -17,6 +18,8 @@ from .. import db, robloxauth as ra
 from ..core import cfg, http, roblox_user
 
 log = logging.getLogger("asbot.webauth")
+
+DEMO = Path(__file__).resolve().parents[2] / "assets" / "web" / "demo.mp4"
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · Airport Simulator</title>
@@ -109,7 +112,8 @@ class WebAuth(commands.Cog):
         app = web.Application()
         app.add_routes([web.get("/", self.home), web.get("/health", self.health), web.get(ra.CALLBACK, self.callback),
                         web.post("/roblox/finish", self.finish),
-                        web.get("/privacy", self.privacy), web.get("/terms", self.terms)])
+                        web.get("/privacy", self.privacy), web.get("/terms", self.terms),
+                        web.get("/demo.mp4", self.demo)])
         self.runner = web.AppRunner(app, access_log=None)   # no access log: the callback URL carries a one-time code
         await self.runner.setup()
         await web.TCPSite(self.runner, "0.0.0.0", int(port or 8080)).start()
@@ -124,6 +128,12 @@ class WebAuth(commands.Cog):
 
     async def health(self, _req):
         return web.Response(text="ok")
+
+    async def demo(self, _req):
+        """The demo video of the sign-in that Roblox's app review asks for (a public link, under 1 minute)."""
+        if not DEMO.exists():
+            raise web.HTTPNotFound()
+        return web.FileResponse(DEMO, headers={"Cache-Control": "public, max-age=3600"})
 
     async def privacy(self, _req):
         return page("Privacy", PRIVACY)
