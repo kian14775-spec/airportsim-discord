@@ -25,7 +25,7 @@ def gid() -> int | None:
 
 
 def L(text: str) -> str:
-    return hqguide.links(text, gid())
+    return hqguide.links(text, gid(), cmds=False)   # the setup is read in a DM
 
 
 def _tz_label(mins: int) -> str:
@@ -166,7 +166,7 @@ def screen(uid: int, key: str, r) -> list:
     if key == "powers":
         lines = mentor.powers(rank, team)
         return [cards.title("What you do now" if rank not in mentor.LEADS else "Your powers"),
-                cards.text("\n".join(f"- {x}" for x in lines) or "-")]
+                cards.text(L("\n".join(f"- {x}" for x in lines)) or "-")]
     if key == "settings":
         return [cards.title("Team Settings: your team, your rules"),
                 cards.text("Here you set the rules for your team. Kian set the lowest and highest numbers. "

@@ -46,7 +46,7 @@ chapters:
     title: Leave
     what: School, exams, holidays. Life first.
     sections:
-      - ["How", "My Desk → **Take leave**, pick the days.\n- Up to 14 days: approved at once (14 days per 60).\n- 15-30 days: your Supervisor.\n- Over 30: Kian."]
+      - ["How", "Open My Desk in {#duty_board}. Press **Take leave** and pick the days.\n- Up to 14 days: approved at once (14 days per 60).\n- 15-30 days: your Supervisor.\n- Over 30: Kian."]
       - ["While away", "- Nothing is expected. Goals and streaks pause.\n- Back early? **I'm back** on My Desk."]
 
   - key: training
@@ -69,7 +69,7 @@ chapters:
     title: Raise it
     what: Problems and ideas go one step up.
     sections:
-      - ["How", "My Desk → **Raise it**. The answer comes by DM."]
+      - ["How", "Open My Desk in {#duty_board}. Press **Raise it**.\nThe answer comes by DM."]
       - ["Never stuck", "- No answer in 48 hours: it moves up by itself.\n- About your manager? It skips them, privately."]
 
   - key: conduct
@@ -86,7 +86,7 @@ chapters:
     what: When life gets busy.
     sections:
       - ["Quiet", "- Day 5 with no work: an **All good?** DM.\n- Day 8: your Supervisor checks in.\n- Day 14: your Head decides. The bot never removes anyone by itself."]
-      - ["Resigning", "My Desk → **Resign**. Cancel any time before your last day."]
+      - ["Resigning", "Open My Desk in {#duty_board}. Press **Resign**.\nYou can cancel any time before your last day."]
       - ["Coming back", "- Within 90 days: `/rejoin`, no new application.\n- Only **Fired** staff wait 180 days to apply. A Head or Kian can lift it."]
 
   - key: hiring

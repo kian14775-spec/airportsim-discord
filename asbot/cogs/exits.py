@@ -149,8 +149,8 @@ class Exits(commands.Cog):
         if days == 0:
             await self.finish(r)
             return "Done. Your seat has ended. Thank you for everything you did."
-        return (f"Saved. Your last day is **{r['last_day']}** (UTC). Changed your mind? My Desk → "
-                "**Cancel resignation**.")
+        return (f"Saved. Your last day is **{r['last_day']}** (UTC).\n" + hqmod.hq_links(
+            "Changed your mind? Open My Desk in {#duty_board} and press **Cancel resignation**."))
 
     async def cancel(self, uid: int) -> str:
         p = ex.pending(uid)
@@ -173,8 +173,9 @@ class Exits(commands.Cog):
         if actor not in up:
             return "Only the people above them can ask this."
         ok = await self.dm(r["user_id"], embed=ui.card(
-            "A quick chat before you go?", f"<@{actor}> would like to talk before you leave. Changed your mind? "
-            "My Desk → **Cancel resignation**. If not, no problem: your last day stays the same.", tone="brand"))
+            "A quick chat before you go?", f"<@{actor}> would like to talk before you leave.\n" + hqmod.hq_links(
+                "Changed your mind? Open My Desk in {#duty_board} and press **Cancel resignation**.\n"
+                "If not, no problem: your last day stays the same."), tone="brand"))
         return "Sent them a DM." if ok else "Their DMs are closed: message them yourself."
 
     async def finish(self, r) -> None:

@@ -581,13 +581,13 @@ class Desk(commands.Cog):
         pend = self.leave_waiting_on(uid)
         if pend:
             waiting.append(f"**{pend}** leave request(s) wait for your yes or no. Press **Approve** or **Deny** on "
-                           "the card (in your team's supervisors channel, or in the bot's DM).")
+                           "the card. It is in " + self.leads_link(uid) + " and in the bot's DM.")
         tn = training.trainees_of(uid, seats)
         if tn:
             waiting.append(f"**{len(tn)}** trainee(s) need your help. Press **My trainees** below.")
         pr = growth.waiting_promos(uid, seats, hqmod.is_boss(uid))
         if pr:
-            waiting.append(f"{len(pr)} promotion card(s) to answer in your supervisors channel")
+            waiting.append(f"**{len(pr)}** promotion card(s) wait for your answer in " + self.leads_link(uid) + ".")
         if switch("crew_work"):
             mine = missions.mine(uid)
             if mine:
@@ -872,6 +872,13 @@ class Desk(commands.Cog):
         return opsart.ops_center(opsdata.ops(now or db.now(), self.name_of, self.rank_of))
 
     @staticmethod
+    def leads_link(uid: int) -> str:
+        """The leaders' channel of this person's team as a link (bosses without a team: the management channel)."""
+        s = crew.get(uid)
+        key = f"{s.team}_leads" if s and s.status == "active" and s.team in ("qa", "support", "media") else "management"
+        return hqmod.hq_links("{#%s}" % key)
+
+    @staticmethod
     def board_clock(now: float) -> str:
         """The picture counts in UTC and nobody on staff lives there: this line puts its times on the reader's own
         clock (Discord shows <t:...> in their time zone)."""
@@ -960,7 +967,7 @@ class Desk(commands.Cog):
         n = {t: missions.count_open(t) for t in teams}
         if not any(n.values()):
             return "None right now. The bot adds them when it finds a gap."
-        return "\n".join(f"{name}: **{n[t]}** open" for t, name in teams.items()) + "\nFind them in **My Desk → Missions**."
+        return "\n".join(f"{name}: **{n[t]}** open" for t, name in teams.items()) + "\nPress **My Desk** below, then **Missions**."
 
     @staticmethod
     def _hours(hours: list[int]) -> str:

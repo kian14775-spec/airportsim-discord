@@ -126,7 +126,7 @@ def test_a_claimed_mission_says_what_to_do_and_where():
     assert ms.link_of(ms.get(lost)) is None and "{link}" not in ms.howto(ms.get(lost))
     cog = NS(dirty=lambda: None)
     said = run(mmod.Missions.claim(cog, NS(id=A), t))
-    assert "Ticket #7" in said and "<#5550001>" in said and "**Proof:**" in said and "My Desk → Missions" in said
+    assert "Ticket #7" in said and "<#5550001>" in said and "**Proof:**" in said and "press **Missions**" in said
     card = mmod.Missions.desk_card(cog, A)
     assert "<#5550001>" in card.fields[0].value and "**Proof:**" in card.fields[0].value, "Yours shows the directions"
 

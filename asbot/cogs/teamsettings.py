@@ -422,9 +422,9 @@ async def open_panel(it: discord.Interaction, team: str | None) -> None:
 
 def news_card(team: str, week: str) -> cards.CardView:
     return cards.CardView(cards.container(
-        cards.title(f"{team_name(team)} · new weekly goals", f"From today ({monday_text(week)}), set by your Head."),
+        cards.title(f"{team_name(team)}: new weekly goals", f"From today ({monday_text(week)}), set by your Head."),
         cards.divider(), cards.text(week_lines(team)),
-        cards.small("See where you stand on My Desk.")))
+        cards.small(hqmod.hq_links("See where you stand on My Desk in {#duty_board}."))))
 
 
 class TeamSettings(commands.Cog):

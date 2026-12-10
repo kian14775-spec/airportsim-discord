@@ -98,9 +98,12 @@ def guide_view() -> cards.CardView:
         cards.section("A good report", "- **One bug** per report.\n- The **steps** in order.\n"
                       "- What **happened** and what **should** have happened.\n- Your **device**.\n"
                       "- **How often** it happens.\n- A **clip** or screenshot if you can."),
-        cards.section("Then", f"**Test others' bugs:** press **I can reproduce** or **Can't reproduce** on the post. "
-                      f"{s['repro_needed']} testers who can (never the reporter) = Reproduced.\n"
-                      f"**Senior QA and up** confirm it and pick S1 to S4, which sends it to the devs.\n"
+        cards.section("Then", f"**Test others' bugs:** try the bug yourself. It happened to you too? Press "
+                      f"**I can reproduce**. It did not? Press **Can't reproduce**.\n"
+                      f"When {s['repro_needed']} testers could repeat it (never the reporter), the bug is "
+                      f"**Reproduced**.\n"
+                      f"**Senior QA and up** confirm it and pick how bad it is: S1 (the worst) to S4 (it only looks "
+                      f"wrong). That sends it to the developers.\n"
                       f"**Re-test fixes:** when it's fixed you get a ping. Press **Fixed for me** or **Still broken**."),
         cards.small("Exploits: report them here and pick the worst severity. Never post them in a public channel. "
                     "The whole QA guide is in the handbook."),

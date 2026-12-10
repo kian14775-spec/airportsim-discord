@@ -210,6 +210,33 @@ def test_texts_explain_and_link():
     assert " · " not in (ROOT / "config" / "handbook.yaml").read_text(encoding="utf-8")
 
 
+def test_commands_and_places_are_links():
+    """Kian, 2026-12-10: "everything ... links with each other". A slash command in a Staff HQ text is a command
+    link there, a DM keeps the plain name, and My Desk comes with its channel."""
+    from asbot import cmdlinks, hqguide, mentor, tower as tw
+    cmdlinks.IDS.clear()
+    text = "Use `/records`. Then `/seat warn`. Notes start with `//`. Not ours: `/nope`."
+    assert cmdlinks.link(text, 5) == text                              # before the bot knows the commands
+    cmdlinks.learn(5, [NS(name="records", id=11), NS(name="seat", id=22)])
+    out = cmdlinks.link(text, 5)
+    assert "</records:11>" in out and "</seat warn:22>" in out and "`//`" in out and "`/nope`" in out, out
+    assert cmdlinks.link(text, 6) == text                              # another server: untouched
+    assert "</records:11>" in hqguide.links("See `/records`.", 5)
+    assert "`/records`" in hqguide.links("See `/records`.", 5, cmds=False)    # a DM: a server's command is no use
+    cmdlinks.IDS.clear()
+    sup = " ".join(mentor.powers("supervisor", "qa"))
+    assert "{#qa_leads}" in sup and "supervisors channel" not in sup
+    assert "My Desk in {#duty_board}" in " ".join(mentor.powers("junior", "support"))
+    assert tw.sev_text(1) == "SEV-1 (very serious)" and tw.sev_text(3) == "SEV-3 (small)" and tw.sev_text(4) == "SEV-4"
+    for path in ("asbot", "config"):                                   # no "My Desk -> X" arrows left in what staff read
+        for f in (ROOT / path).rglob("*"):
+            if f.suffix in (".py", ".yaml") and "__pycache__" not in f.parts:
+                for ln in f.read_text(encoding="utf-8").splitlines():
+                    code = ln.strip()
+                    if "My Desk →" in ln and not code.startswith(("#", '"""')) and '"""' not in ln:
+                        raise AssertionError(f"{f.name}: {code[:90]}")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -80,7 +80,8 @@ def profile_view(uid: int) -> cards.CardView:
         cards.divider(), cards.text(lines), cards.divider(),
         *[cards.row(ProfileSelect(f, uid)) for f in ("tz", "days", "hours", "langs", "devices")],
         cards.row(d.HelpButton("profile")),
-        cards.small("Your time zone isn't in the list? My Desk → Time zone lets you type it (like UTC+5:45).")),
+        cards.small("Your time zone isn't in the list?\nOpen My Desk and press **Time zone**. "
+                    "There you can type it (like UTC+5:45).")),
         timeout=900)
 
 

@@ -147,8 +147,9 @@ class Planner(commands.Cog):
         r = tr.get(uid)
         if r["state"] == "on":
             await grow.dm(uid, content="Your training is moving: the Director did the buddy's part, so you are not "
-                                       "waiting on anyone for it. What is still open is below (also on **My Desk → "
-                                       "Training**).", embed=train_card(r, True), view=train_view(r, True))
+                                       "waiting on anyone for it. What is still open is below. You also find it "
+                                       "on My Desk: press **Training**.", embed=train_card(r, True),
+                          view=train_view(r, True))
         linked, tz = tr.id_parts(uid)
         half = " and ".join(w for w, ok in (("Roblox not linked with the bot", linked), ("time zone not set", tz)) if not ok)
         left = [tr.SHORT[k] + (f" ({half})" if k == "id" else "") for k, ok in tr.status(r).items() if not ok]

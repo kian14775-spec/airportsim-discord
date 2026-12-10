@@ -51,11 +51,12 @@ class AirportBot(commands.Bot):
             await self.load_extension(cog)
         guild = discord.Object(self.guild_id)
         self.tree.copy_global_to(guild=guild)
-        await self.tree.sync(guild=guild)   # guild sync = commands show up instantly
+        from asbot import cmdlinks
+        cmdlinks.learn(self.guild_id, await self.tree.sync(guild=guild))   # guild sync = commands show up instantly
         from asbot.core import cfg
         hq = (cfg().get("hq") or {}).get("guild_id")
         if hq:   # Staff HQ only gets its own commands (cogs added with guilds=[hq]), never the member ones
-            await self.tree.sync(guild=discord.Object(int(hq)))
+            cmdlinks.learn(int(hq), await self.tree.sync(guild=discord.Object(int(hq))))
 
     async def on_ready(self):
         guild = self.get_guild(self.guild_id)

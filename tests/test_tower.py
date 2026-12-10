@@ -349,7 +349,7 @@ def test_buttons_by_state():
     tw.resolve(i, SJUN, "ok", NOW)
     assert ids(tmod.incident_view(tw.get(i))) == []
     card = tmod.incident_card(tw.get(i))
-    assert card.title == "SEV-3 · Member report · resolved"
+    assert card.title == "Solved: Member report, SEV-3 (small)"      # the number comes with its meaning
 
 
 def test_button_ids_round_trip():
@@ -452,7 +452,7 @@ def test_solved_cards_shrink_then_leave():
     db.run("UPDATE tower_incidents SET ch_id=5, msg_id=6 WHERE id=?", iid)
     assert tw.resolve(iid, SSEN, "timed out 1h", NOW)
     card = tmod.incident_card(tw.get(iid))
-    assert "resolved" in card.title and "/records" in card.description and not card.fields, "one line"
+    assert "Solved" in card.title and "/records" in card.description and not card.fields, "one line"
     c = tmod.Tower.__new__(tmod.Tower)
     msg = NS(delete=mock.AsyncMock())
     c.bot = NS(get_channel=lambda i: NS(get_partial_message=lambda m: msg))

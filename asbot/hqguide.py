@@ -7,7 +7,7 @@ import re
 
 import yaml
 
-from . import cards
+from . import cards, cmdlinks
 from .layout import sync
 from .paths import ROOT
 
@@ -26,12 +26,15 @@ def data() -> dict:
     return _cache[1]
 
 
-def links(text: str, guild_id: int | None) -> str:
-    """{#key} -> <#channel id>; an unknown key becomes a plain #name so a text never shows braces."""
+def links(text: str, guild_id: int | None, cmds: bool = True) -> str:
+    """{#key} -> <#channel id>; an unknown key becomes a plain #name so a text never shows braces.
+    A backticked slash command becomes a command link when that server has the command (asbot/cmdlinks.py).
+    `cmds=False` for a text that is read in a DM: a server's command can not be used there."""
     def one(m: re.Match) -> str:
         cid = sync.channel_id(guild_id, m[1]) if guild_id else None
         return f"<#{cid}>" if cid else "#" + m[1].replace("_", "-")
-    return LINK.sub(one, text or "")
+    out = LINK.sub(one, text or "")
+    return cmdlinks.link(out, guild_id) if cmds else out
 
 
 def guide(key: str) -> dict | None:

@@ -239,7 +239,8 @@ class Missions(commands.Cog):
         self.dirty()
         m = ms.get(mid)
         return (f"It's yours for **{ms.settings()['claim_hours']}** hours: **{m['title']}**\n{ms.howto(m)}\n\n"
-                "Find it again any time: **My Desk → Missions → Yours**. Done? Send proof from there.")
+                + hqmod.hq_links("To find it again: open My Desk in {#duty_board}, press **Missions**, then **Yours**.\n"
+                                 "Done? Send your proof from there."))
 
     async def proof(self, user: discord.abc.User, mid: int, text: str) -> str:
         err = ms.send_proof(mid, user.id, text)
@@ -307,8 +308,9 @@ class Missions(commands.Cog):
             self.dirty()
             return "Approved. They got the Miles and a DM."
         await self.close_card(m, f"↩ Sent back by <@{actor.id}>: {reason}")
-        await self.dm(uid, embed=ui.card("Mission sent back", f"**{m['title']}**\n{reason}\n\nYou have **{ms.settings()['claim_hours']}** more hours. Send new "
-                                         "proof from My Desk → Missions.", tone="wait"))
+        await self.dm(uid, embed=ui.card("Mission sent back", f"**{m['title']}**\n{reason}\n\nYou have **{ms.settings()['claim_hours']}** more hours.\n"
+                                         + hqmod.hq_links("Send new proof: open My Desk in {#duty_board} and press "
+                                                          "**Missions**."), tone="wait"))
         return "Sent back. They got your reason by DM."
 
     # ---------- Media desk ----------
@@ -329,7 +331,8 @@ class Missions(commands.Cog):
         if final:
             body += f"\n\n{final}"
         else:
-            body += "\n\nA Supervisor (or anyone above them) approves it: it gets posted in #socials in the main server."
+            body += ("\n\nA Supervisor (or anyone above them) approves it.\nThen the bot posts it in "
+                     f"{hqmod.main_link('socials', 'socials')} in the main server.")
         return ui.card("Clip / post to check" if not final else "Checked", body,
                        tone="wait" if not final else ("good" if final.startswith("Approved") else "quiet"))
 
@@ -372,11 +375,12 @@ class Missions(commands.Cog):
             got = points.award(user, ms.media_kind(r["platform"]), f"media:{rid}", note=r["link"][:80], by_id=actor.id,
                                dept="media")
             posted = await self.to_socials(r)
-            final = f"Approved by <@{actor.id}>." + (" Posted in #socials." if posted else " (couldn't post in #socials)")
+            soc = hqmod.main_link("socials", "socials")
+            final = f"Approved by <@{actor.id}>." + (f" Posted in {soc}." if posted else f" The bot could not post it in {soc}.")
             await self.media_close(r, final, "Posted" if posted else "Approved")
             await self.dm(uid, embed=ui.card("Your post was approved", f"{r['link']}\n+{got} Miles"
-                                             + (". It's in #socials now." if posted else "."), tone="good"))
-            return "Approved" + (" and posted in #socials." if posted else ", but posting in #socials failed.")
+                                             + (f".\nIt is in {soc} now." if posted else "."), tone="good"))
+            return "Approved" + (f" and posted in {soc}." if posted else f", but posting in {soc} failed.")
         await self.media_close(r, f"↩ Not used ({reason}) · <@{actor.id}>", None)
         await self.dm(uid, embed=ui.card("Not used this time", f"{r['link']}\n{reason}", tone="wait"))
         return "Done. They got your reason by DM."
@@ -441,7 +445,8 @@ class Missions(commands.Cog):
             parts.append(cards.small("Last week was quiet, so the bar was 2 days instead of 3."))
         from .desk import HelpButton
         parts += [cards.divider(), cards.row(MediaButton("submit"), HelpButton("hb_content")),
-                  cards.small("Send the link when it's live. A Supervisor approves it and the bot posts it in #socials.")]
+                  cards.small("Send the link when it's live.\nA Supervisor approves it. Then the bot posts it in "
+                              f"{hqmod.main_link('socials', 'socials')}.")]
         return cards.CardView(cards.container(*parts))
 
     async def post_brief(self, week: str, logs, quiet: list[str]) -> bool:

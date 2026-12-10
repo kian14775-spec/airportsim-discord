@@ -131,7 +131,8 @@ def gaps(t: float | None = None) -> list[dict]:
                       "ORDER BY created LIMIT 20"):
             if len(_jl(r["repro"])) == 1:
                 out.append({"key": f"repro:{r['id']}", "kind": "repro", "title": f"Reproduce QA-{r['id']}: {r['title']}",
-                            "body": "One tester saw it. A second repro moves it on. Never the person who reported it.",
+                            "body": "One tester saw this bug. One more tester has to see it too.\n"
+                                    "Try it yourself. Not for the person who reported it.",
                             "link": None, "not_by": [r["reporter_id"]] + _jl(r["repro"])})
         for r in db.q("SELECT id, title, state_at FROM qa_bugs WHERE state='fixed' AND state_at<? ORDER BY state_at LIMIT 20",
                       t - s["verify_days"] * 86400):
@@ -210,8 +211,8 @@ HOWTO = {
              "**Proof:** your device and what happened.",
     "verify": "**In the game:** check that the fix works{link}. Then press **Fixed for me** or **Still broken** on "
               "the bug card.\n**Proof:** your device and what happened.",
-    "clip": "**In the game:** record a short clip of this update{link}, post it on your account, then press Submit "
-            "content on the Content desk.\n**Proof:** the link to your post.",
+    "clip": "**In the game:** record a short clip of this update{link}, post it on your account, then press "
+            "**Submit content** in {desk}.\n**Proof:** the link to your post.",
 }
 
 
@@ -235,7 +236,15 @@ def link_of(m) -> str | None:
 def howto(m) -> str:
     """The directions for one mission: what to do, where, and what counts as proof."""
     link = link_of(m)
-    return HOWTO.get(m["kind"], m["body"] or "").format(link=f" ({link})" if link else "")
+    return HOWTO.get(m["kind"], m["body"] or "").format(link=f" ({link})" if link else "", desk=content_desk())
+
+
+def content_desk() -> str:
+    """The Content desk channel in Staff HQ as a link (plain "#media-desk" before the bot knows the server)."""
+    from . import hqguide
+    from .core import cfg
+    g = (cfg().get("hq") or {}).get("guild_id")
+    return hqguide.links("{#media_desk}", int(g) if g else None, cmds=False)
 
 
 def not_by(m) -> list[int]:

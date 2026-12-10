@@ -527,9 +527,9 @@ hq_text:                   # rank kits + team duties (My Desk "Your job", promot
       junior: Reproduce bugs, check fixes, handle player bug cards, ask the reporter.
       senior: Set bug severity, host test sessions, send confirmed bugs to the devs.
     support:
-      trainee: Help-desk tickets with your buddy co-signing.
+      trainee: Help-desk tickets. Your buddy checks each reply first.
       junior: Help desk, purchase tickets, player reports and what the bot flags in chat.
-      senior: Appeals, big incidents (SEV-1/2) and saving fixes to the instant answers.
+      senior: Appeals, the most serious incidents in the Control Tower, and saving fixes to the instant answers.
     media:
       trainee: Clips and social drafts, checked by your buddy.
       junior: Clips, social drafts and the Update Party with Support.

@@ -34,7 +34,15 @@ def hq_links(text: str) -> str:
     """{#key} -> a clickable Staff HQ channel, also in a DM (the bot knows the HQ server from the config)."""
     from .. import hqguide
     g = conf().get("guild_id")
-    return hqguide.links(text, int(g) if g else None)
+    return hqguide.links(text, int(g) if g else None, cmds=False)   # mostly DMs
+
+
+def main_link(key: str, name: str) -> str:
+    """A main-server channel as a link (its layout key), or "#name" when the bot does not know that server yet."""
+    from .. import hqguide
+    from ..core import main_guild_id
+    out = hqguide.links("{#%s}" % key, main_guild_id(), cmds=False)
+    return out if out.startswith("<#") else f"#{name}"
 
 
 def conf() -> dict:
@@ -811,8 +819,9 @@ class HQ(commands.Cog):
         records.add("warn", me, uid, {"log_id": records.last_seat_log_id(uid)}, f"{word} for <@{uid}>")
         dm = ""
         if kind.value == "warning":
-            ok = await self.dm(uid, embed=ui.card("A Warning from your lead", f"{reason[:1000]}\n\nIt's in your "
-                                                  "staff file. Questions? Talk to them, or use Raise it on My Desk.",
+            ok = await self.dm(uid, embed=ui.card("A Warning from your lead", f"{reason[:1000]}\n\nIt is in your "
+                                                  "staff file.\n" + hq_links(
+                    "Questions? Talk to them. Or open My Desk in {#duty_board} and press **Raise it**."),
                                                   tone="wait"))
             dm = " They got a DM." if ok else " Their DMs are closed: tell them yourself."
         await self.hq_log(f"{word}: <@{uid}> by <@{me}> · {reason[:200]}")

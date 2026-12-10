@@ -15,7 +15,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, hqguide, opsart, timeline, tower as tw, ui
+from .. import cards, cmdlinks, crew, db, hqguide, opsart, timeline, tower as tw, ui
 from ..core import channel, guarded, is_staff, log, main_guild_id
 from . import hq as hqmod
 
@@ -41,9 +41,10 @@ def incident_card(inc) -> discord.Embed:
     sev, name, _ = tw.KINDS[inc["kind"]]
     if inc["status"] == "resolved":          # v4: a solved card shrinks to one line, then tidies itself away
         gone = int((inc["resolved_at"] or 0) + TIDY_S)
-        return ui.card(f"SEV-{inc['sev']} · {name} · resolved",
+        return ui.card(f"Solved: {name}, {tw.sev_text(inc['sev'])}",
                        f"Resolved by <@{inc['resolved_by']}>: {inc['note'] or '-'}\n"
-                       f"-# Leaves this channel <t:{gone}:R>. The full record stays in `/records` > Incidents.",
+                       f"-# Leaves this channel <t:{gone}:R>.\n-# The full record stays in "
+                       + cmdlinks.link("`/records`", hqmod.conf().get("guild_id")) + ", under Incidents.",
                        tone="neutral", footer=f"Incident #{inc['id']}")
     d = tw.data(inc)
     lines = [inc["summary"]] if inc["summary"] else []
@@ -61,7 +62,7 @@ def incident_card(inc) -> discord.Embed:
     else:
         st = "Waiting: press **Claim**"
     tl = "\n".join(f"<t:{int(t)}:t> {text}" for t, text in tw.timeline(inc)[-8:]) or "-"
-    title = f"SEV-{inc['sev']} · {name}" + (" · resolved" if inc["status"] == "resolved" else "")
+    title = f"{name}, {tw.sev_text(inc['sev'])}"
     return ui.card(title, "\n".join(lines)[:3900], fields=[("Status", st, False), ("Timeline", tl[:1024], False)],
                    tone="neutral", footer=f"Incident #{inc['id']}")
 
@@ -247,7 +248,7 @@ class Tower(commands.Cog):
         e = incident_card(inc)
         link = self.jump(inc)
         for uid in to:
-            await self.dm(uid, content=f"**SEV-{inc['sev']}** in the Control Tower" + (f": {link}" if link else ""),
+            await self.dm(uid, content=f"**{tw.sev_text(inc['sev'])}** incident in the Control Tower" + (f": {link}" if link else ""),
                           embed=e)
 
     # ---- buttons ----
@@ -532,7 +533,7 @@ class Tower(commands.Cog):
     def status_text(self, now: float) -> tuple[str, str, str]:
         rows = tw.open_list()
         if rows:
-            by = ", ".join(f"**{sum(1 for r in rows if r['sev'] == s)}** SEV-{s}" for s in (1, 2, 3)
+            by = ", ".join(f"**{sum(1 for r in rows if r['sev'] == s)}** {tw.SEV_WORD[s]}" for s in (1, 2, 3)
                            if any(r["sev"] == s for r in rows))
             waiting = [r for r in rows if r["status"] == "open"]
             old = f"\nThe oldest one waiting came in <t:{int(min(r['opened'] for r in waiting))}:R>." if waiting else ""
@@ -542,7 +543,7 @@ class Tower(commands.Cog):
         duty = crew.signed_on()
         duty_line = "**On duty:** " + (", ".join(f"<@{u}>" for u in duty[:12]) if duty else "nobody signed on")
         y = tw.yesterday(now)
-        yl = (f"Incidents: **{y['incidents']}** (resolved **{y['resolved']}**, SEV-1 **{y['sev1']}**)"
+        yl = (f"Incidents: **{y['incidents']}** (solved **{y['resolved']}**, very serious **{y['sev1']}**)"
               + (f"\nClaimed in about **{y['claim_min']}** min" if y["claim_min"] is not None else "")
               + f"\nAuto-timeouts: **{y['noise']}**\nTickets: **{y['tickets_in']}** opened, **{y['tickets_out']}** closed"
               f"\nNew QA bugs: **{y['bugs']}**\nRed hours (nobody on, last 4 weeks): {y['red']}")

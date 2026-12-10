@@ -106,7 +106,8 @@ def debrief_text(r, d: dict) -> str:
             f"**No-shows:** {people(d['no_show']) or 'none'}\n"
             f"**Finished the list:** {people(d['done']) or 'nobody'}\n"
             f"**Bugs logged ({len(d['bugs'])}):**\n{bugs}\n"
-            f"**Miles:** {people(d['earned']) or 'nobody (roll call + a bug or the list)'}")
+            f"**Got Miles:** {people(d['earned']) or 'nobody'}\n"
+            "-# You get Miles when you press **I'm here** and then log a bug or finish the list.")
 
 
 # ---------- buttons + form ----------

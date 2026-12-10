@@ -23,17 +23,17 @@ _ready = False
 # What each rank is for, in 3-5 short lines (the "your powers" screen). {days} = training length.
 POWERS = {
     "trainee": ["Your buddy shows you {shadow} real tasks, then checks {solo} you do alone.",
-                "Finish your training checks within {days} days. My Desk shows what's left.",
+                "Finish your training checks within {days} days. [[desk]] shows what is left.",
                 "Ask anything. Nobody expects you to know it yet."],
-    "junior": ["You work on your own now. Nobody has to check your work first.", "Hit your weekly goals. My Desk ticks them off as you go.",
-               "Need time off? Take leave on My Desk. Up to 14 days, you approve it yourself."],
+    "junior": ["You work on your own now. Nobody has to check your work first.", "Reach your weekly goals. [[desk]] ticks them off as you go.",
+               "Need time off? Press **Take leave** on My Desk. Up to 14 days, you approve it yourself."],
     "senior": ["You take the hard cases.", "You're a buddy now: the bot DMs you when a Trainee is yours.",
                "Show them real tasks, check the ones they do alone, press the buttons."],
     "supervisor": ["You run a crew of 3-6. Check in with each of them every week.",
                    "You say yes or no to their leave of 15 to 30 days. You also promote your Trainees to Junior "
                    "when the bot sends you a card.",
                    "You can give a Note or a Warning: `/seat warn`.",
-                   "Every Monday the bot posts your crew report in your team's supervisors channel. Press "
+                   "Every Monday the bot posts your crew report in [[leads]]. Press "
                    "**Add a note** and write one line for your Head.",
                    "Made a mistake? `/undo`. Your crew's history: `/records`."],
     "head": ["You run the team: hiring rounds, Junior → Senior, staff files.",
@@ -189,7 +189,10 @@ def powers(rank: str, team: str | None) -> list[str]:
     t = teamset.get(team, "training") if team in teamset.TEAMS else teamset.DEFAULT_TRAINING
     from . import hiring      # the wait after Fired is a hiring setting
     fired = hiring.settings()["removed_days"]
-    return [x.format(days=t["days"], shadow=t["shadow"], solo=t["solo"], fired=fired) for x in POWERS.get(rank, [])]
+    # [[desk]] and [[leads]] become channel links in cogs/mentor.py ({#key} can not sit in a .format text)
+    leads = "{#%s_leads}" % team if team in teamset.TEAMS else "{#management}"
+    return [x.format(days=t["days"], shadow=t["shadow"], solo=t["solo"], fired=fired)
+            .replace("[[desk]]", "My Desk in {#duty_board}").replace("[[leads]]", leads) for x in POWERS.get(rank, [])]
 
 
 def first_text(rank: str, team: str | None, buddy: int | None) -> str:

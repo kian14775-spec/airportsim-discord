@@ -8,7 +8,7 @@ start:
   steps_title: Your setup
   steps:
     - "The **mentor bot** DMs you a setup, one step at a time."
-    - "Lost it? **My Desk → Finish setup** sends it again."
+    - "Lost it? Open My Desk in {#duty_board} and press **Finish setup**. The bot sends it again."
     - "Everything is also here: the agreement, your profile, the handbook."
   small: "Everything opens privately. Stuck? Ask in {#crew_room}."
 
@@ -89,7 +89,7 @@ forum_guides:
     title: How the content desk works
     sections:
       - ["Send", "Post it on your account, then **Submit content** and paste the link."]
-      - ["Next", "A Supervisor approves it (shared in #socials) or DMs you why not. Sending counts as an active day."]
+      - ["Next", "A Supervisor approves it. Then the bot shares it in #socials in the main server.\nNot approved? They DM you why.\nSending counts as an active day."]
   staff_files:
     title: How staff files work
     sections:

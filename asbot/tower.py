@@ -287,6 +287,14 @@ def reporters(inc) -> list[int]:
 
 
 # ---------- paging ----------
+SEV_WORD = {1: "very serious", 2: "serious", 3: "small"}
+
+
+def sev_text(sev: int) -> str:
+    """"SEV-2 (serious)": the number alone means nothing to a new staff member."""
+    return f"SEV-{sev} ({SEV_WORD[sev]})" if sev in SEV_WORD else f"SEV-{sev}"
+
+
 def on_duty(seats: dict) -> set[int]:
     """Signed-on people with an active seat: who can be paged for an incident. For "how many are on duty" on a
     card or picture use crew.signed_on(), the same list the Ops Center shows."""

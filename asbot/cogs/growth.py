@@ -67,9 +67,11 @@ def train_card(r, for_trainee: bool) -> discord.Embed:
     if for_trainee and not st["id"]:
         linked, tz = tr.id_parts(r["user_id"])   # say which half is missing (tester 2026-12-10: "linked, but not here")
         fields.append(("ID set up", "\n".join((
-            "✓ Roblox linked" if linked else "○ Roblox: the bot has no Roblox account for you yet. Main server → "
-            "#rules-and-verify → press **Verify**, then **Link my Roblox account**.",
-            "✓ Time zone set" if tz else "○ Time zone: **My Desk → Time zone**.")), False))
+            "✓ Roblox linked" if linked else "○ Roblox: the bot has no Roblox account for you yet. Open "
+            f"{hqmod.main_link('welcome', 'rules-and-verify')} in the main server. Press **Verify**, then "
+            "**Link my Roblox account**.",
+            "✓ Time zone set" if tz else hqmod.hq_links(
+                "○ Time zone: open My Desk in {#duty_board} and press **Time zone**."))), False))
     if r["state"] == "done":
         body += (f"\n\n**Training done.** Next rank: Junior, after **{gr.settings()['trainee_green']}** green weeks. "
                  "A green week = every weekly goal on My Desk reached.")
@@ -107,7 +109,8 @@ def guide_card(team: str | None) -> discord.Embed:
     ranks = t.get("ranks") or {}
     lines = [f"**As a Trainee:** {duties.get('trainee', '')}", f"**Next, as a Junior:** {duties.get('junior', '')}",
              f"**Training:** {ranks.get('trainee', '')}",
-             "**Help:** ask your buddy first, then your Supervisor. Stuck? Raise it on My Desk."]
+             hqmod.hq_links("**Help:** ask your buddy first, then your Supervisor.\n"
+                            "Still stuck? Open My Desk in {#duty_board} and press **Raise it**.")]
     return ui.card(f"{team_name(team)} team guide", "\n\n".join(x for x in lines if not x.endswith(":** ")),
                    tone="brand")
 
@@ -182,7 +185,7 @@ def _quiz_cb(uid: int, q: dict, answers: list[int]):
         need = int(q.get("pass", 80))
         text = (f"**{score}%. Passed.**" if passed else
                 f"**{score}%.** You need **{need}%** to pass. Read your team's chapter in the Handbook again. "
-                "Then press **Take the team quiz** again (My Desk → **Training**).")
+                + hqmod.hq_links("Then open My Desk in {#duty_board}, press **Training** and take the quiz again."))
         if passed:
             crew.work(uid, "training", f"train:{uid}:quiz")
         await interaction.response.edit_message(content=text, view=None)
@@ -333,7 +336,8 @@ class Growth(commands.Cog):
         r = tr.get(uid)
         await self.dm(buddy, content=f"{intro} <@{uid}>. First they watch you do real tasks. Then they do tasks alone "
                                      "and you check them. The card below says how many. Press a button on the card "
-                                     "each time. You can open it again with **My Desk → My trainees**.",
+                                     "each time. " + hqmod.hq_links(
+                             "To open it again: My Desk in {#duty_board}, then **My trainees**."),
                       embed=train_card(r, False), view=train_view(r, False))
 
     def stop_training(self, uid: int, why: str) -> None:
@@ -458,8 +462,9 @@ class Growth(commands.Cog):
             r = tr.get(uid)
             if act == "extend":
                 await self.dm(uid, embed=ui.card("More time for your training", f"You have until <t:{int(r['due'])}:D> "
-                                                 "to finish the checks. Open **My Desk → Training** to see what is "
-                                                 "left. Ask your buddy for help!", tone="wait"))
+                                                 "to finish the checks.\n" + hqmod.hq_links(
+                    "Open My Desk in {#duty_board} and press **Training** to see what is left.\n"
+                    "Ask your buddy for help!"), tone="wait"))
             else:
                 s = seats.get(uid)
                 sup = s.manager_id if s and s.manager_id else None
@@ -572,7 +577,8 @@ class Growth(commands.Cog):
         for h in to:
             await self.dm(h, embed=ui.card(
                 "Staff of the Week: heads-up (private)",
-                f"This week's pick is <@{uid}>. It posts in #staff-news **Monday 18:00 UTC**.\n"
+                f"This week's pick is <@{uid}>.\n"
+                + hqmod.hq_links("It is posted in {#crew_notices} on **Monday at 18:00 UTC**.\n") +
                 "Nothing to do if that's fine. Skip it only for a real reason (it's saved in their staff file).",
                 tone="brand"), view=v)
 

@@ -31,7 +31,8 @@ COUNTERS = {
     "chats": ("Main-server chats", "1 counts per 2 minutes, deleted ones don't", TEAMS),
     "tickets": ("Tickets or reports handled", "closed well, or a report decided", ("support",)),
     "incidents": ("Incidents resolved", "Control Tower", ("support",)),
-    "qa_actions": ("QA actions", "bugs logged, repro checks with a note, fixes verified", ("qa",)),
+    "qa_actions": ("Bugs logged, tested or re-checked", "a bug you logged, a bug you tried with a note, a fix you "
+                   "checked", ("qa",)),
     "sessions": ("Test sessions", "on the roll call while live; only weeks with a session", ("qa",)),
     "submissions": ("Content submissions", "clips, posts, ideas sent on the content desk", ("media",)),
     "missions": ("Missions done", "missions with proof checked", TEAMS),
