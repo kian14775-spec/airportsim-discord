@@ -481,7 +481,8 @@ class Desk(commands.Cog):
         nxt = db.one("SELECT * FROM hq_leave WHERE user_id=? AND status IN ('approved','pending') AND start>? "
                      "ORDER BY start LIMIT 1", uid, today(now))
         if lv:
-            parts.append(cards.section("Leave", f"On leave until {lv['end_day']}. Nothing is expected of you."))
+            parts.append(cards.section("Leave", f"On leave until {lv['end_day']}. Nothing is expected of you.\n"
+                                                "Back early? Press **I'm back** below."))
         elif nxt:
             parts.append(cards.section("Leave", f"{nxt['start']} to {nxt['end_day']} ({nxt['status']})"))
         return parts
@@ -586,7 +587,8 @@ class Desk(commands.Cog):
             note = " Heads-up: that's your 3rd leave in 60 days, so your Supervisor sees it." if recent >= 2 else ""
             if recent >= 2:
                 await self.post_leave_card(lid, flag_only=True)
-            return f"Leave approved: {first} to {last} ({days} days). Nothing is expected of you then.{note}"
+            return (f"Leave approved: {first} to {last} ({days} days). Nothing is expected of you then.{note}\n"
+                    "Back early? Open My Desk and press **I'm back** (it replaces Take leave while you're away).")
         await self.post_leave_card(lid)
         return f"Sent for approval ({days} days goes to {'your Supervisor' if who == 'supervisor' else 'Kian'}). " \
                "You'll get the answer by DM."

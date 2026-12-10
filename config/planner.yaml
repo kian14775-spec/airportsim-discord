@@ -1,0 +1,136 @@
+# Timed plans: things the bot does by itself, once, at a set time (asbot/planner.py explains the format).
+# Staff HQ test week, 10 to 15 Dec 2026. Plan + cast: docs/testing/2026-12-10_test_week/PLAN.md.
+# Ids: Jinx 883771364408954880 · Earl 714333948817309702 · Velar 703663328949436446 · geo 1093149403029708891
+#      uhXylor 1387444570429722697 · Kian 1324764902451314698 · Dalz 1085493941853503539 · #test-week 1580496155060604950
+# After the week: delete both plans (done ids never run again, so leaving them is harmless).
+
+plans:
+  - id: tw1-cast
+    at: "2026-12-10T08:00:00Z"        # in the past = runs at the next start
+    reason: Test week cast (part 1)
+    seats:
+      - {remove: 1085493941853503539, why: mistake}                 # Dalz is not a tester; frees the Ops seat for Sunday
+      - {remove: 1324764902451314698, why: mistake, force: true}    # Kian's random Junior Support seat (he stays Director)
+      - {remove: 1387444570429722697, why: mistake}                 # uhXylor starts as a player, then applies
+      - {remove: 714333948817309702, why: mistake}                  # Earl: off Head of Support, so the Mentor starts clean...
+      - {set: 714333948817309702, team: support, rank: supervisor}  # ...as Support Supervisor
+      - {set: 883771364408954880, team: support, rank: head}        # Jinx
+      - {set: 703663328949436446, team: qa, rank: head}             # Velar (geo stays QA Trainee)
+
+  - id: tw2-cast
+    at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
+    reason: Test week cast (part 2)
+    seats:
+      - {set: 714333948817309702, rank: ops}                        # Earl: Support Supervisor -> Operations Manager
+    posts:
+      - channel: 1580496155060604950
+        pin: true
+        text: |
+          # Test week, part 2 · Sun 13 to Tue 15 Dec
+          <@883771364408954880> <@714333948817309702> <@703663328949436446> <@1093149403029708891> <@1387444570429722697>
+
+          **What the bot just changed**
+          - Earl · Support Supervisor → **Operations Manager**
+          - Everyone else keeps their seat for now. Two of you get moved by another tester today (it is on the lists).
+
+          **Same 3 rules:** no help, try to break it, PUBLIC things start with TEST. Notes go here.
+
+          **Not finished with part 1?** Finish what you still can first. If something can't be finished any more, write down what and why.
+
+          **Monday and Tuesday, everyone:** the bot does its weekly things by itself. Find them and check them:
+          - Staff of the Week
+          - the Monday reports
+          - your new weekly goals
+          - was My Desk right about your last week?
+
+          **Tuesday evening:** your last message. What was easy, what was confusing, and the 3 things you would change first.
+      - channel: 1580496155060604950
+        pin: true
+        text: |
+          ## <@714333948817309702> · Operations Manager
+          **Sunday**
+          1. The bot moved you up. Was what it told you enough to do the job?
+          2. Move geo from QA into Content, as a Junior.
+          3. geo then sends in content. Say no to one, with a reason. Say yes to one only if it is real and good: a yes is PUBLIC, it gets posted in the main server.
+          4. Open every team's supervisors channel and every team's Team Settings. Change one thing in QA's.
+
+          **Monday**
+          5. Answer every Raise it that reaches you. Pass one further up.
+          6. Find the Monday reports. Are they right? What are you asked to do with them?
+          7. Missions: look at the board. Approve one that someone finished.
+
+          **Tuesday**
+          8. Look up people from 2 different teams in Records. Undo something. Lift a wait.
+          9. Ask for 20 days of leave. Who decides for you?
+          10. Try things that aren't yours: make someone a Supervisor or a Head, remove Jinx, change your own seat.
+      - channel: 1580496155060604950
+        pin: true
+        text: |
+          ## <@883771364408954880> · Head of Support
+          **Sunday**
+          1. Earl was uhXylor's Supervisor and just moved up. Who does uhXylor report to now? Does the server show it right?
+          2. Promote uhXylor to Senior.
+          3. Team Settings: is your change from Thursday still there? Change something else.
+
+          **Monday**
+          4. Remove uhXylor's seat and pick **Fired**. Wait until uhXylor has tried to come back (it is on their list).
+          5. Then lift the wait. Then undo the removal. Did everything come back?
+          6. Find your team's Monday report. Is it right? What are you asked to do with it?
+
+          **Tuesday**
+          7. Find the whole story of uhXylor's week in Records. Is it complete and in order?
+          8. Missions: claim one, do it, send proof.
+          9. The hiring round from Thursday: did everyone who applied get an answer? Where did the old applications go?
+          10. Try things that aren't yours: put geo in Support, warn Velar, remove Earl.
+      - channel: 1580496155060604950
+        pin: true
+        text: |
+          ## <@1387444570429722697> · Support
+          **Sunday**
+          1. Your Supervisor moved up. Who is your manager now? Send them a Raise it.
+          2. Jinx promotes you to Senior. What did the bot tell you is new?
+          3. As a Senior: decide an appeal, deal with an incident card, take 3 tickets.
+
+          **Monday**
+          4. Jinx removes your seat as Fired, on purpose. What do you see? What did the bot tell you?
+          5. Try to come back: ask to rejoin, and try to apply for staff. Is it clear why not, and until when?
+          6. After Jinx fixes it: is everything back (rank, channels, your week, your staff number)?
+
+          **Tuesday**
+          7. Was My Desk right about your last week?
+          8. Missions: claim one and never finish it. What happens to it?
+      - channel: 1580496155060604950
+        pin: true
+        text: |
+          ## <@703663328949436446> · Head of QA
+          **Sunday**
+          1. geo gets moved to Content today. What happens to geo's open things in QA (bugs, training, the session)? What are you told?
+          2. Try to put geo back into QA yourself.
+          3. geo's Raise it that you never answered: where did it end up?
+
+          **Monday**
+          4. Team Settings: did Friday's change start today? Who was told?
+          5. Find your team's Monday report. Is it right with a team of one?
+          6. Get one bug all the way to the end if you haven't yet. Ask Kian to refuse one: what does QA see?
+
+          **Tuesday**
+          7. Missions: claim one, do it, send proof.
+          8. Resign with tomorrow as your last day. Then cancel it.
+          9. Try to undo something that is too old to undo.
+      - channel: 1580496155060604950
+        pin: true
+        text: |
+          ## <@1093149403029708891> · QA, then Content
+          **Sunday**
+          1. Earl moves you into Content. What did the bot tell you about the new team? What happened to your QA channels and your QA work?
+          2. Send in 2 pieces of content: one real post or clip of the game, and one bad one on purpose. What comes back for each?
+          3. Try QA things after the move: confirm a bug, join a session.
+
+          **Monday**
+          4. You changed team in the middle of a week. Is My Desk right about your week?
+          5. Missions: claim one, do it, send proof.
+
+          **Tuesday**
+          6. Resign for real, with today as your last day. What happens? What can you still see?
+          7. Then ask to come back. Who decides? Is everything back afterwards?
+          8. In the main server: /staffcheck yourself before and after.
