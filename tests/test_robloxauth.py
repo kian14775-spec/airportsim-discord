@@ -23,7 +23,7 @@ def setup_env(**over):
     os.environ.update({**ENV, **over})
 
 
-def test_configured_needs_all_three_and_railway_domain_works():
+def test_configured_needs_id_and_address_but_no_secret():
     setup_env()
     assert ra.configured() and ra.redirect_uri() == "https://bot.example.app/roblox/callback"
     os.environ.pop("PUBLIC_URL")
@@ -31,6 +31,8 @@ def test_configured_needs_all_three_and_railway_domain_works():
     os.environ["RAILWAY_PUBLIC_DOMAIN"] = "asbot-production.up.railway.app"
     assert ra.configured() and ra.redirect_uri() == "https://asbot-production.up.railway.app/roblox/callback"
     os.environ.pop("ROBLOX_CLIENT_SECRET")
+    assert ra.configured()                       # PKCE stands in for the secret: the bot needs none
+    os.environ.pop("ROBLOX_CLIENT_ID")
     assert not ra.configured()
 
 
@@ -75,6 +77,9 @@ class FakeResp:
     async def json(self):
         return self.data
 
+    async def text(self):
+        return str(self.data)
+
     async def __aenter__(self):
         return self
 
@@ -100,6 +105,11 @@ def test_who_reads_id_and_name():
     s = FakeSession(info={"sub": "1234567", "preferred_username": "Builderman", "name": "Bob"})
     assert asyncio.run(ra.who(s, "code1", "ver1")) == (1234567, "Builderman")
     assert s.sent["code_verifier"] == "ver1" and s.sent["grant_type"] == "authorization_code"
+    assert s.sent["client_secret"] == "shh"
+    os.environ.pop("ROBLOX_CLIENT_SECRET")       # no secret set: none is sent, the code verifier does the job
+    s = FakeSession(info={"sub": "1234567", "preferred_username": "Builderman"})
+    assert asyncio.run(ra.who(s, "code1", "ver1")) == (1234567, "Builderman")
+    assert "client_secret" not in s.sent and s.sent["code_verifier"] == "ver1" and s.sent["client_id"] == "123"
     assert asyncio.run(ra.who(FakeSession(token_status=400), "c", "v")) is None
     assert asyncio.run(ra.who(FakeSession(info={"name": "no sub"}), "c", "v")) is None
 
@@ -141,6 +151,34 @@ def test_callback_page_cancel_expired_and_success():
         if core._session:
             await core._session.close()
     asyncio.run(go())
+
+
+def test_link_button_signs_in_testers_and_tells_the_rest_it_is_paused():
+    """2026-12-10: Roblox hides About text from bots, so no member is ever handed a code again."""
+    from types import SimpleNamespace
+    from unittest import mock
+    from asbot.cogs import verify
+    setup_env()
+    assert not hasattr(verify, "UsernameModal") and "code" not in verify.PAUSED.split("old way")[0]
+
+    def inter(uid):
+        sent = []
+
+        async def send_message(*a, **kw):
+            sent.append((a, kw))
+        return SimpleNamespace(user=SimpleNamespace(id=uid), is_expired=lambda: False, sent=sent,
+                               response=SimpleNamespace(send_message=send_message))
+
+    with mock.patch.object(verify, "cfg", lambda: {"verify": {"oauth": False, "oauth_testers": [42]}}):
+        a, b = inter(7), inter(42)
+        asyncio.run(verify.ask_link(a))
+        asyncio.run(verify.ask_link(b))
+    (args, kw), = a.sent
+    assert args == (verify.PAUSED,) and kw == {"ephemeral": True}
+    (args, kw), = b.sent
+    buttons = kw["view"].children
+    assert len(buttons) == 1 and buttons[0].url.startswith(ra.AUTH_URL) and kw["ephemeral"]
+    verify.WAITING.clear()
 
 
 if __name__ == "__main__":

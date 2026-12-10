@@ -26,13 +26,15 @@ welcome:
     Play the game: https://www.roblox.com/games/96895507707354
     Roblox group: https://www.roblox.com/communities/35719109
 
-# Verify (cogs/verify.py + asbot/robloxauth.py). Sign in with Roblox shows only when the Roblox OAuth app is set
-# up (Railway: ROBLOX_CLIENT_ID, ROBLOX_CLIENT_SECRET, a public domain). Until Roblox reviews the app it is
-# private (max 10 different people) -> only oauth_testers see it. After the review: oauth: true = everyone.
-# The code-in-About way always stays as "Other way" (under-13 Roblox accounts can't use Roblox sign-in).
+# Verify (cogs/verify.py + asbot/robloxauth.py). The only way to link is Sign in with Roblox (Railway:
+# ROBLOX_CLIENT_ID + the public domain). Until Roblox reviews the app it is private (max 10 different
+# people) -> only oauth_testers can link; everyone else is told linking is paused. After the review:
+# oauth: true = everyone. The code-in-About way is gone (Roblox hides About text from bots since 2026-08).
 verify:
   oauth: false
-  oauth_testers: [1324764902451314698]   # Kian
+  # Kian + the 5 test-week staff (their training needs a Roblox link): Jinx, Earl, Velar, geo, uhXylor
+  oauth_testers: [1324764902451314698, 883771364408954880, 714333948817309702, 703663328949436446,
+                  1093149403029708891, 1387444570429722697]
 
 # Ping roles in the roles menu (layout role keys)
 ping_roles:

@@ -1,28 +1,29 @@
 """Roblox verify, the #rules-and-verify card (welcome, rules, verify + ping menus).
 
-Verify, two ways (both end in link_member: link saved, Traveler, Unverified off, nickname = Roblox name):
-  * Sign in with Roblox (asbot/robloxauth.py + cogs/webauth.py): 2 clicks, no codes. Shown when the Roblox app is
-    set up (testers only until Roblox reviews it: config `verify`).
-  * Other way: Roblox username -> short code -> paste it in the Roblox profile About -> bot checks it. Always there
-    (under-13 Roblox accounts can't use Roblox sign-in).
+Verify = Sign in with Roblox (asbot/robloxauth.py + cogs/webauth.py): 2 clicks, no codes. It ends in link_member:
+link saved, Traveler, Unverified off, nickname = Roblox name. Until Roblox has reviewed the app only the people in
+config `verify.oauth_testers` can use it (Roblox allows 10); everyone else is told linking is paused (PAUSED).
+
+The old way (a code pasted in the Roblox profile About) is gone: since August 2026 Roblox no longer shows About
+text to bots, so the bot could never see the code ("it says it can't see it", 2026-12-10). Roblox accounts under 13
+can't use Sign in with Roblox; they need another way (an in-game code is the plan, not built).
 """
 from __future__ import annotations
-
-import random
 
 import discord
 from discord.ext import commands
 
 from .. import cards, db, robloxauth, timeline, ui
-from ..core import (cfg, channel, embed, log_card, log_staff, main_guild_id, role, role_named, roblox_headshot,
-                    roblox_user, roblox_user_by_name)
+from ..core import cfg, channel, embed, log_card, log_staff, main_guild_id, role, role_named, roblox_headshot
 from ..panels import drop_panel
 
 WAITING: dict[str, discord.Interaction] = {}   # sign-in state -> the private "Link your Roblox" reply (15 min max)
 
-WORDS = ["runway", "taxi", "gate", "cabin", "jet", "tower", "cargo", "radar", "flaps", "pilot",
-         "hangar", "apron", "boarding", "terminal", "jetway", "cockpit", "landing", "takeoff"]
-CODE_TTL = 30 * 60
+PAUSED = ("**Linking is paused for a few days.**\n"
+          "Roblox closed the old way (a code in your About), so the bot can't read that code anymore.\n"
+          "The new way is **Sign in with Roblox**: 2 clicks, no codes. It is waiting for Roblox's approval.\n\n"
+          "You don't need a link to use the server: every channel is open to you already. "
+          "Press **Link Roblox** again in a few days.")
 
 
 async def apply_verified(member: discord.Member, roblox_id: int, roblox_name: str) -> list[str]:
@@ -47,23 +48,16 @@ async def apply_verified(member: discord.Member, roblox_id: int, roblox_name: st
 
 
 class CheckView(discord.ui.View):
+    """The "check now" button under an old code card. Codes are gone: it leads to the way that works now."""
+
     def __init__(self):
         super().__init__(timeout=None)
 
     @discord.ui.button(label="I've added it, check now", style=discord.ButtonStyle.success,
                        custom_id="asbot:verify:check")
     async def check(self, interaction: discord.Interaction, _):
-        row = db.one("SELECT * FROM pending_verify WHERE discord_id=?", interaction.user.id)
-        if not row or db.now() - row["created"] > CODE_TTL:
-            return await interaction.response.send_message(
-                "That code expired. Press Verify again for a new one.", ephemeral=True)
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        user = await roblox_user(row["roblox_id"])
-        if not user or row["code"].lower() not in (user.get("description") or "").lower():
-            return await interaction.followup.send(
-                f"I can't see `{row['code']}` in **{row['roblox_name']}**'s About yet. Save your profile, "
-                "wait a few seconds and press the button again.", ephemeral=True)
-        await finish_link(interaction, row["roblox_id"], row["roblox_name"])
+        db.run("DELETE FROM pending_verify WHERE discord_id=?", interaction.user.id)
+        await ask_link(interaction)
 
 
 async def link_member(client, member: discord.Member, roblox_id: int, roblox_name: str, via: str) -> list[str]:
@@ -91,12 +85,6 @@ async def verified_embed(roblox_id: int, roblox_name: str, problems: list[str], 
     return e
 
 
-async def finish_link(interaction: discord.Interaction, roblox_id: int, roblox_name: str):
-    problems = await link_member(interaction.client, interaction.user, roblox_id, roblox_name, "code in About")
-    e = await verified_embed(roblox_id, roblox_name, problems, " You can remove the code from your About now.")
-    await interaction.followup.send(embed=e, ephemeral=True)
-
-
 async def oauth_done(client, member: discord.Member, roblox_id: int, roblox_name: str, state: str) -> None:
     """Called by the web page after Roblox said who they are. Turns their private reply into the ✅ card."""
     inter = WAITING.pop(state, None)
@@ -108,22 +96,13 @@ async def oauth_done(client, member: discord.Member, roblox_id: int, roblox_name
             pass                                  # reply older than 15 min or dismissed: the welcome DM still went
 
 
-class OtherWayButton(discord.ui.Button):
-    def __init__(self):
-        super().__init__(label="Other way (code in your Roblox bio)", style=discord.ButtonStyle.secondary)
-
-    async def callback(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(UsernameModal())
-
-
 async def ask_link(interaction: discord.Interaction) -> None:
-    """Sign in with Roblox when it's on for this member, else straight to the code-in-About form."""
+    """The private Sign in with Roblox card, or the "paused" note for people who can't use it yet."""
     if not robloxauth.offered_to(interaction.user.id, cfg().get("verify")):
-        return await interaction.response.send_modal(UsernameModal())
+        return await interaction.response.send_message(PAUSED, ephemeral=True)
     url, state = robloxauth.start(interaction.user.id, db.now())
     v = discord.ui.View(timeout=robloxauth.TTL)
     v.add_item(discord.ui.Button(label="Sign in with Roblox", url=url))
-    v.add_item(OtherWayButton())
     e = embed("Link your Roblox",
               "**1.** Press **Sign in with Roblox** (it opens roblox.com)\n"
               "**2.** Press **Allow**\n"
@@ -152,28 +131,6 @@ async def welcome_dm(member: discord.Member) -> None:
         await member.send(view=view, files=cards.files_for("welcome"))
     except discord.HTTPException:
         pass
-
-
-class UsernameModal(discord.ui.Modal, title="Verify with Roblox"):
-    username = discord.ui.TextInput(label="Your Roblox username", min_length=3, max_length=20,
-                                    placeholder="Builderman")
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        user = await roblox_user_by_name(self.username.value.strip())
-        if not user:
-            return await interaction.followup.send("I couldn't find that Roblox username. Check the spelling, or "
-                                                   "try again in a minute if Roblox is slow.", ephemeral=True)
-        code = f"ASIM-{random.choice(WORDS)}-{random.randint(1000, 9999)}"
-        db.run("INSERT INTO pending_verify VALUES(?, ?, ?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET "
-               "roblox_id=excluded.roblox_id, roblox_name=excluded.roblox_name, code=excluded.code, "
-               "created=excluded.created", interaction.user.id, user["id"], user["name"], code, db.now())
-        e = embed(f"Almost there, {user['name']}",
-                  f"1. Open your [Roblox profile](https://www.roblox.com/users/{user['id']}/profile) "
-                  "and edit **About**.\n"
-                  f"2. Paste this code anywhere in it and save:\n```{code}```"
-                  "3. Press the button below.\n\nThe code works for 30 minutes.")
-        await interaction.followup.send(embed=e, view=CheckView(), ephemeral=True)
 
 
 async def start_verify(interaction: discord.Interaction):
