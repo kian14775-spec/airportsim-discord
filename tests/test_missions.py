@@ -108,6 +108,29 @@ def mk(kind="ticket", key="ticket:1"):
     return ms.add(key, kind, "A mission", at=NOW)
 
 
+def test_a_claimed_mission_says_what_to_do_and_where():
+    """Tester finding 2026-12-10: "I accepted a mission, where do I see it, it didn't give directions"."""
+    fresh()
+    db.run("INSERT INTO tickets(id, user_id, thread_id, topic, created) VALUES(7, 1, 5550001, 'help', ?)", NOW)
+    db.run("INSERT INTO qa_bugs(id, title, body, source, reporter_id, repro, created, updated, state_at, thread_id) "
+           "VALUES(9, 'x', 'x', 'tester', 1, '[2]', ?, ?, ?, 5550002)", NOW, NOW, NOW)
+    t = ms.add("ticket:7", "ticket", "Ticket #7 waiting 17 h", at=NOW)
+    r = ms.add("repro:9", "repro", "Reproduce QA-9: x", at=NOW)
+    c = ms.add("clip:1", "clip", "Clip: new lights", link="https://discord.com/x", at=NOW)
+    assert ms.link_of(ms.get(t)) == "<#5550001>" and ms.link_of(ms.get(r)) == "<#5550002>"
+    assert "<#5550001>" in ms.howto(ms.get(t)) and "**Proof:** the ticket number" in ms.howto(ms.get(t))
+    assert ms.howto(ms.get(r)).startswith("**In the game:**") and "<#5550002>" in ms.howto(ms.get(r))
+    assert "https://discord.com/x" in ms.howto(ms.get(c)) and "**In the game:**" in ms.howto(ms.get(c))
+    assert set(ms.HOWTO) == set(ms.KINDS), "every kind has directions"
+    lost = ms.add("ticket:404", "ticket", "Ticket #404 waiting 6 h", at=NOW)
+    assert ms.link_of(ms.get(lost)) is None and "{link}" not in ms.howto(ms.get(lost))
+    cog = NS(dirty=lambda: None)
+    said = run(mmod.Missions.claim(cog, NS(id=A), t))
+    assert "Ticket #7" in said and "<#5550001>" in said and "**Proof:**" in said and "My Desk → Missions" in said
+    card = mmod.Missions.desk_card(cog, A)
+    assert "<#5550001>" in card.fields[0].value and "**Proof:**" in card.fields[0].value, "Yours shows the directions"
+
+
 def test_claim_rules():
     fresh()
     m1 = mk()

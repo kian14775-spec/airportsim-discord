@@ -17,6 +17,12 @@ plans:
       - {set: 883771364408954880, team: support, rank: head}        # Jinx
       - {set: 703663328949436446, team: qa, rank: head}             # Velar (geo stays QA Trainee)
 
+  - id: tw-geo-training
+    at: "2026-12-10T09:00:00Z"
+    reason: "Test week: geo's buddy (Velar) is away"
+    training:
+      - {user: 1093149403029708891, checks: true}                   # start it if it's off + the buddy's part; sign-off stays Velar's
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

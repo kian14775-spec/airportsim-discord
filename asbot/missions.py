@@ -198,6 +198,44 @@ def sync(found: list[dict], t: float | None = None) -> tuple[list[int], list[int
     return made, closed
 
 
+# What to do + what to send as proof, per kind ({link} = where it is). QA and Content jobs happen in the game.
+HOWTO = {
+    "ticket": "A player's ticket nobody answered yet. Open it{link}, take it and reply.\n**Proof:** the ticket number.",
+    "faq": "Players keep asking this and there is no ready answer. Write a short one.\n**Proof:** paste your answer.",
+    "player_bug": "**In the game:** try what the player describes{link}, then press Reproduced or Can't reproduce on "
+                  "the post.\n**Proof:** your device and what happened.",
+    "repro": "**In the game:** follow the steps on the bug{link}, then press I can reproduce or Can't on it.\n"
+             "**Proof:** your device and what happened.",
+    "verify": "**In the game:** check that the fix works{link}, then press the re-test button on the bug.\n"
+              "**Proof:** your device and what happened.",
+    "clip": "**In the game:** record a short clip of this update{link}, post it on your account, then press Submit "
+            "content on the Content desk.\n**Proof:** the link to your post.",
+}
+
+
+def link_of(m) -> str | None:
+    """Where the job is: the mission's own link, else the ticket's / bug's post in Staff HQ."""
+    if m["link"]:
+        return m["link"]
+    kind, _, ref = m["key"].partition(":")
+    try:
+        if kind == "ticket":
+            r = db.one("SELECT thread_id FROM tickets WHERE id=?", int(ref))
+        elif kind in ("repro", "verify"):
+            r = db.one("SELECT thread_id FROM qa_bugs WHERE id=?", int(ref))
+        else:
+            return None
+    except Exception:  # noqa: BLE001  (no such table in a test db)
+        return None
+    return f"<#{r['thread_id']}>" if r and r["thread_id"] else None
+
+
+def howto(m) -> str:
+    """The directions for one mission: what to do, where, and what counts as proof."""
+    link = link_of(m)
+    return HOWTO.get(m["kind"], m["body"] or "").format(link=f" ({link})" if link else "")
+
+
 def not_by(m) -> list[int]:
     """People who may not take a mission (the bug's reporter and the tester who already reproduced it)."""
     if m["kind"] != "repro":

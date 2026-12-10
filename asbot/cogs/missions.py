@@ -211,9 +211,9 @@ class Missions(commands.Cog):
         lines = []
         for m in mine:
             state = "waiting for a check" if m["status"] == "proof" else f"proof due <t:{int(m['claimed_at'] + ms.settings()['claim_hours'] * 3600)}:R>"
-            lines.append(f"**{m['title']}** · {m['pts']} Miles · {state}")
-        fields = [("Yours", "\n".join(lines) or "None yet. Claim one below.", False)]
-        open_lines = [f"· {m['title']} · {m['pts']} Miles" + (f" · {m['link']}" if m["link"] else "") for m in board[:10]]
+            lines.append(f"**{m['title']}** · {m['pts']} Miles · {state}\n{ms.howto(m)}")
+        fields = [("Yours", "\n\n".join(lines)[:1024] or "None yet. Claim one below.", False)]
+        open_lines = [f"· {m['title']} · {m['pts']} Miles" + (f" · {ln}" if (ln := ms.link_of(m)) else "") for m in board[:10]]
         if len(board) > 10:
             open_lines.append(f"…and {len(board) - 10} more")
         fields.append((f"Open for {team_name(s.team if s else None)} ({len(board)})",
@@ -232,8 +232,8 @@ class Missions(commands.Cog):
             return err
         self.dirty()
         m = ms.get(mid)
-        extra = f" Start here: {m['link']}" if m["link"] else ""
-        return f"It's yours for 48 h: **{m['title']}**.{extra} When it's done, open Missions again and send proof."
+        return (f"It's yours for 48 h: **{m['title']}**\n{ms.howto(m)}\n\n"
+                "Find it again any time: **My Desk → Missions → Yours**. Done? Send proof from there.")
 
     async def proof(self, user: discord.abc.User, mid: int, text: str) -> str:
         err = ms.send_proof(mid, user.id, text)
