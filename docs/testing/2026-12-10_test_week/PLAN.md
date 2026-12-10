@@ -28,10 +28,16 @@ The brief: `part1_messages.txt` (8 posts, pinned in #test-week). Part 2: `config
 | 13 | `/hiring open` refusal did not say which team was picked or what to pick (Jinx was refused as Head of Support, most likely with another team chosen). | FIXED: names the team and tells a Head which one is theirs |
 | 14 | Training "ID set up" stayed open for geo: verified by Bloxlink, so the bot had no Roblox account, and its Verify button said "already verified, nothing to do". | FIXED: Verify says the account is still missing (button is now the main one), the training card names the missing half and where to press |
 | 15 | A Trainee is stuck when the only person above them is away (geo waited on Velar for the buddy checks). The bot only swaps a buddy after 3 quiet days. | Worked around: a plan step did the buddy's part as the Director. Sign-off still needs Velar or Kian. The gap itself is open |
-| 16 | Team Settings card was shorthand ("shadow 2 · solo 3 · no quiz", "chapter 0 words"), unreadable for a new Head (Jinx). | FIXED: full sentences, one section per topic. A sweep of all other staff cards is in `card_text_review.md` |
+| 16 | Team Settings card was shorthand ("shadow 2 · solo 3 · no quiz", "chapter 0 words"), unreadable for a new Head (Jinx). | FIXED: full sentences, one section per topic. About 40 more staff card texts were rewritten the same way (commit 18c615e) |
 | 17 | A new seat shows no roles until the person signs the Crew Agreement, and the one who assigned it was not told (Kian saw "seat gives no roles"). | By design; the `/seat set` reply now says so. Earl has still not signed |
 | 18 | 13 old hub roles still sat in Staff HQ. | 7 dead ones deleted (backup in `backups/`). 6 still open the OLD HUB channels for 21 current staff: Kian's call, they are planned to go at launch |
 | 11 | The first brief was too heavy: a 4-line note template and 12 tasks each at once ("lots of tasks", "I feel stupid"). Two testers also thought they had to test in the game. | FIXED: brief v2, split by day, notes in plain words, "this server, not the game" |
+| 19 | Slow buttons and forms: `/seat set` showed "the application did not respond" (Jinx). 36 handlers did slow work before answering. | FIXED for the 21 in Staff HQ (answer first, then work). 15 in the main server are open |
+| 20 | Cards packed facts into one dotted row ("0 applied of 150 max · 0 shortlisted · ..."); staff log cards were one long line. | FIXED: one fact per line on the hiring round, applicant, votes, ranking, Records, Your day, missions, Team Settings history; staff log cards have a heading and one line per fact |
+| 21 | My Desk was a wall of text with day marks. | FIXED: a picture drawn fresh on every open (day tiles, a bar per weekly number, Miles, green weeks) |
+| 22 | A tester who is away blocks the others (uhXylor at school could not apply, so Jinx could not test review to hire). | FIXED: plan step `apply` lets the bot stand in (application filed like the real form, answers say TEST; the bot also answers in the interview thread, and the away person is not pinged). Kian's rule: the bot fills in wherever someone is away |
+| 23 | `/hiring open` did not say what happens next (Jinx asked "then I need to hire? and done?"). | FIXED: the reply lists the 4 steps with the button names; the **?** on the round card explains 5 steps |
+| 24 | Ops Center hour chart missed a shift in the first 10 minutes of a new hour. | FIXED (counted hour by hour) |
 
 ## 3. The cast
 
@@ -115,8 +121,12 @@ Why Jinx is the Head: every Support path starts with the Head (the hiring round 
 - 08:38 UTC: plan `tw-geo-training` did geo's 5 buddy checks. Left for geo: link Roblox with the bot. Left for Velar: the sign-off.
 - 08:4x UTC: bot posted "Fixed from your notes" in #test-week (findings 10, 12, 14, 16).
 - Main server roles: nothing to delete. The dead ones went on 2026-12-05; every role left is in the layout or used by the bot (Ticket Blacklisted, Airport VIP, Partner, the admin role `*`).
+- 08:50 UTC: plan `tw-uhxylor-reset` took uhXylor's seat back so the hiring round gets tested the real way.
+- 08:54 UTC: Jinx opened the Support round (1 seat, 1 day). She called the new reply "perfect, everything is understandable".
+- 09:04 UTC: plan `tw-uhxylor-apply`: the bot applied for uhXylor (at school). Jinx was told at 09:12 to review, close, shortlist, interview and hire it. Earl is away too; his vote is not needed.
+- Deploys today: 849646a, f443728, 56e81cd, 59edeea, 7af3356, 18c615e, 37cacef, ef12aeb (all on master).
 
 ## 7. After the week
 - `hq.hiring.announce` back to true. Decide if `crew_work` stays on (it is a launch switch).
-- Delete #test-week (after saving the notes) and the two plans in `config/planner.yaml`.
+- Delete #test-week (after saving the notes) and the plans in `config/planner.yaml`.
 - Every seat change of the week can be undone for 7 days with `/undo` (records keep them).
