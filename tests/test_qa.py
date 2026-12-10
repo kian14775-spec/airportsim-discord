@@ -181,7 +181,8 @@ def test_send_to_qa_from_a_ticket_once():
     text = asyncio.run(c.from_ticket(t, "Plane falls through the runway\nat La Palma", "PLQ", NS(id=SENIOR)))
     assert text.startswith("Sent to QA as QA-")
     r = qa.by_thread(0) or qa.get(int(text.split("QA-")[1].split(".")[0]))
-    assert r["source"] == "ticket" and r["reporter_id"] == 900 and r["title"] == "Plane falls through the runway"
+    assert r["source"] == "ticket" and r["reporter_id"] == 900 and r["title"].startswith("Plane falls through the runway")
+    assert r["body"].startswith("**What the player said**") and "**Where:** La Palma" in r["body"], r["body"]
     assert asyncio.run(c.from_ticket(t, "x", "", NS(id=SENIOR))).startswith("Already sent")
     assert any(isinstance(x, tk.TicketButton) and x.action == "qa" for x in tk.staff_view(
         {"id": 1, "topic": "bug", "user_id": 900}).children)
@@ -311,6 +312,75 @@ def test_import_v3_once():
     assert names(qa.get(ids[0])) == {"New", "Retest"} and names(qa.get(ids[2])) == {"New", "From players"}
     db.run("UPDATE qa_bugs SET state='reproduced' WHERE id=?", ids[0])
     assert names(qa.get(ids[0])) == {"Reproduced"}                   # reproduced: no longer "Retest"
+
+
+def test_send_to_qa_checks_writes_and_copies_screenshots():
+    """Kian, 2026-12-10 ("Yes, add it"): Send to QA works like Send to devs. The bot checks it is a game bug, writes
+    the report and copies the member's screenshots. A question is not sent by itself; money and exploits go to devs."""
+    fresh()
+    c, _ = make_cog()
+    c.forum = lambda: object()
+    posted, replies, notes = [], [], []
+
+    async def post_bug(bid, files=()):
+        posted.append((bid, list(files)))
+        return NS(mention="#post")
+    c.post_bug = post_bug
+    story = {"said": "the baggage cart falls through the floor at la palma on mobile", "shots": ["A", "B"]}
+
+    async def ticket_story(t):
+        return story["said"], story["shots"]
+
+    async def shot_files(shots):
+        return [f"FILE-{s}" for s in shots]
+    dev = NS(ticket_story=ticket_story, shot_files=shot_files)
+    tcog = NS(may_handle=lambda u, t: None)
+    c.bot = NS(get_cog=lambda n: {"DevDesk": dev, "Tickets": tcog}.get(n))
+    db.run("DELETE FROM tickets")
+    tid = db.run("INSERT INTO tickets(user_id, topic, status, created, thread_id) VALUES(900,'bug','open',?,77)",
+                 db.now())
+    tk.set_card(tid, problem=story["said"], profile={"roblox": {"id": 9, "name": "pilot"}})
+
+    async def chan_send(*a, **k):
+        notes.append(a[0])
+    it = NS(user=NS(id=SENIOR, mention=f"<@{SENIOR}>"), response=NS(is_done=lambda: False, defer=mock.AsyncMock()),
+            followup=NS(send=mock.AsyncMock(side_effect=lambda *a, **k: replies.append((a, k)))),
+            channel=mock.Mock(spec=discord.Thread, send=chan_send))
+
+    def words(view):
+        return " ".join(i.content for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay))
+
+    async def run():
+        await c.send_from_ticket(it, tid)
+        text = replies[-1][0][0]
+        assert text.startswith("Sent to QA as QA-") and "**2** screenshots" in text, text
+        bid, files = posted[-1]
+        r = qa.get(bid)
+        assert files == ["FILE-A", "FILE-B"] and r["reporter_id"] == 900 and r["source"] == "ticket"
+        assert r["body"].startswith("**What the player said**") and "**Area:** Ground crew" in r["body"], r["body"]
+        assert "**Device:** Mobile" in r["body"] and "pilot" in r["body"] and "**Screenshots:** **2**" in r["body"]
+        assert notes and notes[-1].startswith(f"<@{SENIOR}>: Sent to QA as QA-")
+        await c.send_from_ticket(it, tid)
+        assert replies[-1][0][0].startswith("Already sent") and len(posted) == 1
+
+        # a question: not sent, the card says why and what to do; one press sends it anyway
+        tid2 = db.run("INSERT INTO tickets(user_id, topic, status, created, thread_id) VALUES(901,'bug','open',?,78)",
+                      db.now())
+        story["said"], story["shots"] = "how do i get the bigger planes in the game", []
+        await c.send_from_ticket(it, tid2)
+        gate = replies[-1][1]["view"]
+        assert "Not sent to QA" in words(gate) and "Answer the member yourself" in words(gate) and len(posted) == 1
+        assert f"asbot:qag:{tid2}" in [getattr(i, "custom_id", None) for i in gate.walk_children()]
+        await c.send_from_ticket(it, tid2, force=True)
+        assert len(posted) == 2 and "**Bot check:**" in qa.get(posted[-1][0])["body"]
+
+        # money and exploits never go to the QA board
+        tid3 = db.run("INSERT INTO tickets(user_id, topic, status, created, thread_id) VALUES(902,'bug','open',?,79)",
+                      db.now())
+        story["said"] = "someone is using exploits to fly around the airport"
+        await c.send_from_ticket(it, tid3, force=True)
+        assert "Send to devs" in words(replies[-1][1]["view"]) and len(posted) == 2
+    asyncio.run(run())
 
 
 if __name__ == "__main__":

@@ -421,16 +421,7 @@ class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
             qcog = interaction.client.get_cog("QA")
             if qcog is None:
                 return await interaction.response.send_message("QA isn't running.", ephemeral=True)
-            await interaction.response.defer(ephemeral=True, thinking=True)
-            d = card_data(t["id"])
-            text = await qcog.from_ticket(t, d.get("problem", ""), d.get("extra", ""), member or interaction.user)
-            await interaction.followup.send(text, ephemeral=True)
-            if text.startswith("Sent to QA") and isinstance(interaction.channel, discord.Thread):
-                try:
-                    await interaction.channel.send(f"🧪 {(member or interaction.user).mention}: {text}",
-                                                   allowed_mentions=discord.AllowedMentions.none())
-                except discord.HTTPException:
-                    pass
+            await qcog.send_from_ticket(interaction, t["id"])   # one press: checked, written and sent by the bot
         elif self.action == "close":
             await interaction.response.send_message("Asked the member if it's solved. It closes when they "
                                                     "confirm, or by itself in 24 hours.")
@@ -1165,6 +1156,8 @@ class Tickets(commands.Cog):
                                      "**Close now**: closes it and asks you how it was solved.\n"
                                      "**Send to devs**: for game bugs. One press: the bot checks it, writes the "
                                      "report and adds the screenshots. News comes back here.\n"
+                                     "**Send to QA** (bug tickets): the same one press, for a bug the testers "
+                                     "should try to repeat first.\n"
                                      "**Take over**: you take the chat from the Support Agent.\n"
                                      "**Save fix as answer**: saves your fix so the bot can give it next time.\n"
                                      "**Set priority**: a menu to mark the ticket low, normal or urgent."),

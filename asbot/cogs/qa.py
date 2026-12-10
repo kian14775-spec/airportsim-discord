@@ -16,7 +16,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, devboard as dv, points, qa, ui
+from .. import cards, crew, db, devboard as dv, devdraft, devgate, points, qa, ui
 from ..core import cfg, channel, guarded, log, main_guild_id
 from . import hq as hqmod
 
@@ -276,6 +276,34 @@ class LogModal(discord.ui.Modal, title="Report a bug"):
                                         ephemeral=True)
 
 
+def qa_gate_view(tid: int, chk: devgate.Check) -> cards.CardView:
+    """What staff see when the bot does not send a ticket to QA by itself: why, and what to do instead."""
+    return cards.CardView(cards.container(
+        cards.title("Not sent to QA", chk.why),
+        cards.section("QA testers only get", "- game bugs that a tester can try to repeat"),
+        cards.section("What to do", devgate.todo(chk, "Send to QA")),
+        cards.divider(),
+        cards.row(QAGateButton(tid)),
+        cards.small("Sure it is a game bug? One press sends it. The bot writes the report.")))
+
+
+class QAGateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qag:(?P<tid>\d+)"):
+    """On the "Not sent to QA" card: staff know better than the bot's word rules, so one press still sends it."""
+
+    def __init__(self, tid: int):
+        super().__init__(discord.ui.Button(label="It is a game bug", style=discord.ButtonStyle.secondary,
+                                           custom_id=f"asbot:qag:{tid}"))
+        self.tid = tid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["tid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: QA = interaction.client.get_cog("QA")
+        await cog.send_from_ticket(interaction, self.tid, force=True)
+
+
 class LogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qalog"):
     def __init__(self):
         super().__init__(discord.ui.Button(label="Report a bug", style=discord.ButtonStyle.primary,
@@ -296,7 +324,7 @@ class QA(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         qa.tables()
-        bot.add_dynamic_items(QAButton, SevButton, LogButton)
+        bot.add_dynamic_items(QAButton, SevButton, LogButton, QAGateButton)
         self.loop.start()
 
     def cog_unload(self):
@@ -442,21 +470,69 @@ class QA(commands.Cog):
                 if m:
                     points.award(m, "bug_fixed", f"qafixed:{bid}:{t}", note=r["title"][:80])
 
-    async def from_ticket(self, t, problem: str, extra: str, by: discord.abc.User) -> str:
-        """Send to QA on a player's ticket: a bug card with the player as the reporter."""
+    async def send_from_ticket(self, it: discord.Interaction, tid: int, force: bool = False) -> None:
+        """The **Send to QA** press on a ticket: the bot checks it is a game bug, writes the report from what the
+        member wrote and copies their screenshots. Nobody types anything (same as Send to devs)."""
+        from . import tickets as tk
+        if not it.response.is_done():
+            await it.response.defer(ephemeral=True, thinking=True)
+        t = tk.ticket(tid)
+        tk_cog = self.bot.get_cog("Tickets")
+        if t is None or tk_cog is None:
+            return await it.followup.send("That ticket is gone.", ephemeral=True)
+        no = tk_cog.may_handle(it.user, t)
+        if no:
+            return await it.followup.send(no, ephemeral=True)
+        old = db.kv_get(f"ticket_qa:{tid}")
+        if old and qa.get(old):
+            return await it.followup.send(f"Already sent as {qa.code(old)}.", ephemeral=True)
+        dev = self.bot.get_cog("DevDesk")
+        d = tk.card_data(tid)
+        if dev is not None:
+            said, shots = await dev.ticket_story(t)
+        else:
+            said, shots = "\n".join(str(d.get(k) or "").strip() for k in ("problem", "extra")).strip(), []
+        chk = devgate.check(said)
+        if chk.kind in ("purchase", "exploit"):          # never on the QA board: money and exploits stay with the devs
+            return await it.followup.send(view=cards.CardView(cards.container(
+                cards.title("Not sent to QA", chk.why),
+                cards.section("What to do", "1. Press **Send to devs** on this ticket.\n"
+                                            "2. The developers get it in private. QA testers do not see it."))),
+                ephemeral=True)
+        if not chk.ok and not force:
+            return await it.followup.send(view=qa_gate_view(tid, chk), ephemeral=True)
+        files = await dev.shot_files(shots) if dev is not None else []
+        prof = (d.get("profile") or {}).get("roblox") or {}
+        player = f"{prof.get('name')} (`{prof['id']}`)" if prof.get("id") else ""
+        note = "" if chk.ok else f"**Bot check:** it did not look like a game bug. <@{it.user.id}> sent it anyway."
+        text = await self.from_ticket(t, said, "", it.user, files=files, player=player, note=note)
+        await it.followup.send(text, ephemeral=True)
+        if text.startswith("Sent to QA") and isinstance(it.channel, discord.Thread):
+            try:
+                await it.channel.send(f"{it.user.mention}: {text}", allowed_mentions=NONE)
+            except discord.HTTPException:
+                pass
+
+    async def from_ticket(self, t, problem: str, extra: str, by: discord.abc.User, files=(), player: str = "",
+                          note: str = "") -> str:
+        """A player's ticket becomes a bug card with the player as the reporter. The bot writes the report."""
         old = db.kv_get(f"ticket_qa:{t['id']}")
         if old and qa.get(old):
             return f"Already sent as {qa.code(old)}."
         if self.forum() is None:
             return "The QA desk (#bug-reports in Staff HQ) isn't set up."
-        first = (problem or "").strip().splitlines()[0] if (problem or "").strip() else "Player bug"
-        body = problem + (f"\n**Details:** {extra}" if extra else "")
-        r = qa.add(first[:90], body, reporter=t["user_id"], source="ticket", ticket_id=t["id"], by=by.id)
-        th = await self.post_bug(r["id"])
+        said = (problem or "").strip() + (f"\n{extra.strip()}" if (extra or "").strip() else "")
+        d = devdraft.draft(said)
+        title = d.title if d.title != "Untitled" else "Player bug"
+        r = qa.add(title[:90], d.body(said, player, len(files), note), reporter=t["user_id"], source="ticket",
+                   ticket_id=t["id"], by=by.id)
+        th = await self.post_bug(r["id"], files=files)
         if th is None:
             return "Couldn't make the QA post. Try again in a minute."
         db.kv_set(f"ticket_qa:{t['id']}", r["id"])
-        return f"Sent to QA as {qa.code(r['id'])}. The player gets a DM when it's fixed in an update."
+        shots = (f" and attached **{len(files)}** screenshot{'s' if len(files) != 1 else ''}" if files else "")
+        return (f"Sent to QA as {qa.code(r['id'])}. The bot wrote the report{shots}. "
+                "The player gets a DM when it's fixed in an update.")
 
     async def ensure_guide(self) -> None:
         forum = self.forum()

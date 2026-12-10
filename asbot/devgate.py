@@ -62,6 +62,22 @@ def check(text: str) -> Check:
     return Check(False, "question", WHY["question"], hit)
 
 
+TODO = {
+    "question": "1. Answer the member yourself in this ticket.{hc}\n2. Not sure of the answer? Ask your Supervisor "
+                "or Head.",
+    "idea": "1. Tell the member to post it in **#ideas**. Players vote there and the developers read it.\n"
+            "2. Then close the ticket.",
+    "empty": "1. Ask the member what goes wrong, and what they did just before.\n2. Then press **{button}** again.",
+}
+
+
+def todo(chk: Check, button: str) -> str:
+    """What staff do instead, as a short numbered list. `button` = the ticket button they pressed."""
+    title = answer_title(chk.answer)
+    hc = f"\n   The Help Center has an answer that fits: **{title}**." if title else ""
+    return TODO.get(chk.kind, TODO["question"]).format(hc=hc, button=button)
+
+
 def answer_title(aid: str | None) -> str:
     a = helpcenter.get(aid) if aid else None
     return str(a.get("title") or "") if a else ""

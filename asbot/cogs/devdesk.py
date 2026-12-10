@@ -34,13 +34,6 @@ ACTS = {"take": ("I'll take it", discord.ButtonStyle.primary), "planned": ("Plan
 SHOTS_MAX = 6                   # pictures / clips copied from a ticket onto its dev item
 SHOT_BYTES = 8_000_000          # one file
 SHOTS_TOTAL = 24_000_000        # all of them in one message
-GATE_TODO = {
-    "question": "1. Answer the member yourself in this ticket.{hc}\n2. Not sure of the answer? Ask your Supervisor "
-                "or Head.",
-    "idea": "1. Tell the member to post it in **#ideas**. Players vote there and the developers read it.\n"
-            "2. Then close the ticket.",
-    "empty": "1. Ask the member what goes wrong, and what they did just before.\n2. Then press **Send to devs** again.",
-}
 
 
 def dev_ids() -> list[int]:
@@ -214,9 +207,7 @@ class AddModal(discord.ui.Modal, title="New dev item"):
 
 def gate_view(tid: int, chk: devgate.Check) -> cards.CardView:
     """What staff see when the bot does not send a ticket to the developers by itself: why, and what to do."""
-    title = devgate.answer_title(chk.answer)
-    hc = f"\n   The Help Center has an answer that fits: **{title}**." if title else ""
-    todo = GATE_TODO.get(chk.kind, GATE_TODO["question"]).format(hc=hc)
+    todo = devgate.todo(chk, "Send to devs")
     return cards.CardView(cards.container(
         cards.title("Not sent to the developers", chk.why),
         cards.section("The developers only get", "- game bugs\n- purchases that went wrong\n- exploits"),
