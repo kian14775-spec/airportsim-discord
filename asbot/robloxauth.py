@@ -5,8 +5,8 @@ the bot's own web page (cogs/webauth.py, on Railway) -> the bot reads who they a
 No codes to copy, no bio edits. Nothing here stores a Roblox token: the bot reads the user id + name once.
 
 Needs (Creator Dashboard > OAuth 2.0 Apps, on an ID-verified Roblox account): an app with scopes `openid` +
-`profile` and the redirect URL `<public url>/roblox/callback`, then the Railway variables ROBLOX_CLIENT_ID +
-ROBLOX_CLIENT_SECRET (+ PUBLIC_URL, or Railway's own RAILWAY_PUBLIC_DOMAIN). PKCE is used on top of the secret.
+`profile` and the redirect URL `<public url>/roblox/callback`, then the Railway variable ROBLOX_CLIENT_ID (+ PUBLIC_URL,
+or Railway's own RAILWAY_PUBLIC_DOMAIN). No client secret is needed: see server_side().
 Until Roblox reviews the app it is private = max 10 different people: config `verify.oauth_testers` (Discord ids)
 see it; `verify.oauth: true` (after the review) = everyone. Roblox accounts under 13 can't use OAuth at all.
 The old code-in-About way is gone: Roblox stopped showing About text to bots (August 2026), see cogs/verify.py.
@@ -19,6 +19,8 @@ import logging
 import os
 import secrets
 from urllib.parse import urlencode
+
+import jwt
 
 from . import db
 
@@ -56,10 +58,18 @@ def redirect_uri() -> str:
 
 
 def configured() -> bool:
-    """Needs the app's client id + client secret + a public address. The secret is a must for a bot on a server:
-    without it Roblox only lets the device that opened the sign-in page redeem the code (PKCE alone gave
-    401 "Authorization code may not be used from this device", 2026-12-10)."""
-    return bool(os.environ.get("ROBLOX_CLIENT_ID") and os.environ.get("ROBLOX_CLIENT_SECRET") and public_url())
+    """Needs the app's client id + a public address. The client secret is optional, see server_side()."""
+    return bool(os.environ.get("ROBLOX_CLIENT_ID") and public_url())
+
+
+def server_side() -> bool:
+    """Who swaps Roblox's one-time code for the answer?
+    True (ROBLOX_CLIENT_SECRET set): the bot does, with the secret (who()).
+    False (no secret, how it runs since 2026-12-10): the member's own browser does, on the callback page. Roblox
+    refuses a server that has no secret (401 "Authorization code may not be used from this device") but lets the
+    device that opened the sign-in redeem the code with PKCE alone. The browser hands the bot Roblox's signed
+    id token and the bot checks the signature (read_id_token), so the bot holds no Roblox secret at all."""
+    return bool(os.environ.get("ROBLOX_CLIENT_SECRET"))
 
 
 def offered_to(discord_id: int, settings: dict | None) -> bool:
@@ -82,8 +92,22 @@ def start(discord_id: int, now: float) -> tuple[str, str]:
     db.run("INSERT INTO oauth_pending VALUES(?, ?, ?, ?)", state, discord_id, verifier, now)
     q = {"client_id": os.environ.get("ROBLOX_CLIENT_ID", ""), "redirect_uri": redirect_uri(), "scope": SCOPES,
          "response_type": "code", "state": state, "code_challenge": _challenge(verifier),
-         "code_challenge_method": "S256"}
+         "code_challenge_method": "S256", "nonce": nonce_for(state)}
     return f"{AUTH_URL}?{urlencode(q)}", state
+
+
+def nonce_for(state: str) -> str:
+    """Roblox copies this into the id token, which ties a signed answer to this one sign-in link."""
+    return _challenge("nonce:" + state)
+
+
+def peek(state: str, now: float) -> dict | None:
+    """The pending sign-in for this state without using it up (the callback page needs its verifier)."""
+    _tables()
+    if not state or len(state) > 100:
+        return None
+    row = db.one("SELECT * FROM oauth_pending WHERE state=?", state)
+    return dict(row) if row is not None and now - row["created"] <= TTL else None
 
 
 def take(state: str, now: float) -> dict | None:
@@ -120,3 +144,46 @@ async def who(session, code: str, verifier: str) -> tuple[int, str] | None:
     except (KeyError, TypeError, ValueError):
         return None
     return uid, str(info.get("preferred_username") or info.get("name") or uid)
+
+
+ISSUER = "https://apis.roblox.com/oauth/"
+JWKS_URL = "https://apis.roblox.com/oauth/v1/certs"
+JWKS_TTL = 3600
+_jwks: tuple[float, dict] | None = None
+
+
+async def signing_keys(session, now: float, fresh: bool = False) -> dict:
+    """Roblox's public signing keys (JWKS), kept for an hour. {} if Roblox can't be reached."""
+    global _jwks
+    if _jwks and not fresh and now - _jwks[0] < JWKS_TTL:
+        return _jwks[1]
+    try:
+        async with session.get(JWKS_URL) as r:
+            data = await r.json() if r.status == 200 else {}
+    except Exception as e:                       # network trouble: the page tells the member to try again
+        log.warning("roblox sign-in: signing keys: %s", e)
+        data = {}
+    if isinstance(data, dict) and data.get("keys"):
+        _jwks = (now, data)
+        return data
+    return _jwks[1] if _jwks else {}
+
+
+def read_id_token(token: str, jwks: dict, state: str) -> tuple[int, str | None] | None:
+    """Check an id token the member's browser got from Roblox -> (Roblox id, username or None).
+    None unless ALL hold: signed by one of Roblox's keys (ES256), issued by Roblox, made for this app (aud = our
+    client id), not expired, and carrying the nonce of this sign-in link. So a browser can't make one up, reuse
+    one from another app, or replay one from another sign-in."""
+    if not token or len(token) > 8000:
+        return None
+    try:
+        kid = jwt.get_unverified_header(token).get("kid")
+        jwk = next(k for k in jwks.get("keys", []) if k.get("kid") == kid)
+        claims = jwt.decode(token, jwt.PyJWK(jwk, algorithm="ES256").key, algorithms=["ES256"],
+                            audience=os.environ.get("ROBLOX_CLIENT_ID", ""), issuer=ISSUER, leeway=60,
+                            options={"require": ["exp", "sub", "aud", "iss"]})
+        if not secrets.compare_digest(str(claims.get("nonce", "")), nonce_for(state)):
+            return None
+        return int(claims["sub"]), (claims.get("preferred_username") or claims.get("name") or None)
+    except (jwt.PyJWTError, StopIteration, KeyError, TypeError, ValueError):
+        return None

@@ -23,15 +23,18 @@ def setup_env(**over):
     os.environ.update({**ENV, **over})
 
 
-def test_configured_needs_id_secret_and_address():
+def test_configured_needs_id_and_address_the_secret_only_picks_who_redeems():
     setup_env()
     assert ra.configured() and ra.redirect_uri() == "https://bot.example.app/roblox/callback"
     os.environ.pop("PUBLIC_URL")
     assert not ra.configured()
     os.environ["RAILWAY_PUBLIC_DOMAIN"] = "asbot-production.up.railway.app"
     assert ra.configured() and ra.redirect_uri() == "https://asbot-production.up.railway.app/roblox/callback"
+    assert ra.server_side()                      # secret set: the bot redeems the code
     os.environ.pop("ROBLOX_CLIENT_SECRET")
-    assert not ra.configured()                   # a server can't redeem the code without the secret (Roblox 401)
+    assert ra.configured() and not ra.server_side()   # no secret: the member's browser redeems it
+    os.environ.pop("ROBLOX_CLIENT_ID")
+    assert not ra.configured()
 
 
 def test_testers_only_until_review():
@@ -52,7 +55,10 @@ def test_link_has_pkce_state_and_scopes():
     row = db.one("SELECT * FROM oauth_pending WHERE state=?", state)
     want = base64.urlsafe_b64encode(hashlib.sha256(row["verifier"].encode()).digest()).rstrip(b"=").decode()
     assert q["code_challenge"] == want and q["code_challenge_method"] == "S256"
+    assert q["nonce"] == ra.nonce_for(state) and q["nonce"] != ra.nonce_for("another state")
     assert "shh" not in url                                   # the secret never leaves the server
+    assert ra.peek(state, 1001.0)["discord_id"] == 99 and ra.peek(state, 1001.0)   # peek doesn't use it up
+    assert ra.peek(state, 1000.0 + ra.TTL + 1) is None and ra.peek("nope", 1001.0) is None
 
 
 def test_state_is_one_time_and_expires():
@@ -141,6 +147,103 @@ def test_callback_page_cancel_expired_and_success():
             r = await c.get(f"{ra.CALLBACK}?state={state}&code=abc")      # same link twice: refused
             assert r.status == 400
             assert "password" in await (await c.get("/privacy")).text()
+        from asbot import core
+        if core._session:
+            await core._session.close()
+    asyncio.run(go())
+
+
+def make_roblox(kid="k1"):
+    """A stand-in for Roblox's signing key -> (sign(claims) -> id token, jwks)."""
+    import json
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP256R1())
+    jwk = {**json.loads(jwt.algorithms.ECAlgorithm.to_jwk(key.public_key())), "kid": kid, "alg": "ES256", "use": "sig"}
+    return (lambda claims, k=key: jwt.encode(claims, k, algorithm="ES256", headers={"kid": kid})), {"keys": [jwk]}
+
+
+def good_claims(state, **over):
+    import time
+    return {"iss": ra.ISSUER, "aud": "123", "sub": "1234567", "exp": int(time.time()) + 300,
+            "nonce": ra.nonce_for(state), "preferred_username": "Builderman", **over}
+
+
+def test_id_token_is_only_trusted_when_roblox_signed_it_for_this_app_and_this_link():
+    setup_env()
+    sign, jwks = make_roblox()
+    assert ra.read_id_token(sign(good_claims("s1")), jwks, "s1") == (1234567, "Builderman")
+    assert ra.read_id_token(sign(good_claims("s1", preferred_username=None)), jwks, "s1") == (1234567, None)
+    assert ra.read_id_token(sign(good_claims("s1")), jwks, "s2") is None              # made for another sign-in link
+    assert ra.read_id_token(sign(good_claims("s1", aud="999")), jwks, "s1") is None   # made for another app
+    assert ra.read_id_token(sign(good_claims("s1", iss="https://evil.example/")), jwks, "s1") is None
+    assert ra.read_id_token(sign(good_claims("s1", exp=1000)), jwks, "s1") is None     # expired
+    assert ra.read_id_token(sign(good_claims("s1", sub="not a number")), jwks, "s1") is None
+    forged, _ = make_roblox()                                                          # same key id, someone else's key
+    assert ra.read_id_token(forged(good_claims("s1")), jwks, "s1") is None
+    assert ra.read_id_token(sign(good_claims("s1")), {"keys": []}, "s1") is None
+    import jwt
+    assert ra.read_id_token(jwt.encode(good_claims("s1"), "x" * 40, algorithm="HS256", headers={"kid": "k1"}), jwks,
+                            "s1") is None                                              # wrong algorithm
+    assert ra.read_id_token("", jwks, "s1") is None and ra.read_id_token("a.b.c", jwks, "s1") is None
+
+
+def test_without_a_secret_the_browser_finishes_and_the_bot_checks_the_signature():
+    """No ROBLOX_CLIENT_SECRET: the callback page carries the script, /roblox/finish links only on a good id token."""
+    from types import SimpleNamespace as NS
+    from unittest import mock
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from asbot.cogs import webauth, verify
+    setup_env()
+    os.environ.pop("ROBLOX_CLIENT_SECRET")
+    sign, jwks = make_roblox()
+    member = NS(id=77)
+
+    async def fetch_member(uid):
+        return None
+    bot = NS(guild_id=1, get_guild=lambda gid: NS(get_member=lambda uid: member if uid == 77 else None,
+                                                  fetch_member=fetch_member))
+    cog = webauth.WebAuth(bot)
+    done = []
+
+    async def fake_done(client, m, rid, name, state):
+        done.append((m.id, rid, name))
+
+    async def keys(session, now, fresh=False):
+        return jwks
+
+    async def go():
+        app = web.Application()
+        app.add_routes([web.get(ra.CALLBACK, cog.callback), web.post("/roblox/finish", cog.finish)])
+        async with TestClient(TestServer(app)) as c:
+            r = await c.get(ra.CALLBACK + "?state=nope&code=x")
+            assert r.status == 400 and "expired" in await r.text()
+            _, state = ra.start(77, db.now())
+            verifier = db.one("SELECT * FROM oauth_pending WHERE state=?", state)["verifier"]
+            who = mock.AsyncMock()
+            with mock.patch.object(ra, "who", who):
+                r = await c.get(f"{ra.CALLBACK}?state={state}&code=abc")
+                body = await r.text()
+            assert r.status == 200 and verifier in body and "/roblox/finish" in body and not who.called
+            assert "abc" not in body and state not in body               # the page never echoes the address
+            with mock.patch.object(ra, "signing_keys", keys), mock.patch.object(verify, "oauth_done", fake_done):
+                r = await c.post("/roblox/finish", json={"state": state, "fail": "401 nope"})
+                assert (await r.json()) == {"ok": False, "why": "roblox"} and ra.peek(state, db.now())
+                r = await c.post("/roblox/finish", json={"state": state, "id_token": sign(good_claims("other"))})
+                assert r.status == 400 and (await r.json())["why"] == "roblox" and done == []
+                r = await c.post("/roblox/finish", json={"state": state, "id_token": sign(good_claims(state))})
+                assert r.status == 400 and (await r.json())["why"] == "expired"   # the bad try used the link up
+                _, state = ra.start(77, db.now())
+                r = await c.post("/roblox/finish", json={"state": state, "id_token": sign(good_claims(state))})
+                assert (await r.json()) == {"ok": True, "name": "Builderman"} and done == [(77, 1234567, "Builderman")]
+                r = await c.post("/roblox/finish", json={"state": state, "id_token": sign(good_claims(state))})
+                assert r.status == 400                                    # same answer twice: refused
+                _, state = ra.start(5, db.now())                          # someone who isn't in the server
+                r = await c.post("/roblox/finish", json={"state": state, "id_token": sign(good_claims(state))})
+                assert (await r.json()) == {"ok": False, "why": "join"}
+                r = await c.post("/roblox/finish", data="not json")
+                assert r.status == 400
         from asbot import core
         if core._session:
             await core._session.close()
