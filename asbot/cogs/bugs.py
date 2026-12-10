@@ -135,6 +135,7 @@ class DupModal(discord.ui.Modal, title="Duplicate of..."):
         self.thread = thread
 
     async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)   # the lookup below can take over 3 s
         m = THREAD_URL.search(self.link.value)
         target = interaction.guild.get_thread(int(m.group(1))) if m else None
         if target is None and m:
@@ -143,11 +144,11 @@ class DupModal(discord.ui.Modal, title="Duplicate of..."):
             except discord.HTTPException:
                 target = None
         if not isinstance(target, discord.Thread) or target.parent_id != self.thread.parent_id or target.id == self.thread.id:
-            return await interaction.response.send_message("That isn't another post in this forum. Copy the link with "
-                                                           "right-click on the post > Copy Link.", ephemeral=True)
+            return await interaction.followup.send("That isn't another post in this forum. Copy the link with "
+                                                   "right-click on the post > Copy Link.", ephemeral=True)
         db.run("UPDATE bugs SET state='dup', note=? WHERE thread_id=?", f"Original: {target.jump_url}", self.thread.id)
         points.award(interaction.user, "bug_confirmed", f"bug:{self.thread.id}:{interaction.user.id}", note="duplicate")
-        await interaction.response.send_message(f"Marked as a duplicate of {target.jump_url}.", ephemeral=True)
+        await interaction.followup.send(f"Marked as a duplicate of {target.jump_url}.", ephemeral=True)
         await refresh_card(self.thread)
         try:
             await self.thread.send(f"This was already reported here: {target.jump_url}\n"

@@ -163,7 +163,7 @@ def test_bug_form_and_sessions_board():
     labels = [c.text for c in m.children if isinstance(c, discord.ui.Label)]
     assert labels == ["Device", "How often does it happen?", "Screenshot or clip (optional)"]
     body = qmod.report_body("1. Land\n2. Open door ", "PC", "Every time")
-    assert body.endswith("**Device:** PC · **How often:** Every time") and "1. Land\n2. Open door\n" in body
+    assert body.endswith("**Device:** PC\n**How often:** Every time") and "1. Land\n2. Open door\n" in body
     row = {"title": "A320 doors", "start": 1_800_000_000, "state": "planned", "joined": "[1, 2]", "slots": 8,
            "channel_id": 5, "msg_id": 6}
     v = smod.guide_view([row])

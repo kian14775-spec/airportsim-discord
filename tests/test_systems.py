@@ -236,7 +236,7 @@ def test_leads_desk_holds_decisions():
     fresh()
     db.run("INSERT INTO duty_weeks VALUES(1, '2026-W46', 'mod', 12, 12, 'green')")
     db.run("INSERT INTO duty_weeks VALUES(2, '2026-W46', 'mod', 1, 12, 'red')")
-    assert "1/2 hit the goal" in duty.week_summary("2026-W46")
+    assert "**1** of **2** hit the goal" in duty.week_summary("2026-W46")
     assert "first full week" in duty.week_summary(None)
 
 

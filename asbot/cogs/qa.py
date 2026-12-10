@@ -71,9 +71,9 @@ def card_view(r) -> cards.CardView:
     st, s = r["state"], qa.settings()
     rep, nor = qa.jl(r["repro"]), qa.jl(r["norepro"])
     head = f"**Status:** {qa.STATES[st]}" + (f"\n**How bad:** {qa.SEVERITY[r['severity']]}" if r["severity"] else "")
-    lines = [head, f"**Reported by:** {people(qa.jl(r['reporters'])) or 'unknown'} · from {source_text(r)}"]
+    lines = [head, f"**Reported by:** {people(qa.jl(r['reporters'])) or 'unknown'}", f"**Came from:** {source_text(r)}"]
     if rep or nor:
-        lines.append(f"**Can reproduce:** {people(rep) or 'nobody yet'}" + (f" · **can't:** {people(nor)}" if nor else ""))
+        lines.append(f"**Can reproduce:** {people(rep) or 'nobody yet'}" + (f"\n**Can't reproduce:** {people(nor)}" if nor else ""))
     if r["dev_item"]:
         lines.append(f"**Dev Desk:** {dv.code(r['dev_item'])}")
     when = f"<t:{int(r['state_at'] + s['needs_info_days'] * 86400)}:R>"
@@ -95,9 +95,9 @@ def guide_view() -> cards.CardView:
     return cards.CardView(cards.container(
         cards.title("How to report a bug", "One bug = one post. Press **Report a bug**: the form asks for everything "
                     "the devs need."),
-        cards.section("A good report", "**One bug** per report · the **steps** in order · what **happened** and what "
-                      "**should** have happened · your **device** · **how often** · a **clip** or screenshot if you "
-                      "can."),
+        cards.section("A good report", "- **One bug** per report.\n- The **steps** in order.\n"
+                      "- What **happened** and what **should** have happened.\n- Your **device**.\n"
+                      "- **How often** it happens.\n- A **clip** or screenshot if you can."),
         cards.section("Then", f"**Test others' bugs:** press **I can reproduce** or **Can't reproduce** on the post. "
                       f"{s['repro_needed']} testers who can (never the reporter) = Reproduced.\n"
                       f"**Senior QA and up** confirm it and pick S1 to S4, which sends it to the devs.\n"
@@ -231,7 +231,7 @@ HOW_OFTEN = ("Every time", "Sometimes", "Only once")
 
 def report_body(steps: str, device: str, often: str) -> str:
     """The labelled lines a bug post starts with (the Report a bug form)."""
-    return f"**What happened, step by step:**\n{steps.strip()}\n\n**Device:** {device} · **How often:** {often}"
+    return f"**What happened, step by step:**\n{steps.strip()}\n\n**Device:** {device}\n**How often:** {often}"
 
 
 class LogModal(discord.ui.Modal, title="Report a bug"):
@@ -337,8 +337,8 @@ class QA(commands.Cog):
         if r is None or forum is None:
             log.warning("qa bug %s: no #bug-reports forum", bid)
             return None
-        content = (f"{r['body']}\n\n-# Reported by <@{r['reporter_id']}> · from {source_text(r)}"
-                   + (f" · [original post]({r['link']})" if r["link"] else ""))[:2000]
+        content = (f"{r['body']}\n\n-# Reported by <@{r['reporter_id']}>\n-# Came from: {source_text(r)}"
+                   + (f"\n-# [Open the original post]({r['link']})" if r["link"] else ""))[:2000]
         try:
             made = await forum.create_thread(name=f"{qa.code(bid)} · {r['title']}"[:100], content=content,
                                              files=list(files), applied_tags=self.tags_for(forum, r),
@@ -395,7 +395,7 @@ class QA(commands.Cog):
         kind = "exploit" if sev == 1 and qa.is_exploit(r) else "bug"
         th = f"https://discord.com/channels/{hq_id()}/{r['thread_id']}" if r["thread_id"] else None
         reps = qa.jl(r["reporters"])
-        item, merged = await dd.new_item(kind, r["title"], f"{qa.code(bid)} · {qa.SEVERITY[sev]}\n{r['body'][:1500]}",
+        item, merged = await dd.new_item(kind, r["title"], f"{qa.code(bid)}\nHow bad: {qa.SEVERITY[sev]}\n{r['body'][:1500]}",
                                          by=by.id, priority=sev, reporter=reps[0] if reps else None, link=th,
                                          public=r["source"] == "ticket")
         have = dv.jl(item["reporters"])

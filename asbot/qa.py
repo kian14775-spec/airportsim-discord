@@ -20,8 +20,8 @@ STATES = {"new": "New", "reproduced": "Reproduced", "devs": "With devs", "fixed"
           "needs_info": "Needs info", "dup": "Duplicate", "closed": "Closed"}
 OPEN = ("new", "reproduced", "devs", "fixed", "needs_info")
 VOTING = ("new", "reproduced", "needs_info")          # reproduce / can't / duplicate / confirm
-SEVERITY = {1: "S1 · game-breaking, exploit or data loss", 2: "S2 · a major feature is broken",
-            3: "S3 · minor", 4: "S4 · looks wrong (cosmetic)"}
+SEVERITY = {1: "S1: game-breaking, exploit or data loss", 2: "S2: a major feature is broken",
+            3: "S3: minor", 4: "S4: looks wrong (cosmetic)"}
 SOURCES = {"tester": "a tester", "ticket": "a player ticket", "import": "the old QA server",
            "retest": "the old QA server (an old build: check it still happens)", "player": "a player post in #ideas",
            "oldhub": "the old staff hub"}

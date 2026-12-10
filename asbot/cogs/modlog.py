@@ -228,12 +228,12 @@ class ModLog(commands.Cog):
         await asyncio.sleep(1.5)   # the audit log entry lands a moment after the delete
         by = await self.deleter(g, author.id, ch.id)
         ghost = bool(pinged) and by is None and time.time() - created < GHOST_SECONDS
-        body = f"<@{author.id}> in {ch.mention} · sent {when(created)}\n{quote(content)}"
+        body = f"<@{author.id}> in {ch.mention}\nSent {when(created)}\n{quote(content)}"
         if ghost:
             body += f"\n**Pinged** {show_mentions(pinged)}"
         files = take_files(p.message_id)
         if names:
-            body += f"\n-# {len(names)} file(s): {', '.join(names)[:200]}" + (" · saved copies below" if files else "")
+            body += f"\n-# {len(names)} file(s): {', '.join(names)[:200]}" + ("\n-# Saved copies are below." if files else "")
         card = log_card("Ghost ping" if ghost else "Message deleted", body,
                         tone="wait" if ghost else "bad" if by else "neutral",
                         user=author if isinstance(author, (discord.User, discord.Member)) else None, by=by)
@@ -295,7 +295,7 @@ class ModLog(commands.Cog):
             return
         timeline.add(m.author.id, "message", f"Edited a message in {m.channel.mention}")
         await log_staff(m.guild, "", kind="Messages", embed=log_card(
-            "Message edited", f"{m.author.mention} in {m.channel.mention} · [jump]({m.jump_url})\n"
+            "Message edited", f"{m.author.mention} in {m.channel.mention}\n[Jump to the message]({m.jump_url})\n"
                               f"**Before**\n{quote(before, 450)}\n**After**\n{quote(m.content, 450)}", user=m.author))
 
     # ---------- members ----------
@@ -330,10 +330,12 @@ class ModLog(commands.Cog):
         inv = await self.used_invite(g) if len(self.joins) <= 5 else None   # skip the lookups during a join wave
         young = (discord.utils.utcnow() - member.created_at).days < 7
         flagged = member.public_flags.spammer
-        invite = f"Invite `{inv[0]}`" + (f" from <@{inv[1]}>" if inv[1] else "") + f" · {inv[2]} uses" if inv else None
-        timeline.add(member.id, "member", "Joined" + (f" · {invite}" if invite else ""))
+        invite = f"Invite `{inv[0]}`" + (f" from <@{inv[1]}>" if inv[1] else "") + f" ({inv[2]} uses)" if inv else None
+        timeline.add(member.id, "member", "Joined" + (f". {invite}" if invite else ""))
         age = span((discord.utils.utcnow() - member.created_at).total_seconds())
-        lines = [f"**Joined** · member {g.member_count:,} · account {age} old" + (" · **new account**" if young else "")]
+        lines = ["**Joined**", f"Member number **{g.member_count:,}**", f"Account is {age} old"]
+        if young:
+            lines.append("**New account**")
         if invite and (young or flagged or member.bot):
             lines.append(invite)
         if flagged:
@@ -347,7 +349,7 @@ class ModLog(commands.Cog):
     async def on_member_remove(self, member: discord.Member):
         names.remember(member)
         timeline.add(member.id, "member", "Left")
-        stayed = f" · stayed {span(time.time() - member.joined_at.timestamp())}" if member.joined_at else ""
+        stayed = f"\nStayed {span(time.time() - member.joined_at.timestamp())}" if member.joined_at else ""
         if not is_staff(member):
             return await log_staff(member.guild, "", kind="Activity", event="leave", embed=log_card(
                 None, f"**Left**{stayed}", user=member))
@@ -369,7 +371,7 @@ class ModLog(commands.Cog):
         if avatar:
             lines.append("New avatar →")
         if lines:
-            timeline.add(after.id, "profile", " · ".join(lines).removesuffix(" →"))
+            timeline.add(after.id, "profile", ". ".join(lines).removesuffix(" →"))
             await log_staff(g, "", kind="Activity", event="profile", embed=log_card(
                 "Profile changed", f"{after.mention}\n" + "\n".join(lines), user=after,
                 thumb=after.display_avatar.url if avatar else None))

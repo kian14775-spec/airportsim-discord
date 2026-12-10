@@ -186,8 +186,8 @@ def board_buttons() -> discord.ui.ActionRow:
 
 def board_view(guild: discord.Guild) -> cards.CardView:
     wk = points.week_of()
-    parts = [cards.title("Staff board", f"Week {int(wk[-2:])} · new week <t:{_next_monday(wk)}:R> · "
-                                        f"updated <t:{int(db.now())}:R>")]
+    parts = [cards.title("Staff board", f"Week **{int(wk[-2:])}**.\nA new week starts <t:{_next_monday(wk)}:R>.\n"
+                                        f"-# Updated <t:{int(db.now())}:R>")]
     if db.kv_get("duty:start_week") == wk:
         parts.append(cards.small("Warm-up week: this one shows on the board but isn't judged."))
     for key, d in points.departments().items():
@@ -210,11 +210,11 @@ def my_week_view(user: discord.abc.User) -> cards.CardView:
     pts = points.totals(wk).get(user.id, 0)
     lines = points.week_lines(user.id, wk)
     left = tgt - pts
-    head = f"### {pts} / {tgt} points\n{points.departments()[dept]['name']} · " + \
-           ("goal reached, nice work!" if left <= 0 else f"{left} to go before <t:{_next_monday(wk)}:f>.")
+    head = f"### {pts} / {tgt} points\nTeam: {points.departments()[dept]['name']}\n" + \
+           ("Goal reached, nice work!" if left <= 0 else f"**{left}** to go before <t:{_next_monday(wk)}:f>.")
     past = db.q("SELECT week, pts, target, status FROM duty_weeks WHERE user_id=? ORDER BY week DESC LIMIT 4", user.id)
-    hist = " · ".join(f"W{int(r['week'][-2:])} {r['pts']}/{r['target']} {WORDS.get(r['status'], r['status'])}"
-                      for r in past)
+    hist = "".join(f"\n-# Week {int(r['week'][-2:])}: {r['pts']}/{r['target']} ({WORDS.get(r['status'], r['status'])})"
+                   for r in past)
     leave, items = points.on_leave(user.id), []
     if leave:
         items.append(EndBreak())
@@ -223,7 +223,7 @@ def my_week_view(user: discord.abc.User) -> cards.CardView:
                            "Nothing yet this week. Solved tickets, warnings with a reason, bug checks, videos and "
                            "events all count by themselves.")]
     if hist:
-        parts += [cards.divider(), cards.small("Last weeks: " + hist)]
+        parts += [cards.divider(), cards.small("Last weeks:" + hist)]
     if leave:
         parts += [cards.divider(), cards.text(f"**On a break** until <t:{int(leave['until'])}:f>.")]
     if user.id in points.on_duty_ids():
@@ -371,7 +371,7 @@ class PromoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:dp
 
 def review_card(m: discord.Member, weeks: int, week: str) -> cards.CardView:
     hist = db.q("SELECT week, pts, target FROM duty_weeks WHERE user_id=? ORDER BY week DESC LIMIT 4", m.id)
-    lines = " · ".join(f"W{int(r['week'][-2:])} {r['pts']}/{r['target']}" for r in hist)
+    lines = "\n-# ".join(f"Week {int(r['week'][-2:])}: {r['pts']}/{r['target']} points" for r in hist)
     return cards.CardView(cards.container(
         cards.title(f"Check-in: {m.display_name}",
                     f"{m.mention} was under half their goal for {weeks} weeks in a row."),
@@ -440,8 +440,9 @@ def week_summary(week: str | None) -> str:
     for key, d in points.departments().items():
         mine = [r for r in rows if r["dept"] == key]
         if mine:
-            bits.append(f"**{d['name']}** {sum(r['status'] == 'green' for r in mine)}/{len(mine)} hit the goal")
-    return " · ".join(bits)
+            bits.append(f"**{d['name']}:** **{sum(r['status'] == 'green' for r in mine)}** of **{len(mine)}** "
+                        "hit the goal.")
+    return "\n".join(bits)
 
 
 class DeskPick(discord.ui.Select):
@@ -496,7 +497,8 @@ class LeadReportPick(discord.ui.Select):
 
 def desk_view(guild: discord.Guild | None) -> cards.CardView:
     items = open_items()
-    waiting = "\n".join(f"**{KIND_WORDS[i['kind']]}** · <@{i['uid']}> · {_why(i)}" for i in items[:15])
+    waiting = "\n".join(f"**{KIND_WORDS[i['kind']]}:** <@{i['uid']}>\n-# {_why(i)[:1].upper() + _why(i)[1:]}."
+                        for i in items[:15])
     wk = db.kv_get("duty:closed")
     has_week = bool(wk and db.one("SELECT 1 n FROM duty_weeks WHERE week=?", wk))
     return cards.CardView(cards.container(
@@ -508,7 +510,7 @@ def desk_view(guild: discord.Guild | None) -> cards.CardView:
         cards.section("Last week" + (f" · week {int(wk[-2:])}" if has_week else ""),
                       week_summary(wk if has_week else None)),
         cards.row(LeadReportPick()),
-        cards.small(f"Updated <t:{int(db.now())}:R> · the bot never promotes or demotes by itself")))
+        cards.small(f"Updated <t:{int(db.now())}:R>\n-# The bot never promotes or demotes by itself.")))
 
 
 async def _desk_refresh(client) -> None:
@@ -565,7 +567,7 @@ async def staff_report(guild: discord.Guild, days: int = 30) -> cards.CardView:
     table = "```\n" + f"{'':13} {'tick':>4} {'acts':>5} {'warn':>4} {'msg7d':>5}\n" + \
             "\n".join(r for _, r in rows[:40]) + "\n```"
     parts = [cards.title(f"Staff report · last {days} days",
-                         "tick = tickets solved · acts = bans, kicks, timeouts, deletes · warn = warnings · "
+                         "tick = tickets solved\nacts = bans, kicks, timeouts, deletes\nwarn = warnings\n"
                          "msg7d = messages in the last 7 days"),
              cards.divider(), cards.text(table if rows else "No staff found.")]
     if idle:

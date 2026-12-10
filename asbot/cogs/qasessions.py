@@ -37,7 +37,7 @@ def checklist_text(r) -> str:
 def card_view(r) -> cards.CardView:
     joined, present = qs.jl(r["joined"]), qs.jl(r["present"])
     st = r["state"]
-    when = f"<t:{int(r['start'])}:F> · <t:{int(r['start'])}:R> · {r['minutes']} min"
+    when = f"Starts <t:{int(r['start'])}:F> (<t:{int(r['start'])}:R>).\nLasts **{r['minutes']}** minutes."
     head = {"planned": "", "live": "**Live now.** Roll call in " + (f"<#{r['thread_id']}>" if r["thread_id"]
                                                                       else "the thread on this card") + ".",
             "ended": "Ended. The debrief is in the thread.", "cancelled": "**Cancelled.**"}[st]
@@ -45,7 +45,7 @@ def card_view(r) -> cards.CardView:
              cards.text(f"**Testing:**\n{checklist_text(r)}"),
              cards.text(f"**Joined ({len(joined)} of {r['slots']} places):** {people(joined) or 'nobody yet'}"
                         + (f"\n**Pressed I'm here:** {len(present)}" if st in ("live", "ended") else "")),
-             cards.small(f"Host <@{r['host_id']}>" + (f" · {head}" if head else ""))]
+             cards.small(f"Host: <@{r['host_id']}>" + (f"\n-# {head}" if head else ""))]
     if st == "planned":
         parts.append(cards.row(SessionButton("join", r["id"]), SessionButton("leave", r["id"]),
                                SessionButton("cancel", r["id"])))
@@ -79,11 +79,11 @@ def guide_view(rows=None) -> cards.CardView:
 
     def line(r) -> str:
         joined = len(qs.jl(r["joined"]))
-        live = "**Live now** · " if r["state"] == "live" else ""
-        link = f" · [open](https://discord.com/channels/{gid}/{r['channel_id']}/{r['msg_id']})" \
+        live = " (**live now**)" if r["state"] == "live" else ""
+        link = f" [Open the card](https://discord.com/channels/{gid}/{r['channel_id']}/{r['msg_id']})" \
             if (gid and r["channel_id"] and r["msg_id"]) else ""
-        return (f"{live}**{r['title']}** · <t:{int(r['start'])}:F> (<t:{int(r['start'])}:R>) · "
-                f"{joined}/{r['slots']} joined{link}")
+        return (f"**{r['title']}**{live}\n-# <t:{int(r['start'])}:F> (<t:{int(r['start'])}:R>). "
+                f"{joined}/{r['slots']} joined.{link}")
 
     return cards.CardView(cards.container(
         cards.title("Upcoming test sessions", "Testing together on the test build. Times show in your own time."),
@@ -97,9 +97,9 @@ def guide_view(rows=None) -> cards.CardView:
 
 
 def debrief_text(r, d: dict) -> str:
-    bugs = "\n".join(f"- {qa.code(b)} · {t}" for b, t in d["bugs"]) or "- none"
-    return (f"**Here:** {len(d['present'])} of {len(d['joined'])} who joined"
-            f"{' · ' + people(d['present']) if d['present'] else ''}\n"
+    bugs = "\n".join(f"- {qa.code(b)}: {t}" for b, t in d["bugs"]) or "- none"
+    return (f"**Here ({len(d['present'])} of {len(d['joined'])} who joined):** "
+            f"{people(d['present']) or 'nobody'}\n"
             f"**No-shows:** {people(d['no_show']) or 'none'}\n"
             f"**Finished the list:** {people(d['done']) or 'nobody'}\n"
             f"**Bugs logged ({len(d['bugs'])}):**\n{bugs}\n"
@@ -325,7 +325,7 @@ class QASessions(commands.Cog):
         if leads:
             try:
                 await leads.send(view=cards.CardView(cards.container(
-                    cards.title(f"Session debrief · {r['title']}", f"<t:{int(r['start'])}:F> · host <@{r['host_id']}>"),
+                    cards.title(f"Session debrief · {r['title']}", f"<t:{int(r['start'])}:F>\nHost: <@{r['host_id']}>"),
                     cards.text(text), accent=ui.SLATE)), allowed_mentions=NONE)
             except discord.HTTPException as e:
                 log.warning("qa session %s leads: %s", sid, e)

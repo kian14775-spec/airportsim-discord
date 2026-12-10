@@ -170,6 +170,7 @@ class MemberAction(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:g
         if not (perms.ban_members if self.act == "ban" else perms.moderate_members):
             return await interaction.response.send_message("You can't do that.", ephemeral=True)
         g = interaction.guild
+        await interaction.response.defer(ephemeral=True)
         try:
             if self.act == "ban":
                 await g.ban(discord.Object(self.uid), delete_message_seconds=86400,
@@ -180,8 +181,8 @@ class MemberAction(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:g
                 await m.timeout(None, reason=f"Security card: timeout removed by {interaction.user}")
                 done = "Timeout removed"
         except discord.HTTPException as e:
-            return await interaction.response.send_message(f"Couldn't: {e.text or e}", ephemeral=True)
-        await interaction.response.send_message(f"{done}.", ephemeral=True)
+            return await interaction.followup.send(f"Couldn't: {e.text or e}", ephemeral=True)
+        await interaction.followup.send(f"{done}.", ephemeral=True)
         await log_staff(g, "", kind="Moderation", embed=log_card(
             done, f"<@{self.uid}> from a security card", tone="bad" if self.act == "ban" else "good", by=interaction.user))
 

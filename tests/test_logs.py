@@ -92,7 +92,7 @@ def test_quiet_rules():
 
 
 def test_timeline_text():
-    assert auditlog.timeline_text(audit(A.ban, reason="spam"), "Banned", "<@2>") == "Banned by <@1> · spam"
+    assert auditlog.timeline_text(audit(A.ban, reason="spam"), "Banned", "<@2>") == "Banned by <@1>. Reason: spam"
     own = auditlog.timeline_text(audit(A.member_update, user_id=2), "Nickname changed", "<@2>\n**a** → **b**")
     assert own == "Nickname changed: **a** → **b**"
 

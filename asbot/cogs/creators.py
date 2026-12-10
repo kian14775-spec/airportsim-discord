@@ -331,6 +331,7 @@ class ShareModal(discord.ui.Modal, title="Share a post"):
             return await interaction.response.send_message("The socials channel is missing. Staff have been told.",
                                                            ephemeral=True)
         note = self.note.value.strip()
+        await interaction.response.defer(ephemeral=True, thinking=True)
         msg = await out.send(f"New on **{pname(kind)}** from {u.mention}" + (f": {note}" if note else "") + f"\n{key}",
                              allowed_mentions=discord.AllowedMentions.none())
         db.run("INSERT INTO creator_posts(url, user_id, platform, kind, at) VALUES(?, ?, ?, 'post', ?)",
@@ -339,7 +340,7 @@ class ShareModal(discord.ui.Modal, title="Share a post"):
             db.run("INSERT OR REPLACE INTO yt_seen(video_id, user_id, at, title, posted) VALUES(?, ?, ?, ?, 1)",
                    vid, u.id, db.now(), note[:200])
         points.award(u, "video", f"post:{key}", note=(note or pname(kind))[:80])
-        await interaction.response.send_message(f"Shared in {out.mention}. Thanks!", ephemeral=True)
+        await interaction.followup.send(f"Shared in {out.mention}. Thanks!", ephemeral=True)
         await log_staff(interaction.guild, f"{u.mention} shared a {pname(kind)} post in {out.mention}: {msg.jump_url}",
                         kind="Members", event="creator_post")
 
@@ -370,11 +371,12 @@ class LiveModal(discord.ui.Modal, title="Going live"):
             return await interaction.response.send_message("The socials channel is missing. Staff have been told.",
                                                            ephemeral=True)
         note = self.note.value.strip()
+        await interaction.response.defer(ephemeral=True, thinking=True)
         msg = await out.send(f"🔴 {u.mention} is live on **{pname(kind)}**" + (f": {note}" if note else "") +
                              f"\n{clean_url(url)}", allowed_mentions=discord.AllowedMentions.none())
         db.run("INSERT INTO creator_posts(url, user_id, platform, kind, at) VALUES(?, ?, ?, 'live', ?)",
                f"live:{u.id}:{int(db.now())}", u.id, kind, db.now())
-        await interaction.response.send_message(f"Posted in {out.mention}. Have a good stream!", ephemeral=True)
+        await interaction.followup.send(f"Posted in {out.mention}. Have a good stream!", ephemeral=True)
         await log_staff(interaction.guild, f"{u.mention} went live on {pname(kind)}: {msg.jump_url}",
                         kind="Members", event="creator_live")
 

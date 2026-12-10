@@ -52,8 +52,8 @@ def incident_card(inc) -> discord.Embed:
     if d.get("evidence"):
         lines.append("> " + d["evidence"][:400].replace("\n", "\n> "))
     for m in list((d.get("messages") or {}).values())[-5:]:
-        why = f" · {'; '.join(m['why'][-2:])}" if m.get("why") else ""
-        lines.append(f"[Message]({m['link']}) · reported by **{len(m['reporters'])}**{why}\n> {m['text'][:200] or '(files)'}")
+        why = f" Why: {'; '.join(m['why'][-2:])}" if m.get("why") else ""
+        lines.append(f"[Message]({m['link']}) reported by **{len(m['reporters'])}**.{why}\n> {m['text'][:200] or '(files)'}")
     if inc["status"] == "resolved":
         st = f"Resolved by <@{inc['resolved_by']}>: {inc['note']}"
     elif inc["status"] == "claimed":
@@ -412,7 +412,7 @@ class Tower(commands.Cog):
             to = boss or (hqmod.director() or [None])[0]
             if to:
                 await self.dm(to, embed=ui.card("A member reported a staff member's message",
-                                                f"About <@{author.id}> · [the message]({message.jump_url})\n> "
+                                                f"About <@{author.id}>\n[Open the message]({message.jump_url})\n> "
                                                 f"{text[:400] or '(files)'}" + (f"\nWhy: {why}" if why else ""),
                                                 tone="wait"))
             return "Thanks. It goes privately to their lead."
@@ -533,20 +533,20 @@ class Tower(commands.Cog):
         rows = tw.open_list()
         seats = crew.all_seats()
         if rows:
-            by = " · ".join(f"SEV-{s} {sum(1 for r in rows if r['sev'] == s)}" for s in (1, 2, 3)
-                            if any(r["sev"] == s for r in rows))
+            by = ", ".join(f"**{sum(1 for r in rows if r['sev'] == s)}** SEV-{s}" for s in (1, 2, 3)
+                           if any(r["sev"] == s for r in rows))
             waiting = [r for r in rows if r["status"] == "open"]
-            old = f" · oldest waiting <t:{int(min(r['opened'] for r in waiting))}:R>" if waiting else ""
-            head = f"**{len(rows)} open** · {by}{old}"
+            old = f"\nThe oldest one waiting came in <t:{int(min(r['opened'] for r in waiting))}:R>." if waiting else ""
+            head = f"**{len(rows)}** open" + (f" ({by})" if by else "") + f".{old}"
         else:
             head = "All clear: no open incidents."
         duty = sorted(tw.on_duty(seats))
         duty_line = "**On duty:** " + (", ".join(f"<@{u}>" for u in duty[:12]) if duty else "nobody signed on")
         y = tw.yesterday(now)
-        yl = (f"Incidents **{y['incidents']}** (resolved {y['resolved']}, SEV-1 {y['sev1']})"
-              + (f" · claimed in ~{y['claim_min']} min" if y["claim_min"] is not None else "")
-              + f" · auto-timeouts {y['noise']}\nTickets {y['tickets_in']} opened / {y['tickets_out']} closed"
-              f" · QA bugs {y['bugs']} new\nRed hours (nobody on, last 4 weeks): {y['red']}")
+        yl = (f"Incidents: **{y['incidents']}** (resolved **{y['resolved']}**, SEV-1 **{y['sev1']}**)"
+              + (f"\nClaimed in about **{y['claim_min']}** min" if y["claim_min"] is not None else "")
+              + f"\nAuto-timeouts: **{y['noise']}**\nTickets: **{y['tickets_in']}** opened, **{y['tickets_out']}** closed"
+              f"\nNew QA bugs: **{y['bugs']}**\nRed hours (nobody on, last 4 weeks): {y['red']}")
         return head, duty_line, yl
 
     async def status_card(self, now: float) -> None:

@@ -276,6 +276,7 @@ class RoleGroupSelect(discord.ui.Select):
                 add.append(r)
             elif p["role"] not in chosen and r in member.roles:
                 remove.append(r)
+        await interaction.response.defer(ephemeral=True)
         try:
             if add:
                 await member.add_roles(*add, reason="roles panel")
@@ -283,14 +284,14 @@ class RoleGroupSelect(discord.ui.Select):
                 await member.remove_roles(*remove, reason="roles panel")
         except discord.Forbidden:
             await log_staff(member.guild, "Roles panel: my role is below a menu role. Move it up.")
-            return await interaction.response.send_message("I can't give that role right now. Staff have been told.",
-                                                           ephemeral=True)
+            return await interaction.followup.send("I can't give that role right now. Staff have been told.",
+                                                   ephemeral=True)
         now = [p["label"] for p in self.items if p["role"] in chosen]
         if self.group == "pings":
             text = ("You'll get pings for: " + ", ".join(now)) if now else "You won't get any pings."
         else:
             text = f"Platform set to {now[0]}." if now else "Platform cleared."
-        await interaction.response.send_message(text, ephemeral=True)
+        await interaction.followup.send(text, ephemeral=True)
 
 
 class Verify(commands.Cog):

@@ -260,9 +260,10 @@ class PartyPanel(discord.ui.View):
         ow = ch.overwrites_for(verified)
         locked = ow.connect is False
         ow.connect = None if locked else False
+        await interaction.response.defer(ephemeral=True)
         await ch.set_permissions(verified, overwrite=ow)
-        await interaction.response.send_message("Unlocked." if locked else "Locked. Nobody new can join.",
-                                                ephemeral=True)
+        await interaction.followup.send("Unlocked." if locked else "Locked. Nobody new can join.",
+                                        ephemeral=True)
 
     @discord.ui.button(label="Rename", style=discord.ButtonStyle.secondary, custom_id="asbot:party:rename")
     async def rename(self, interaction: discord.Interaction, _):
@@ -285,12 +286,13 @@ class PartyModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction):
         ch = interaction.channel
+        await interaction.response.defer(ephemeral=True)
         if self.what == "name":
             await ch.edit(name=self.value.value[:40])
         else:
             n = int(self.value.value) if self.value.value.isdigit() else 0
             await ch.edit(user_limit=min(n, 99))
-        await interaction.response.send_message("Done.", ephemeral=True)
+        await interaction.followup.send("Done.", ephemeral=True)
 
 
 class Community(commands.Cog):
@@ -415,12 +417,13 @@ class Community(commands.Cog):
         if any(k.name.lower() == safe.lower() and k.kind != "Extra" for k in kits()):
             return await interaction.response.send_message(
                 f"**{safe}** is an official kit (it ships with the bot). Pick another name.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
         for old in template_files():
             if old.stem.lower() == safe.lower():
                 old.unlink()
         await file.save(TEMPLATES / f"{safe}{ext}")
         await self.ensure_templates_post()
-        await interaction.response.send_message(f"Template **{safe}** saved.", ephemeral=True)
+        await interaction.followup.send(f"Template **{safe}** saved.", ephemeral=True)
 
     async def start_contest(self, guild: discord.Guild) -> None:
         db.kv_set("contest_start", db.now())
@@ -485,8 +488,9 @@ class Community(commands.Cog):
         return text
 
     async def contest_start(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
         await self.start_contest(interaction.guild)
-        await interaction.response.send_message("Contest started.", ephemeral=True)
+        await interaction.followup.send("Contest started.", ephemeral=True)
 
     async def contest_end(self, interaction: discord.Interaction):
         if not db.kv_get("contest_start"):

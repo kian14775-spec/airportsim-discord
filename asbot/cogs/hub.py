@@ -194,8 +194,9 @@ class StatusPick(discord.ui.Select):
             discord.SelectOption(label=v[0], value=k) for k, v in STATES.items()])
 
     async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)   # the support card is redrawn first
         await interaction.client.get_cog("News").set_state(self.values[0])
-        await interaction.response.send_message(f"Status set: {STATES[self.values[0]][0]}.", ephemeral=True)
+        await interaction.followup.send(f"Status set: {STATES[self.values[0]][0]}.", ephemeral=True)
 
 
 class IssuesModal(discord.ui.Modal, title="Support card"):
@@ -205,10 +206,11 @@ class IssuesModal(discord.ui.Modal, title="Support card"):
                                placeholder="Fri 7 Nov, 6pm UK")
 
     async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)   # the support card is redrawn first
         await interaction.client.get_cog("News").edit_status(
             add=self.add.value.strip(), remove=self.remove.value.strip(),
             next_update=self.nxt.value.strip() if self.nxt.value.strip() else None)
-        await interaction.response.send_message("Support card updated.", ephemeral=True)
+        await interaction.followup.send("Support card updated.", ephemeral=True)
 
 
 class ContestView(discord.ui.View):

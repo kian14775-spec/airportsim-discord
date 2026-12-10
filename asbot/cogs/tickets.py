@@ -39,7 +39,7 @@ NUDGE_AFTER = 30 * 60
 WARN_AFTER = 24 * 3600
 CLOSE_AFTER = 48 * 3600
 PRIORITIES = {"low": "Low", "normal": "Normal", "urgent": "Urgent"}
-CARD_FOOTER = "Type here to reply to the member · start a message with // for a staff-only note"
+CARD_FOOTER = "Type here to reply to the member.\nStart a message with // for a staff-only note."
 HUMAN_WORDS = {"human", "person", "staff", "someone", "agent", "mod", "admin", "moderator", "somebody"}
 THANKS_WORDS = {"thanks", "thank", "ty", "tysm", "thx", "fixed", "worked", "sorted", "solved"}
 NOT_WORDS = {"not", "didn't", "didnt", "still", "no", "isn't", "doesn't"}
@@ -259,22 +259,21 @@ async def gather_profile(guild: discord.Guild, user: discord.abc.User, typed: st
 
 
 def member_text(p: dict, past: int) -> str:
-    lines = [f"{names.who(p['id'])} · `{p['name']}`"]
-    bits = [f"Discord account <t:{p['created']}:R>"]
+    lines = [f"{names.who(p['id'])} (`{p['name']}`)", f"Discord account made <t:{p['created']}:R>."]
     if p.get("joined"):
-        bits.append(f"joined <t:{p['joined']}:R>")
-    bits.append(f"{past} past ticket{'s' if past != 1 else ''}" if past else "first ticket")
-    lines.append(" · ".join(bits))
+        lines.append(f"Joined the server <t:{p['joined']}:R>.")
+    lines.append(f"**{past}** past ticket{'s' if past != 1 else ''}." if past else "This is their first ticket.")
     r = p.get("roblox")
     if r:
         mark = {"verified": "✅ verified", "verified with Bloxlink": "✅ verified (Bloxlink)",
                 "from their nickname": "☑️ from their nickname"}.get(r["how"], "⚠️ typed, not verified")
         name = r["name"] if r["display"] == r["name"] else f"{r['display']} (@{r['name']})"
-        lines.append(f"**Roblox** [{name}](https://www.roblox.com/users/{r['id']}/profile) · {mark}")
-        extra = [f"ID `{r['id']}`", f"group: {r['rank'] or 'not in group'}"]
+        lines.append(f"**Roblox:** [{name}](https://www.roblox.com/users/{r['id']}/profile)")
+        lines.append(f"-# Account link: {mark}")
+        lines.append(f"-# Roblox ID: `{r['id']}`")
+        lines.append(f"-# Group rank: {r['rank']}" if r["rank"] else "-# Not in the group")
         if r.get("since"):
-            extra.append(f"since {r['since']}")
-        lines.append("-# " + " · ".join(extra))
+            lines.append(f"-# On Roblox since {r['since']}")
         if r.get("ban"):
             lines.append(f"**Game banned:** {r['ban']}")
     else:
@@ -299,14 +298,14 @@ def staff_card(t) -> discord.ui.LayoutView:
     last = t["last_activity"] or t["created"]
     claimed = names.who(t["claimed_by"]) if t["claimed_by"] else "nobody"
     head = cards.title(f"{dot} {t['id']:04d} · {topic_label(t['topic'])}",
-                       f"**{words}**\n-# opened <t:{int(t['created'])}:R> · last message <t:{int(last)}:R> · "
-                       f"priority {PRIORITIES.get(t['priority'], 'Normal').lower()} · claimed by {claimed}")
+                       f"**{words}**\n-# Opened <t:{int(t['created'])}:R>\n-# Last message <t:{int(last)}:R>\n"
+                       f"-# Priority: {PRIORITIES.get(t['priority'], 'Normal').lower()}\n-# Claimed by: {claimed}")
     who = cards.section("Member", member_text(p, past))
     thumb = (p.get("roblox") or {}).get("thumb")
     member_part = discord.ui.Section(who, accessory=discord.ui.Thumbnail(thumb)) if thumb else who
     problem = (d.get("problem") or "-")[:1500]
     if d.get("extra"):
-        problem += f"\n**Details** · {d['extra'][:300]}"
+        problem += f"\n**Details:** {d['extra'][:300]}"
     row1 = [TicketButton(a, t["id"]) for a in ("claim", "close", "force", "dev")]
     row2 = []
     if t["status"] == "bot":
@@ -321,7 +320,7 @@ def staff_card(t) -> discord.ui.LayoutView:
         row2.append(transcripts.HistoryButton(t["user_id"], past))
     notes = [n for n in (d.get("helper"), d.get("flag")) if n]
     if sug:
-        notes.append(f"-# Suggested fix: {faq.label(sug)} · **Send suggested fix** sends it as you")
+        notes.append(f"-# Suggested fix: {faq.label(sug)}\n-# **Send suggested fix** sends it as you.")
     view = cards.CardView(cards.container(
         head,
         cards.divider(),
@@ -333,7 +332,7 @@ def staff_card(t) -> discord.ui.LayoutView:
         cards.row(*row1),
         cards.row(*row2),
         cards.row(PrioritySelect(t["id"])),
-        cards.small(CARD_FOOTER),
+        cards.small(CARD_FOOTER.replace("\n", "\n-# ")),
         accent=colour))
     return view
 
@@ -964,9 +963,10 @@ class Tickets(commands.Cog):
         rows = self.desk_tickets(desk)
         waiting = [t for t in rows if not t["claimed_by"] and t["first_reply"] is None]
         oldest = min((t["handed"] or t["created"] for t in waiting), default=None)
-        line = f"**{len(waiting)}** waiting · **{len(rows)}** open · **{len(points.on_duty_ids())}** on duty"
+        line = (f"**{len(waiting)}** waiting for a first reply.\n**{len(rows)}** open in total.\n"
+                f"**{len(points.on_duty_ids())}** staff on duty.")
         if oldest:
-            line += f" · oldest <t:{int(oldest)}:R>"
+            line += f"\nThe oldest one came in <t:{int(oldest)}:R>."
         how = {"help_desk": "Players asking for help (game help, purchases, anything else). Every ticket is one post "
                             "here. The player is in their DMs; you type in the post and the bot sends it.",
                "reports": "Reports about players or members. Check the proof, act with a reason, then close with "
@@ -1016,8 +1016,8 @@ class Tickets(commands.Cog):
         """1-2 stars: a review card for the Supervisors (HQ) or the staff log (before launch)."""
         v = discord.ui.View(timeout=None)
         v.add_item(transcripts.ViewButton(t["id"]))
-        text = (f"Ticket {t['id']:04d} · {topic_label(t['topic'])} rated {'★' * score} · handled by "
-                f"{names.who(t['claimed_by']) if t['claimed_by'] else 'nobody'}. Worth a look.")
+        text = (f"Ticket {t['id']:04d} ({topic_label(t['topic'])}) was rated {'★' * score}.\nHandled by: "
+                f"{names.who(t['claimed_by']) if t['claimed_by'] else 'nobody'}.\nWorth a look.")
         g = self.hq()
         leads = channel(g, "support_leads") if (g and desks_live()) else None
         if leads:
@@ -1155,8 +1155,9 @@ class Tickets(commands.Cog):
             cards.section("Teach it", "Fixed something new? Press **Save fix as answer**: a few trigger words + the "
                                       "fix in rough notes, the bot writes the sentence. Or `/answer add` anywhere."),
             cards.divider(),
-            cards.section("Quick commands", "`?close` · `?ask` · `?claim` · `?urgent` · `?takeover` · `?r hello` · "
-                                            "`?history` · `?delete` (spam) · `?tickets` · `?t 142` · `?help` for all"),
+            cards.section("Quick commands", "`?close`, `?ask`, `?claim`, `?urgent`, `?takeover`, `?r hello`, "
+                                            "`?history`, `?delete` (spam), `?tickets`, `?t 142`.\n"
+                                            "`?help` shows them all."),
             cards.section("Buttons", "**Claim**: the ticket is yours.\n"
                                      "**Ask to close**: asks the member if it is solved. It closes when they say yes.\n"
                                      "**Close now**: closes it and asks you how it was solved.\n"
@@ -1165,8 +1166,8 @@ class Tickets(commands.Cog):
                                      "**Save fix as answer**: saves your fix so the bot can give it next time.\n"
                                      "**Set priority**: a menu to mark the ticket low, normal or urgent."),
             cards.divider(),
-            cards.section("Title dots", "🎧 Support Agent on it · 🟢 new · 🔵 claimed · 🟡 waiting on member · "
-                                        "⏳ asked to close · 🔴 urgent"),
+            cards.section("Title dots", "🎧 The Support Agent is on it.\n🟢 New.\n🔵 Claimed.\n"
+                                        "🟡 Waiting on the member.\n⏳ Asked to close.\n🔴 Urgent."),
             cards.section("Timers", f"If no staff member replies in **{NUDGE_AFTER // 60}** minutes, the bot pings the "
                                     "staff on duty (or the Support Team) once. If the member does not answer for "
                                     f"**{CLOSE_AFTER // 3600}** hours, the ticket closes by itself."),
@@ -1207,7 +1208,7 @@ class Tickets(commands.Cog):
                     "username, not the display name) and try again.", ephemeral=True)
             others = [x for x in db.kv_get(f"reports_of:{reported['id']}", []) if ticket(x)]
             extra = f"{reported['name']} (`{reported['id']}`)" + (
-                f" · **{len(others)} other report{'s' if len(others) != 1 else ''} about this player**" if others else "")
+                f"\n**{len(others)}** other report{'s' if len(others) != 1 else ''} about this player." if others else "")
         hcfg = cfg()["support"].get("helper", {})
         found = faq.match(f"{text} {extra}")
         issue = known_issue(f"{text} {extra}") if topic_key in ISSUE_TOPICS else None
@@ -1277,7 +1278,8 @@ class Tickets(commands.Cog):
                 if hit:
                     db.kv_set(f"ticket_roblox:{tid}", hit["id"])
                     ban = await opencloud.get_ban(hit["id"])
-                    rec = (f"{ban.get('displayReason') or 'no public reason'} · private: {ban.get('privateReason') or '-'}"
+                    rec = (f"{ban.get('displayReason') or 'no public reason'}\n"
+                           f"**Private reason:** {ban.get('privateReason') or '-'}"
                            if ban else ("not banned" if opencloud.available() else "Open Cloud key not set up, check "
                                                                                    "by hand"))
                     extra = (extra + "\n" if extra else "") + f"**Ban on record:** {rec}"
@@ -1314,8 +1316,9 @@ class Tickets(commands.Cog):
         else:
             await self.ping_on_duty(made.thread, tid)
         await interaction.followup.send(f"Ticket {tid:04d} is open. Check your DMs.", ephemeral=True)
-        await log_staff(self.guild, f"Ticket {tid:04d} opened by {user.mention} · {label}"
-                                    + (" · Support Agent on it" if helping else ""), kind="Tickets", event="ticket_opened")
+        await log_staff(self.guild, f"Ticket {tid:04d} opened by {user.mention}\nTopic: {label}"
+                                    + ("\nThe Support Agent is on it." if helping else ""),
+                        kind="Tickets", event="ticket_opened")
         try:
             from . import radar
             await radar.note_ticket(self.guild, tid, topic_key, user.id, f"{text} {extra}")
@@ -1516,9 +1519,10 @@ class Tickets(commands.Cog):
         if not save:
             db.kv_set(f"tdeleted:{t['id']}", True)
             await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed", colour=discord.Colour(GREY)))
-            return await log_staff(self.guild, f"Ticket {t['id']:04d} · {topic_label(t['topic'])} · "
-                                               f"<@{t['user_id']}> deleted by {by.display_name if by else 'staff'} "
-                                               "(chat not stored)", kind="Tickets")
+            return await log_staff(self.guild, f"Ticket {t['id']:04d} ({topic_label(t['topic'])}) deleted\n"
+                                               f"Member: <@{t['user_id']}>\n"
+                                               f"Deleted by: {by.display_name if by else 'staff'}\n"
+                                               "The chat was not stored.", kind="Tickets")
         await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed",
                                          "Thanks for reaching out. How did we do?", colour=discord.Colour(GREY)),
                                 view=rating_view(t["id"]))
@@ -1527,8 +1531,9 @@ class Tickets(commands.Cog):
         d = card_data(t["id"])
         if t["first_reply"] and d and not d.get("matched") and db.kv_get(f"tlast:{t['id']}"):
             v.add_item(SaveFixButton(t["id"]))
-        await log_staff(self.guild, f"Ticket {t['id']:04d} · {topic_label(t['topic'])} · <@{t['user_id']}> "
-                                    f"{who} · {RESOLUTIONS[resolution]} · {saved} messages", kind="Tickets", view=v)
+        await log_staff(self.guild, f"Ticket {t['id']:04d} ({topic_label(t['topic'])})\nMember: <@{t['user_id']}>\n"
+                                    f"{who[:1].upper() + who[1:]}\nResult: {RESOLUTIONS[resolution]}\n"
+                                    f"**{saved}** messages saved", kind="Tickets", view=v)
         self.score_close(t)
 
     def score_close(self, t) -> None:
@@ -1818,12 +1823,15 @@ class Tickets(commands.Cog):
                     "WHERE status='closed' AND closed BETWEEN ? AND ? AND claimed_by IS NOT NULL "
                     "GROUP BY claimed_by ORDER BY n DESC LIMIT 10", a, b)
         e = embed(title or f"Support · {start:%B %Y}",
-                  f"{total} tickets opened · {db.kv_get('triage_solved', 0)} solved by instant answers (all time)")
+                  f"**{total}** tickets opened.\n"
+                  f"**{db.kv_get('triage_solved', 0)}** solved by instant answers (all time).")
         lines = []
         for i, r in enumerate(rows, 1):
-            rating = f"{r['r']:.1f}★" if r["r"] else "no ratings"
-            lines.append(f"**{i}.** {names.who(r['claimed_by'])} · {r['n']} closed · {rating} · "
-                         f"{round((r['f'] or 0) / 60)} min first reply")
+            rating = f"{r['r']:.1f}★ rating" if r["r"] else "No ratings"
+            lines.append(f"**{i}.** {names.who(r['claimed_by'])}: **{r['n']}** closed\n"
+                         f"-# {rating}. First reply in {round((r['f'] or 0) / 60)} min.")
+        while len("\n".join(lines)) > 1024:      # an embed field holds 1024 characters
+            lines.pop()
         e.add_field(name="Leaderboard", value="\n".join(lines) or "No closed tickets yet.", inline=False)
         return e
 

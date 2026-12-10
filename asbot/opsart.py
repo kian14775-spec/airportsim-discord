@@ -125,18 +125,21 @@ class Canvas:
         self.dot(x, y, r, colour)
         self.pulses.append((x, y, r, colour))
 
-    def sweep(self, x, y, w, h, r=5):
-        """A soft light that runs left to right over a bar: "still filling"."""
-        self.sweeps.append((x, y, w, h, r))
+    def sweep(self, x, y, w, h, r=5, colour=None):
+        """A soft glow in the bar's own colour that drifts left to right over it: "still filling". Never white:
+        Kian found a white light "a bit too much" (2026-12-10)."""
+        self.sweeps.append((x, y, w, h, r, colour or CYAN))
 
-    def gif(self, frames: int = 8, ms: int = 130) -> bytes:
+    def gif(self, frames: int = 12, ms: int = 160) -> bytes:
         """The picture as a looping GIF. Only the small moving parts differ between frames, so the file stays small
         (the static part is stored once) and drawing costs one resize plus a few tiny patches."""
         if not (self.pulses or self.sweeps):
             return self.png()
         base = self.im.resize((self.w, self.h), Image.LANCZOS).convert("RGB")
         first = base.quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-        out = [first]
+        # every frame, the first one too, goes through the SAME colour mapping: else the still parts (all the white
+        # text) come out a shade different in frame 1 and the whole picture flickers once per loop
+        out = [base.quantize(palette=first, dither=Image.Dither.NONE)]
         for k in range(1, frames):
             t = k / frames
             fr = base.copy()
@@ -145,12 +148,13 @@ class Canvas:
                 box = (int((x - reach) * S), int((y - reach) * S), int((x + reach) * S) + 1, int((y + reach) * S) + 1)
                 patch = self.im.crop(box)
                 d = ImageDraw.Draw(patch, "RGBA")
-                rr = r * (1 + 2.0 * t) * S
+                ease = 1 - (1 - t) ** 2                      # quick at first, then it drifts out: calm, not a blink
+                rr = r * (1 + 1.6 * ease) * S
                 cx, cy = x * S - box[0], y * S - box[1]
-                d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=col + (int(200 * (1 - t)),), width=max(2, S))
+                d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=col + (int(130 * (1 - t)),), width=max(2, S))
                 d.ellipse([cx - r * S, cy - r * S, cx + r * S, cy + r * S], fill=col)
                 self._paste(fr, patch, box)
-            for x, y, w, h, r in self.sweeps:
+            for x, y, w, h, r, tint in self.sweeps:
                 box = (int(x * S), int(y * S), int((x + w) * S), int((y + h) * S))
                 patch = self.im.crop(box).convert("RGBA")
                 glow = Image.new("RGBA", patch.size, (0, 0, 0, 0))
@@ -159,7 +163,7 @@ class Canvas:
                 gx = -band + (patch.size[0] + band) * t
                 for i in range(6):          # a soft-edged band: stacked strips, strongest in the middle
                     pad = band * i / 12
-                    gd.rectangle([gx + pad, 0, gx + band - pad, patch.size[1]], fill=(255, 255, 255, 14))
+                    gd.rectangle([gx + pad, 0, gx + band - pad, patch.size[1]], fill=tint + (11,))
                 mask = Image.new("L", patch.size, 0)
                 ImageDraw.Draw(mask).rounded_rectangle([0, 0, patch.size[0] - 1, patch.size[1] - 1], radius=r * S,
                                                        fill=255)
@@ -171,7 +175,8 @@ class Canvas:
         # the frame before becomes "see-through" (index 255, kept free above). Long see-through runs cost nearly nothing.
         slim = [out[0]]
         for prev, cur in zip(out, out[1:]):
-            same = ImageChops.difference(cur.convert("RGB"), prev.convert("RGB")).convert("L").point(
+            same = ImageChops.difference(Image.frombytes("L", cur.size, cur.tobytes()),       # same colour number
+                                         Image.frombytes("L", prev.size, prev.tobytes())).point(
                 lambda v: 0 if v else 255)
             d = cur.copy()
             d.paste(255, mask=same)
@@ -349,7 +354,6 @@ def ops_center(o: Ops) -> bytes:
     msg, col = ((f"Next gap {hh(gap[0])}-{hh(gap[1])} UTC: nobody is usually on", ORANGE) if gap
                 else ("No gaps in the next 12 hours", GREEN))
     c.text(gx, y + 268 - 30, msg, "text", 20, col)
-    c.pulse(nx, gy + gh + 4, 4, INK)          # the "now" marker breathes too
     return c.gif()
 
 

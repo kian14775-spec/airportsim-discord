@@ -117,11 +117,12 @@ def entry(action, before=None, after=None, target=None, extra=None, category=Non
 
 def test_perm_and_overwrite_diffs():
     P = discord.Permissions
-    assert auditlog.perm_diff(P(send_messages=True), P(send_messages=True, ban_members=True)) == "+ **ban members**"
-    assert auditlog.perm_diff(P(kick_members=True), P()) == "− **kick members**"
+    assert auditlog.perm_diff(P(send_messages=True), P(send_messages=True, ban_members=True)) \
+        == "Permissions added: **ban members**"
+    assert auditlog.perm_diff(P(kick_members=True), P()) == "Permissions removed: **kick members**"
     d = auditlog.overwrite_diff(None, None, P(view_channel=True), P(send_messages=True))
-    assert "allowed view channel" in d and "denied send messages" in d
-    assert auditlog.overwrite_diff(P(view_channel=True), None, None, None) == "reset view channel"
+    assert d == "Allowed: view channel\nDenied: send messages", d      # one fact per line, no dotted row
+    assert auditlog.overwrite_diff(P(view_channel=True), None, None, None) == "Reset: view channel"
 
 
 def test_dangerous_changes():

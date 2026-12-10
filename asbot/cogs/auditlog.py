@@ -123,8 +123,9 @@ def perm_diff(before: discord.Permissions | None, after: discord.Permissions | N
     b, a = before or discord.Permissions.none(), after or discord.Permissions.none()
     added = [n for n, on in a if on and not getattr(b, n)]
     removed = [n for n, on in b if on and not getattr(a, n)]
-    parts = (["+ " + ", ".join(map(nice, added))] if added else []) + (["− " + ", ".join(map(nice, removed))] if removed else [])
-    return " · ".join(parts)
+    parts = (["Permissions added: " + ", ".join(map(nice, added))] if added else []) \
+        + (["Permissions removed: " + ", ".join(map(nice, removed))] if removed else [])
+    return "\n".join(parts)
 
 
 def overwrite_diff(ba: discord.Permissions | None, bd: discord.Permissions | None,
@@ -138,7 +139,7 @@ def overwrite_diff(ba: discord.Permissions | None, bd: discord.Permissions | Non
         new = "allow" if getattr(aa, name) else "deny" if getattr(ad, name) else None
         if old != new:
             out["allowed" if new == "allow" else "denied" if new == "deny" else "reset"].append(nice(name))
-    return " · ".join(f"{k} {', '.join(v)}" for k, v in out.items() if v)
+    return "\n".join(f"{k.capitalize()}: {', '.join(v)}" for k, v in out.items() if v)
 
 
 def overwrites_list_diff(before, after) -> list[str]:
@@ -151,7 +152,7 @@ def overwrites_list_diff(before, after) -> list[str]:
         (ba, bd), (aa, ad) = (b[tid][1].pair() if tid in b else (None, None)), (a[tid][1].pair() if tid in a else (None, None))
         d = overwrite_diff(ba, bd, aa, ad)
         if d:
-            lines.append(f"For {mention(t)}: {d}")
+            lines.append(f"For {mention(t)}:\n{d}")
     return lines
 
 
@@ -216,9 +217,10 @@ def describe(entry: discord.AuditLogEntry) -> tuple[str, str, str, discord.abc.U
         kind = "Messages"
         ch, mid = getattr(extra, "channel", None), getattr(extra, "message_id", None)
         lines.append(f"Message by {mention(t)} in {mention(ch)}"
-                     + (f" · [jump](https://discord.com/channels/{entry.guild.id}/{ch.id}/{mid})" if ch and mid else ""))
+                     + (f"\n[Jump to the message](https://discord.com/channels/{entry.guild.id}/{ch.id}/{mid})"
+                        if ch and mid else ""))
     elif act in (A.overwrite_create, A.overwrite_update, A.overwrite_delete):
-        lines.append(f"{mention(t)} · for {mention(extra)}")
+        lines.append(f"{mention(t)}\nFor {mention(extra)}")
         d = overwrite_diff(getattr(before, "allow", None), getattr(before, "deny", None),
                            getattr(after, "allow", None), getattr(after, "deny", None))
         if d:
@@ -233,7 +235,7 @@ def describe(entry: discord.AuditLogEntry) -> tuple[str, str, str, discord.abc.U
             if hasattr(after, "permissions") or hasattr(before, "permissions"):
                 d = perm_diff(getattr(before, "permissions", None), getattr(after, "permissions", None))
                 if d:
-                    lines.append(f"Permissions {d}")
+                    lines.append(d)
             if hasattr(after, "overwrites") or hasattr(before, "overwrites"):
                 lines += overwrites_list_diff(getattr(before, "overwrites", None), getattr(after, "overwrites", None))
             for k in dict.fromkeys([k for k, _ in before] + [k for k, _ in after]):
@@ -244,13 +246,13 @@ def describe(entry: discord.AuditLogEntry) -> tuple[str, str, str, discord.abc.U
                 lines.append(f"{k.replace('_', ' ').capitalize()} {value(getattr(before, k, None))} → "
                              f"{value(getattr(after, k, None))}")
         elif act == A.invite_create:
-            lines.append(f"`{getattr(after, 'code', '?')}` → {mention(getattr(after, 'channel', None))} · "
-                         f"max uses {getattr(after, 'max_uses', 0) or '∞'} · "
-                         f"expires {'never' if not getattr(after, 'max_age', 0) else value(dt.timedelta(seconds=after.max_age))}")
+            lines.append(f"`{getattr(after, 'code', '?')}` → {mention(getattr(after, 'channel', None))}\n"
+                         f"Max uses: {getattr(after, 'max_uses', 0) or '∞'}\n"
+                         f"Expires: {'never' if not getattr(after, 'max_age', 0) else value(dt.timedelta(seconds=after.max_age))}")
         elif act == A.role_create and getattr(after, "permissions", None):
             d = perm_diff(None, after.permissions)
             if d:
-                lines.append(f"Permissions {d}")
+                lines.append(d)
     if dangerous(entry):
         kind = "Security"
         title = f"⚠️ {title}"
@@ -270,10 +272,10 @@ def quiet(entry: discord.AuditLogEntry, kind: str, title: str) -> bool:
 
 def timeline_text(entry: discord.AuditLogEntry, title: str, body: str) -> str:
     """One timeline line: what changed (the body's first line is just the member), who, why."""
-    detail = " · ".join(body.split("\n")[1:])
+    detail = "; ".join(body.split("\n")[1:])
     own = entry.user_id == getattr(entry.target, "id", None)
     return title.removeprefix("⚠️ ") + (f": {detail}" if detail else "") + ("" if own else f" by <@{entry.user_id}>") \
-        + (f" · {entry.reason}" if entry.reason else "")
+        + (f". Reason: {entry.reason}" if entry.reason else "")
 
 
 class AuditLog(commands.Cog):

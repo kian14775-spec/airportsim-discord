@@ -74,8 +74,9 @@ class PostAnyway(discord.ui.View):
 
     @discord.ui.button(label="Mine is different, post it", style=discord.ButtonStyle.primary)
     async def go(self, interaction: discord.Interaction, _):
+        await interaction.response.defer()
         th = await post_feedback(interaction, *self.args)
-        await interaction.response.edit_message(content=f"Posted: {th.mention}", embed=None, view=None)
+        await interaction.edit_original_response(content=f"Posted: {th.mention}", embed=None, view=None)
 
 
 class FeedbackModal(discord.ui.Modal):
@@ -93,6 +94,7 @@ class FeedbackModal(discord.ui.Modal):
         if not isinstance(forum, discord.ForumChannel):
             return await interaction.response.send_message("Feedback isn't set up yet.", ephemeral=True)
         title = self.head.value.strip()
+        await interaction.response.defer(ephemeral=True, thinking=True)
         pool = list(forum.threads)
         async for th in forum.archived_threads(limit=100):
             pool.append(th)
@@ -102,10 +104,10 @@ class FeedbackModal(discord.ui.Modal):
             e = embed("Someone may have posted this already",
                       "Vote on one of these instead, so it rises to the top:\n" +
                       "\n".join(f"• {t.mention}" for t in close))
-            return await interaction.response.send_message(embed=e, view=PostAnyway(self.kind, title, self.body.value),
-                                                           ephemeral=True)
+            return await interaction.followup.send(embed=e, view=PostAnyway(self.kind, title, self.body.value),
+                                                   ephemeral=True)
         th = await post_feedback(interaction, self.kind, title, self.body.value)
-        await interaction.response.send_message(f"Posted: {th.mention}", ephemeral=True)
+        await interaction.followup.send(f"Posted: {th.mention}", ephemeral=True)
 
 
 # ---------- rp servers ----------
@@ -123,6 +125,7 @@ class RpModal(discord.ui.Modal, title="Your airline / server"):
         forum = channel(interaction.guild, "rp_servers")
         if not isinstance(forum, discord.ForumChannel):
             return await interaction.response.send_message("#private-servers isn't set up yet.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
         e = embed(self.name.value, self.about.value or None)
         e.add_field(name="How to join", value=self.join.value, inline=False)
         if self.fleet.value:
@@ -137,7 +140,7 @@ class RpModal(discord.ui.Modal, title="Your airline / server"):
                                          allowed_mentions=discord.AllowedMentions.none())
         db.run("INSERT INTO rp_posts VALUES(?, ?, ?) ON CONFLICT(owner_id) DO UPDATE SET thread_id=excluded.thread_id, "
                "created=excluded.created", interaction.user.id, made.thread.id, db.now())
-        await interaction.response.send_message(f"Your post is up: {made.thread.mention}", ephemeral=True)
+        await interaction.followup.send(f"Your post is up: {made.thread.mention}", ephemeral=True)
 
 
 class Forums(commands.Cog):
