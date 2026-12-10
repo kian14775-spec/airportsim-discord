@@ -58,8 +58,9 @@ class TalkButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:exi
 
     async def callback(self, interaction: discord.Interaction):
         cog: Exits = interaction.client.get_cog("Exits")
-        await interaction.response.send_message(await cog.talk(interaction.user.id, self.eid), ephemeral=True,
-                                                allowed_mentions=NONE)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.followup.send(await cog.talk(interaction.user.id, self.eid), ephemeral=True,
+                                        allowed_mentions=NONE)
 
 
 class RejoinButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:rejoin:(?P<act>ok|no):(?P<rid>\d+)"):
@@ -207,6 +208,7 @@ class Exits(commands.Cog):
         err, s = ex.can_rejoin(uid, db.now())
         if err:
             return await interaction.response.send_message(err, ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
         rid = ex.add_rejoin(uid, s.team, s.rank)
         r = ex.get_rejoin(rid)
         g = self.hq()
@@ -223,8 +225,8 @@ class Exits(commands.Cog):
             (crew.heads_of(s.team, seats) or hqmod.director())
         for h in to:
             await self.dm(h, embed=rejoin_card(r), view=rejoin_view(r))
-        await interaction.response.send_message("Sent to the Head of your team. You'll get a DM with the answer.",
-                                                ephemeral=True)
+        await interaction.followup.send("Sent to the Head of your team. You'll get a DM with the answer.",
+                                        ephemeral=True)
 
     async def answer_rejoin(self, user: discord.abc.User, ok: bool, rid: int) -> str:
         r = ex.get_rejoin(rid)

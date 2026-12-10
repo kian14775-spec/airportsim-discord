@@ -23,7 +23,14 @@ The brief: `part1_messages.txt` (8 posts, pinned in #test-week). Part 2: `config
 | 7 | A hiring round is public (#now-hiring, Hiring alerts ping, #announcements line). | The #announcements line is off for the test (`hq.hiring.announce: false`) |
 | 8 | Game ban appeals need the Roblox Open Cloud key (not set): Accept can't unban in the game. | Open. Testers will hit it |
 | 9 | Nothing told you how to end leave early (Jinx, first tester finding). | FIXED: the approval reply and My Desk now say where I'm back is |
-| 10 | A claimed mission gives no directions and no place to see it again (Jinx + geo, 08:18 UTC). | Open |
+| 10 | A claimed mission gives no directions and no place to see it again (Jinx + geo, 08:18 UTC). | FIXED: the claim reply and Missions > Yours say what to do, where (link to the ticket / bug), and the proof. QA and Content missions say "In the game" |
+| 12 | `/seat set` showed "The application did not respond" although it worked (Jinx). It answered after Discord's 3 seconds. | FIXED. A sweep found 35 more buttons / forms with the same fault: the 21 in Staff HQ are fixed, 15 in the main server (roles menu, feedback forms, party buttons, old duty cards) are open |
+| 13 | `/hiring open` refusal did not say which team was picked or what to pick (Jinx was refused as Head of Support, most likely with another team chosen). | FIXED: names the team and tells a Head which one is theirs |
+| 14 | Training "ID set up" stayed open for geo: verified by Bloxlink, so the bot had no Roblox account, and its Verify button said "already verified, nothing to do". | FIXED: Verify says the account is still missing (button is now the main one), the training card names the missing half and where to press |
+| 15 | A Trainee is stuck when the only person above them is away (geo waited on Velar for the buddy checks). The bot only swaps a buddy after 3 quiet days. | Worked around: a plan step did the buddy's part as the Director. Sign-off still needs Velar or Kian. The gap itself is open |
+| 16 | Team Settings card was shorthand ("shadow 2 · solo 3 · no quiz", "chapter 0 words"), unreadable for a new Head (Jinx). | FIXED: full sentences, one section per topic. A sweep of all other staff cards is in `card_text_review.md` |
+| 17 | A new seat shows no roles until the person signs the Crew Agreement, and the one who assigned it was not told (Kian saw "seat gives no roles"). | By design; the `/seat set` reply now says so. Earl has still not signed |
+| 18 | 13 old hub roles still sat in Staff HQ. | 7 dead ones deleted (backup in `backups/`). 6 still open the OLD HUB channels for 21 current staff: Kian's call, they are planned to go at launch |
 | 11 | The first brief was too heavy: a 4-line note template and 12 tasks each at once ("lots of tasks", "I feel stupid"). Two testers also thought they had to test in the game. | FIXED: brief v2, split by day, notes in plain words, "this server, not the game" |
 
 ## 3. The cast
@@ -104,6 +111,10 @@ Why Jinx is the Head: every Support path starts with the Head (the hiring round 
 - 08:20 UTC (commit ebd68e1): plan `tw1-cast` ran: Dalz, Kian's random seat and uhXylor's seat removed; Earl Support Supervisor, Jinx Head of Support, Velar Head of QA.
 - The bot DMed Jinx how to end leave early and asked for a note.
 - #test-week cleared (old brief, pin notices, chatter) and brief v2 posted + pinned; the 2 real findings so far re-posted as one message.
+- 08:30 UTC: Jinx seated uhXylor as Support Trainee with `/seat set` (the hiring round was refused, finding 13). So the hiring round is NOT tested yet: it needs someone without a seat to apply (Jinx removes uhXylor's seat as a "mistake", uhXylor applies; both are on their lists).
+- 08:38 UTC: plan `tw-geo-training` did geo's 5 buddy checks. Left for geo: link Roblox with the bot. Left for Velar: the sign-off.
+- 08:4x UTC: bot posted "Fixed from your notes" in #test-week (findings 10, 12, 14, 16).
+- Main server roles: nothing to delete. The dead ones went on 2026-12-05; every role left is in the layout or used by the bot (Ticket Blacklisted, Airport VIP, Partner, the admin role `*`).
 
 ## 7. After the week
 - `hq.hiring.announce` back to true. Decide if `crew_work` stays on (it is a launch switch).

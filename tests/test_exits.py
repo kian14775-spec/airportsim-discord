@@ -155,9 +155,10 @@ def test_rejoin_command_and_answers():
     hqc = fake_hq()
     c = make_cog(hqc)
     asyncio.run(c.resign(JUN, 0, "", False))
-    i = NS(user=NS(id=JUN), response=NS(send_message=mock.AsyncMock()))
+    i = NS(user=NS(id=JUN), response=NS(send_message=mock.AsyncMock(), defer=mock.AsyncMock()),
+           followup=NS(send=mock.AsyncMock()))
     asyncio.run(emod.Exits.rejoin.callback(c, i))
-    assert "Sent to the Head" in i.response.send_message.call_args.args[0]
+    assert "Sent to the Head" in i.followup.send.call_args.args[0] and i.response.defer.await_count == 1
     rid = db.one("SELECT id FROM hq_rejoins WHERE user_id=?", JUN)["id"]
     assert any(call.args[0] == HEAD for call in c.dm.call_args_list), "the Head gets the card by DM"
     c.fetch_user = None

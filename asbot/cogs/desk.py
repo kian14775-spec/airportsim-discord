@@ -202,9 +202,10 @@ class LeaveModal(discord.ui.Modal, title="Take leave"):
         self.add_item(self.last)
 
     async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
         msg = await self.cog.request_leave(interaction.user, str(self.first).strip(), str(self.last).strip(),
                                            (self.why.values or ["other"])[0])
-        await interaction.response.send_message(msg, ephemeral=True)
+        await interaction.followup.send(msg, ephemeral=True)
 
 
 class LeaveButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:leave:(?P<act>ok|no):(?P<lid>\d+)"):
@@ -220,8 +221,9 @@ class LeaveButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:le
 
     async def callback(self, interaction: discord.Interaction):
         cog: Desk = interaction.client.get_cog("Desk")
+        await interaction.response.defer(ephemeral=True, thinking=True)
         msg = await cog.decide_leave(self.lid, interaction.user, self.act == "ok")
-        await interaction.response.send_message(msg, ephemeral=True)
+        await interaction.followup.send(msg, ephemeral=True)
         if msg.startswith("Done"):
             try:
                 await interaction.message.edit(view=None)
@@ -343,10 +345,11 @@ class Desk(commands.Cog):
             from .. import mentor
             records.sign(u, mentor.agreement_version())
             c = self.hqcog()
+            await it.response.defer(ephemeral=True, thinking=True)   # the role + channel sync is slow
             if c:
                 await c.sync_roles(u, s)
                 await c.sync_access()
-            return await it.response.send_message(hqguide.agreement_done(int(hqmod.conf().get("guild_id") or 0) or None), ephemeral=True)
+            return await it.followup.send(hqguide.agreement_done(int(hqmod.conf().get("guild_id") or 0) or None), ephemeral=True)
         if act == "setup":
             m = it.client.get_cog("Mentor")
             if m is None:
@@ -379,7 +382,8 @@ class Desk(commands.Cog):
             if act == "resign":
                 from .exits import ResignModal
                 return await it.response.send_modal(ResignModal())
-            return await it.response.send_message(await ex.cancel(u), ephemeral=True)
+            await it.response.defer(ephemeral=True, thinking=True)
+            return await it.followup.send(await ex.cancel(u), ephemeral=True)
         if act == "plan":
             from .qasessions import PlanModal, can_plan
             if not can_plan(u):
@@ -396,9 +400,11 @@ class Desk(commands.Cog):
                 return await it.response.send_message("Training is off right now.", ephemeral=True)
             return await (g.show_training(it) if act == "training" else g.show_trainees(it))
         if act == "on":
-            return await it.response.send_message(await self.sign_on(u), ephemeral=True)
+            await it.response.defer(ephemeral=True, thinking=True)
+            return await it.followup.send(await self.sign_on(u), ephemeral=True)
         if act in ("off", "stop"):
-            return await it.response.send_message(await self.sign_off(u, "you signed off"), ephemeral=True)
+            await it.response.defer(ephemeral=True, thinking=True)
+            return await it.followup.send(await self.sign_off(u, "you signed off"), ephemeral=True)
         if act == "still":   # v4: answering "Still on?" isn't work: the shift still only counts real actions
             db.run("UPDATE hq_shifts SET asked=NULL, still=? WHERE user_id=? AND end_at IS NULL", db.now(), u)
             return await it.response.send_message("Great, you're still on.", ephemeral=True)

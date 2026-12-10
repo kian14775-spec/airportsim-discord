@@ -44,8 +44,9 @@ class ProofModal(discord.ui.Modal, title="Send proof"):
         self.cog, self.mid = cog, mid
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.send_message(await self.cog.proof(interaction.user, self.mid, str(self.proof)),
-                                                ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.followup.send(await self.cog.proof(interaction.user, self.mid, str(self.proof)),
+                                        ephemeral=True)
 
 
 class ReasonModal(discord.ui.Modal, title="Send it back"):
@@ -57,11 +58,12 @@ class ReasonModal(discord.ui.Modal, title="Send it back"):
         self.cog, self.what, self.rid = cog, what, rid
 
     async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
         if self.what == "mission":
             out = await self.cog.decide(interaction.user, self.rid, False, str(self.reason))
         else:
             out = await self.cog.media_decide(interaction.user, self.rid, False, str(self.reason))
-        await interaction.response.send_message(out, ephemeral=True)
+        await interaction.followup.send(out, ephemeral=True)
 
 
 class SubmitModal(discord.ui.Modal, title="Submit a clip or post"):
@@ -96,7 +98,8 @@ class MissionButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:
                                                            ephemeral=True)
         if self.act == "no":
             return await interaction.response.send_modal(ReasonModal(cog, "mission", self.mid))
-        await interaction.response.send_message(await cog.decide(interaction.user, self.mid, True), ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.followup.send(await cog.decide(interaction.user, self.mid, True), ephemeral=True)
 
 
 class MediaButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:media:(?P<act>submit|ok|no):(?P<rid>\d+)"):

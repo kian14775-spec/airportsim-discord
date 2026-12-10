@@ -753,9 +753,11 @@ class Hiring(commands.Cog):
             err = hr.shortlist(aid, act == "short")
             if err:
                 return await interaction.response.send_message(err, ephemeral=True)
-            await self.refresh_round(r["id"])
-            return await self.show_decide(interaction, aid, "Shortlisted: their name shows now." if act == "short"
-                                          else "Taken off the shortlist.")
+            try:       # answer first (3 s limit), then the slow round card edit
+                return await self.show_decide(interaction, aid, "Shortlisted: their name shows now." if act == "short"
+                                              else "Taken off the shortlist.")
+            finally:
+                await self.refresh_round(r["id"])
         await interaction.response.defer()
         if act == "talk":
             msg = await self.interview(interaction.user, aid)

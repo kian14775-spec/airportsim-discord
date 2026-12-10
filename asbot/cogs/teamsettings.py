@@ -109,12 +109,13 @@ async def saved(it: discord.Interaction, team: str, key: str, err: str | None) -
     line = f"{team_name(team)}: {teamset.describe(h)}"
     records.add("setting", it.user.id, None, {"log_id": h["id"]}, line)
     cog: TeamSettings | None = it.client.get_cog("TeamSettings")
-    if cog:
-        await cog.tell_management(f"Team Settings · {line} · by <@{it.user.id}> · `/undo` for 7 days")
     try:
         await it.response.edit_message(view=panel(it.user.id, team, f"Saved: {teamset.describe(h)}"))
     except discord.HTTPException:
         await it.response.send_message(f"Saved: {teamset.describe(h)}", ephemeral=True)
+    finally:   # answer first (3 s limit), then the slow channel post; it is logged even if the answer failed
+        if cog:
+            await cog.tell_management(f"Team Settings · {line} · by <@{it.user.id}> · `/undo` for 7 days")
 
 
 def _guard(it: discord.Interaction, team: str) -> str | None:

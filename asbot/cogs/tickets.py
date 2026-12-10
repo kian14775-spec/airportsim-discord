@@ -665,7 +665,8 @@ class QueueButton(discord.ui.DynamicItem[discord.ui.Button],
         cog: Tickets = interaction.client.get_cog("Tickets")
         if self.act == "mine":
             return await interaction.response.send_message(cog.my_tickets(interaction.user.id), ephemeral=True)
-        await interaction.response.send_message(await cog.take_next(interaction.user, self.desk), ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.followup.send(await cog.take_next(interaction.user, self.desk), ephemeral=True)
 
 
 def staff_view(t) -> discord.ui.View:

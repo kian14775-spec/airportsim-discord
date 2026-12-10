@@ -62,7 +62,7 @@ def test_the_real_file_is_clean():
     plans = planner.load()
     assert planner.check(plans) == [], planner.check(plans)
     ids = [p["id"] for p in plans]
-    assert ids == ["tw1-cast", "tw-geo-training", "tw-geo-training-2", "tw2-cast"]
+    assert ids == ["tw1-cast", "tw-geo-training", "tw-geo-training-2", "tw-uhxylor-reset", "tw2-cast"]
     one = plans[0]["seats"]
     earl = [i for i, s in enumerate(one) if 714333948817309702 in (s.get("set"), s.get("remove"))]
     jinx = next(i for i, s in enumerate(one) if s.get("set") == 883771364408954880)

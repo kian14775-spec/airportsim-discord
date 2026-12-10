@@ -29,6 +29,18 @@ plans:
     training:
       - {user: 1093149403029708891, checks: true}
 
+  - id: tw-uhxylor-reset              # Jinx seated uhXylor directly at 08:30 (her hiring round was refused), so the
+    at: "2026-12-10T08:50:00Z"        # hiring path had no applicant. Seat off again: uhXylor comes in through the round.
+    reason: "Test week: uhXylor comes in through the hiring round"
+    seats:
+      - {remove: 1387444570429722697, why: mistake}
+    posts:
+      - channel: 1580496155060604950
+        text: |
+          <@883771364408954880> <@1387444570429722697> one thing put back, so the hiring system gets tested:
+          - Jinx, your `/hiring open` was refused this morning. That reply was unclear and is fixed: it now says which team you picked. Try it again: team **Support**, 1 seat, 1 day.
+          - uhXylor, the bot took your seat back (nothing is held against you). You come in the real way: apply in the main server once Jinx's round is open, and get hired from there.
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

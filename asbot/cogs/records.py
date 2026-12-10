@@ -63,8 +63,9 @@ class UndoSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         cog: Records = interaction.client.get_cog("Records")
+        await interaction.response.defer()   # a deferred update: the menu message is edited below
         msg = await cog.undo(interaction.user, int(self.values[0]))
-        await interaction.response.edit_message(content=msg, view=None, allowed_mentions=NONE)
+        await interaction.edit_original_response(content=msg, view=None, allowed_mentions=NONE)
 
 
 def _plain(text: str) -> str:
@@ -161,13 +162,14 @@ class Records(commands.Cog):
         if not ok:
             return await interaction.response.send_message("A Head (their team), the Ops Manager or Kian can lift a "
                                                            "wait.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
         records.lift_wait(member.id, wait.value, me, reason)
         hq = self.hqcog()
         if hq:
             await hq.hq_log(f"Wait lifted ({wait.name}): <@{member.id}> by <@{me}> · {reason[:200]}")
             await hq.dm(member.id, content="You can apply for Airport Simulator staff again in the next hiring round.")
-        await interaction.response.send_message(f"Done: <@{member.id}> can apply again.", ephemeral=True,
-                                                allowed_mentions=NONE)
+        await interaction.followup.send(f"Done: <@{member.id}> can apply again.", ephemeral=True,
+                                        allowed_mentions=NONE)
 
 
 async def setup(bot):

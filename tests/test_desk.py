@@ -187,7 +187,8 @@ def test_agreement_gate_and_handbook():
         v = k.get("view")
         replies.append(" ".join(i.content for i in v.walk_children() if isinstance(i, discord.ui.TextDisplay))
                        if v is not None and hasattr(v, "walk_children") else k)
-    it = NS(user=NS(id=30), response=NS(send_message=mock.AsyncMock(side_effect=said)))
+    it = NS(user=NS(id=30), response=NS(send_message=mock.AsyncMock(side_effect=said), defer=mock.AsyncMock()),
+            followup=NS(send=mock.AsyncMock(side_effect=said)))    # slow presses defer, then answer by followup
 
     async def run():
         await d.press(it, "open")

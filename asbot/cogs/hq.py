@@ -85,16 +85,17 @@ class RaiseModal(discord.ui.Modal, title="Raise it"):
 
     async def on_submit(self, interaction: discord.Interaction):
         dd = interaction.client.get_cog("DevDesk")
+        await interaction.response.defer(ephemeral=True, thinking=True)
         if self.kind == "dev" and dd is not None:   # a game change is a Dev Desk item, not a raise
             msg = await dd.from_raise(interaction.user, str(self.what), str(self.link) or None)
-            return await interaction.response.send_message(msg, ephemeral=True)
+            return await interaction.followup.send(msg, ephemeral=True)
         rid, sent_to = await self.cog.new_raise(interaction.user, self.kind, str(self.what), str(self.link) or None)
         if not sent_to:
-            return await interaction.response.send_message(
+            return await interaction.followup.send(
                 "Saved, but there's nobody above you to send it to. Kian has been told.", ephemeral=True)
         seats = crew.all_seats()
         names = ", ".join(who(u, seats) for u in sent_to)
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"Raised (#{rid}). It went to {names}. You'll get the answer by DM. "
             f"No answer in {self.cog.escalate_hours(self.kind)} h = it moves up by itself.", ephemeral=True)
 
@@ -126,9 +127,10 @@ class AnswerModal(discord.ui.Modal):
             self.text.label, self.text.required = "Note for the next level (optional)", False
 
     async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
         msg = await (self.cog.handle_raise if self.act == "handle" else self.cog.pass_raise)(
             self.rid, interaction.user, str(self.text) or None)
-        await interaction.response.send_message(msg, ephemeral=True)
+        await interaction.followup.send(msg, ephemeral=True)
 
 
 class RaiseButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:raise:(?P<act>handle|pass):(?P<rid>\d+)"):
@@ -772,6 +774,7 @@ class HQ(commands.Cog):
         if not crew.can_discipline(me, uid, seats, is_boss(me), director(), founders()):
             return await interaction.response.send_message(
                 "Notes and Warnings come from a Supervisor or higher above them in the chain.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
         word = crew.WARN_KINDS[kind.value]
         crew.log_seat(uid, me, word, reason[:300])
         records.add("warn", me, uid, {"log_id": records.last_seat_log_id(uid)}, f"{word} for <@{uid}>")
@@ -782,8 +785,8 @@ class HQ(commands.Cog):
                                                   tone="wait"))
             dm = " They got a DM." if ok else " Their DMs are closed: tell them yourself."
         await self.hq_log(f"{word}: <@{uid}> by <@{me}> · {reason[:200]}")
-        await interaction.response.send_message(f"{word} saved in <@{uid}>'s staff file.{dm}", ephemeral=True,
-                                                allowed_mentions=discord.AllowedMentions.none())
+        await interaction.followup.send(f"{word} saved in <@{uid}>'s staff file.{dm}", ephemeral=True,
+                                        allowed_mentions=discord.AllowedMentions.none())
 
     @seat.command(name="info", description="Someone's seat: title, number, who they report to")
     async def seat_info(self, interaction: discord.Interaction, member: discord.User):

@@ -24,8 +24,9 @@ class NoteModal(discord.ui.Modal, title="Add your note"):
         self.cog, self.rid = cog, rid
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.send_message(await self.cog.add_note(interaction.user.id, self.rid, str(self.note)),
-                                                ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.followup.send(await self.cog.add_note(interaction.user.id, self.rid, str(self.note)),
+                                        ephemeral=True)
 
 
 class NoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:report:note:(?P<rid>\d+)"):

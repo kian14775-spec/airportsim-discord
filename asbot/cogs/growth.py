@@ -224,8 +224,9 @@ class PromoButton(discord.ui.DynamicItem[discord.ui.Button],
 
     async def callback(self, interaction: discord.Interaction):
         cog: Growth = interaction.client.get_cog("Growth")
-        await interaction.response.send_message(await cog.promo_press(interaction.user, self.act, self.pid),
-                                                ephemeral=True, allowed_mentions=NONE)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.followup.send(await cog.promo_press(interaction.user, self.act, self.pid),
+                                        ephemeral=True, allowed_mentions=NONE)
 
 
 # ---------- Staff of the Week ----------
@@ -239,8 +240,9 @@ class SkipModal(discord.ui.Modal, title="Skip this week's pick"):
 
     async def on_submit(self, interaction: discord.Interaction):
         cog: Growth = interaction.client.get_cog("Growth")
-        await interaction.response.send_message(await cog.sotw_skip(interaction.user.id, self.week, self.why.value),
-                                                ephemeral=True, allowed_mentions=NONE)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.followup.send(await cog.sotw_skip(interaction.user.id, self.week, self.why.value),
+                                        ephemeral=True, allowed_mentions=NONE)
 
 
 class SkipButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:sotw:skip:(?P<week>\d{4}-W\d{2})"):
