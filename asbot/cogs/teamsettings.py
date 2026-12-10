@@ -38,8 +38,8 @@ def monday_text(week: str) -> str:
 
 def week_lines(team: str, now: float | None = None) -> str:
     cur = teamset.week_targets(team, crew.this_week(now or db.now()))
-    out = [f"**{cur.get(k, 0)}** {teamset.COUNTERS[k][0].lower()}" for k in teamset.COUNTERS
-           if team in teamset.COUNTERS[k][2] and (cur.get(k) or k == "active_days")]
+    out = [f"**{cur.get(k, 0)}** {teamset.COUNTERS[k][0].lower()}" + (" (days they did real work)" if k == "active_days" else "")
+           for k in teamset.COUNTERS if team in teamset.COUNTERS[k][2] and (cur.get(k) or k == "active_days")]
     pend = teamset.pending_week(team, now)
     if pend:
         diff = [f"{teamset.COUNTERS[k][0].lower()} {cur.get(k, 0)} → {v}" for k, v in pend[1].items()
@@ -51,16 +51,24 @@ def week_lines(team: str, now: float | None = None) -> str:
 
 
 def other_lines(team: str) -> list[tuple[str, str]]:
+    """The rest of the card, in full sentences (tester 2026-12-10: "shadow 2 · solo 3 · no quiz" confused a new Head)."""
     t, q, p = teamset.get(team, "training"), teamset.get(team, "quiz"), teamset.get(team, "promo")
     h, ch, w = teamset.get(team, "hiring"), teamset.get(team, "chapter"), teamset.get(team, "welcome")
-    nq = len(q.get("questions") or [])
-    return [("Training", f"{t['days']} days · shadow {t['shadow']} · solo {t['solo']}"
-             + (f" · {len(t.get('steps') or [])} own steps" if t.get("steps") else "")
-             + (f" · quiz {nq} questions, pass {q.get('pass', 80)}%" if nq else " · no quiz")),
-            ("Promotion", f"Senior after {p['senior_green']} green weeks"),
-            ("Hiring", f"{len(h['questions'])} questions of your own" if h and h.get("questions")
-             else "the bot's standard questions"),
-            ("Your words", f"chapter {teamset.words(ch)} words · welcome line {'set' if w else 'not set'}")]
+    nq, steps, words = len(q.get("questions") or []), len(t.get("steps") or []), teamset.words(ch)
+    train = [f"A new Trainee has **{t['days']} days** to finish.",
+             f"They watch their buddy do **{t['shadow']}** real tasks, then do **{t['solo']}** alone that the buddy checks."]
+    if steps:
+        train.append(f"Your team added **{steps}** step{'s' if steps != 1 else ''} of its own.")
+    train.append(f"Quiz: **{nq}** question{'s' if nq != 1 else ''}, pass at **{q.get('pass', 80)}%**." if nq
+                 else "No quiz yet. You can write one below.")
+    return [("Training a new Trainee", "\n".join(train)),
+            ("From Junior to Senior", f"After **{p['senior_green']}** green weeks.\n"
+                                      "A green week = the person reached every weekly number above."),
+            ("Hiring questions", f"Applicants answer **{len(h['questions'])}** questions you wrote."
+             if h and h.get("questions") else "Applicants answer the bot's standard questions. You can write your own below."),
+            ("Your team's own words",
+             ("Handbook page: **written** (" + str(words) + " words)." if words else "Handbook page: **not written yet**.")
+             + "\n" + ("Welcome line for new hires: **written**." if w else "Welcome line for new hires: **not written yet**."))]
 
 
 def panel(uid: int, team: str, note: str | None = None) -> cards.CardView:
@@ -68,9 +76,11 @@ def panel(uid: int, team: str, note: str | None = None) -> cards.CardView:
     can = teamset.may_edit(uid, team, boss)
     lock = [teamset.SECTIONS[k] for k in teamset.SECTIONS if teamset.locked(team, k)]
     parts = [cards.title(f"Team Settings · {team_name(team)}",
-                         "Your team, your numbers. Kian's limits keep it fair."), cards.divider(),
-             cards.section("Each person, each week", week_lines(team))]
-    parts += [cards.section(h, b) for h, b in other_lines(team)]
+                         "The rules for your team. " + ("Change them with the two menus at the bottom."
+                                                         if can else "Your Head sets them.")), cards.divider(),
+             cards.section("What each person does every week", week_lines(team))]
+    for h, b in other_lines(team):
+        parts += [cards.divider(), cards.section(h, b)]
     if lock:
         parts.append(cards.small("Locked by Kian: " + ", ".join(lock)))
     if can:
@@ -82,8 +92,8 @@ def panel(uid: int, team: str, note: str | None = None) -> cards.CardView:
         if boss:
             btns.append(LockButton(team))
         parts.append(cards.row(*btns))
-        parts.append(cards.small("Weekly numbers start next Monday. Other changes apply now. "
-                                 "Logged in Records; `/undo` works for 7 days."))
+        parts.append(cards.small("A new weekly number starts next Monday. Every other change starts right away. "
+                                 "Made a mistake? `/undo` works for 7 days. Kian's limits keep it fair."))
     else:
         parts.append(cards.small("Only your Head can change these."))
     if note:

@@ -187,8 +187,10 @@ async def start_verify(interaction: discord.Interaction):
     verified = role(interaction.guild, "verified")
     if verified and verified in interaction.user.roles:   # verified earlier, e.g. through Bloxlink
         return await interaction.response.send_message(
-            "You're already verified, nothing to do. You can still link your Roblox account here so "
-            "support can see it in your tickets.", view=LinkAnywayView(), ephemeral=True)
+            "You're verified, so you can use the server. One thing is missing: **this bot doesn't know your Roblox "
+            "account yet** (another bot verified you). Press the button to link it, 2 clicks. Staff need this for "
+            "their training; for everyone else it lets support see your account in tickets.",
+            view=LinkAnywayView(), ephemeral=True)
     await ask_link(interaction)
 
 
@@ -244,7 +246,7 @@ class LinkAnywayView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=600)
 
-    @discord.ui.button(label="Link my Roblox account", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Link my Roblox account", style=discord.ButtonStyle.primary)
     async def link(self, interaction: discord.Interaction, _):
         await ask_link(interaction)
 

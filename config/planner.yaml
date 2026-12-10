@@ -23,6 +23,12 @@ plans:
     training:
       - {user: 1093149403029708891, checks: true}                   # start it if it's off + the buddy's part; sign-off stays Velar's
 
+  - id: tw-geo-training-2             # same step again (changes nothing twice): logs which half of the ID check is open
+    at: "2026-12-10T08:40:00Z"        # and sends geo the clearer card
+    reason: "Test week: geo's ID check"
+    training:
+      - {user: 1093149403029708891, checks: true}
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

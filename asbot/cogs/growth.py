@@ -66,7 +66,7 @@ def train_card(r, for_trainee: bool) -> discord.Embed:
         linked, tz = tr.id_parts(r["user_id"])   # say which half is missing (tester 2026-12-10: "linked, but not here")
         fields.append(("ID set up", "\n".join((
             "✓ Roblox linked" if linked else "○ Roblox: the bot has no Roblox account for you yet. Main server → "
-            "#rules-and-verify → press **Verify** (also when another bot verified you before).",
+            "#rules-and-verify → press **Verify**, then **Link my Roblox account**.",
             "✓ Time zone set" if tz else "○ Time zone: **My Desk → Time zone**.")), False))
     if r["state"] == "done":
         body += "\n\n**Training done.** Junior comes after 2 green weeks."
