@@ -618,7 +618,8 @@ class Hiring(commands.Cog):
         await self.refresh_round(rid)
         why = {"full": f" (full: {hr.settings()['cap']} applications)"}.get(early or "", "")
         await self.hq_log(f"Hiring round closed: {team_name(r['team'])}{why}"
-                          + (f" by <@{by}>" if by else "") + f", {hr.count(rid)} applications")
+                          + (f" by <@{by}>" if by else "")
+                          + f", {hr.count(rid)} application{'s' if hr.count(rid) != 1 else ''}")
         return True
 
     # ---- applying (main server) ----
