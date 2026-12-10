@@ -146,7 +146,7 @@ def test_votes_and_ranking():
     hr.vote(c, HEAD, "know", None, NOW)
     assert hr.score(c) == (None, 0), "I know them = stepped aside"
     assert [x["id"] for x in hr.ranking(rid)] == [b, a, c]
-    assert hr.tally(a) == "Yes 1 · Maybe 1"
+    assert hr.tally(a).splitlines() == ["Yes: **1**", "Maybe: **1**"]
     assert hr.next_to_review(rid, SUP)["id"] == c and hr.left_to_review(rid, SUP) == 1
     assert hr.next_to_review(rid, HEAD) is None
     assert any(w["kind"] == "hiring_vote" for w in db.q("SELECT kind FROM hq_work WHERE user_id=?", SUP)), \
@@ -375,7 +375,7 @@ def test_review_flow_edits_to_the_next_one():
         edits.append(kw)
     i = NS(user=NS(id=SUP), response=NS(edit_message=edit, send_message=mock.AsyncMock()))
     asyncio.run(c.cast(i, a, "yes", None))
-    assert "Applicant #2" in text_of(edits[-1]["view"]) and "1 left" in text_of(edits[-1]["view"])
+    assert "Applicant #2" in text_of(edits[-1]["view"]) and "**1** left" in text_of(edits[-1]["view"])
     asyncio.run(c.cast(i, b, "no", "copied answers"))
     assert text_of(edits[-1]["view"]).startswith("You've reviewed every application")
     j = NS(user=NS(id=SEN), response=NS(edit_message=edit, send_message=mock.AsyncMock()))

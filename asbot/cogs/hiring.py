@@ -95,11 +95,12 @@ def _age(days: int) -> str:
 
 
 def glance(f: dict) -> str:
-    bits = [f"Discord {_age(f['account_days'])}", f"in the server {_age(f['server_days'])}"]
+    """The facts next to an application, one per line (a dotted row was hard to read: Kian, 2026-12-10)."""
+    bits = [f"Discord account: **{_age(f['account_days'])}** old", f"In this server: **{_age(f['server_days'])}**"]
     if f.get("chat_days") is not None:
-        bits.append(f"chatted {f['chat_days']} of 7 days")
-    bits += [f"{f['strikes']} strike{'s' if f['strikes'] != 1 else ''}", "Roblox linked"]
-    return " · ".join(bits)
+        bits.append(f"Chatted on **{f['chat_days']}** of the last 7 days")
+    bits += [f"Strikes: **{f['strikes']}**", "Roblox account: linked"]
+    return "\n".join(bits)
 
 
 def quick_read(a, f: dict) -> list[str]:
@@ -141,10 +142,10 @@ def app_card(a, r, reveal: bool, votes: bool, top: str | None = None) -> list:
     f = json.loads(a["facts"])
     intro = top or ("Blind review: no name until the shortlist" if not reveal else hr.STATE_NAMES[a["state"]])
     if reveal:
-        intro += f" · <@{a['user_id']}>" + (f" · [Roblox profile](https://www.roblox.com/users/{a['roblox_id']}/profile)"
-                                           if a["roblox_id"] else "")
-    parts = [cards.title(f"Applicant #{a['no']} · {team_name(r['team'])}", intro), cards.small(glance(f)),
-             cards.section("Quick read", "\n".join(quick_read(a, f)))]
+        intro += f"\n<@{a['user_id']}>" + (f"\n[Their Roblox profile](https://www.roblox.com/users/{a['roblox_id']}/profile)"
+                                          if a["roblox_id"] else "")
+    parts = [cards.title(f"Applicant #{a['no']} · {team_name(r['team'])}", intro),
+             cards.section("Facts", glance(f)), cards.section("Quick read", "\n".join(quick_read(a, f)))]
     qa = hr.answers(a)[:20]
     n1 = len(hr.text(r["team"]).get("page1") or [])
     cap = max(120, ANSWER_BUDGET // max(len(qa), 1))
@@ -159,8 +160,8 @@ def app_card(a, r, reveal: bool, votes: bool, top: str | None = None) -> list:
     if votes:
         s, _n = hr.score(a["id"])
         reasons = [f"No: {v['reason']}" for v in hr.votes(a["id"]) if v["vote"] == "no" and v["reason"]]
-        parts += [cards.divider(), cards.section("Votes", hr.tally(a["id"]) + (f" · score {s:.1f} of 2" if s is not None
-                                                                              else "")
+        parts += [cards.divider(), cards.section("Votes", hr.tally(a["id"]) + (f"\nScore: **{s:.1f}** of 2"
+                                                                              if s is not None else "")
                                                  + ("\n" + "\n".join(reasons[:4]) if reasons else ""))]
         if a["note"]:
             parts.append(cards.small(f"Feedback sent: {a['note'][:150]}"))
@@ -180,7 +181,7 @@ def with_buttons(parts: list, *rows) -> cards.CardView:
 
 
 def vote_view(a, r, left: int) -> cards.CardView:
-    parts = app_card(a, r, False, False, top=f"Blind review · {left} left for you")
+    parts = app_card(a, r, False, False, top=f"Blind review: you don't see the name.\n**{left}** left for you to review.")
     cut = parts[-1][1]
     v, _ = with_buttons(parts, [VoteButton(k, a["id"]) for k in ("yes", "maybe", "no", "know")],
                         [FullButton(a["id"])] if cut else None)
@@ -418,8 +419,8 @@ class PickApp(discord.ui.Select):
             s, n = hr.score(a["id"])
             opts.append(discord.SelectOption(
                 label=f"Applicant #{a['no']}", value=str(a["id"]),
-                description=f"{hr.STATE_NAMES[a['state']]} · " + (f"score {s:.1f} ({n} votes)" if s is not None
-                                                                     else "no votes")))
+                description=f"{hr.STATE_NAMES[a['state']]}. " + (f"Score {s:.1f} of 2, {n} vote{'s' if n != 1 else ''}."
+                                                                    if s is not None else "No votes yet.")))
         super().__init__(placeholder="Open an application", options=opts)
 
     async def callback(self, interaction: discord.Interaction):
@@ -567,9 +568,15 @@ class Hiring(commands.Cog):
         crew.work(actor.id, "hiring_open", f"hireopen:{rid}")
         await self.hq_log(f"Hiring round opened: {team_name(team)} · {seats_n} seat{'s' if seats_n != 1 else ''} · "
                           f"Open for {days} day{'s' if days != 1 else ''} · by <@{actor.id}>")
-        return (f"Open: **{team_name(team)}**, {seats_n} seats, closes <t:{int(r['closes'])}:R>. "
-                f"Players apply on the card in {ch.mention}. You and your Supervisors review the applications on "
-                "the round card in " + (lead.mention if lead else "your team's supervisors channel") + ".")
+        where = lead.mention if lead else "your team's supervisors channel"
+        return (f"Open: **{team_name(team)}**, **{seats_n}** seat{'s' if seats_n != 1 else ''}. "
+                f"It closes <t:{int(r['closes'])}:R>.\n\n"
+                "**What happens now**\n"
+                f"1. Players apply on the card in {ch.mention}.\n"
+                f"2. You and your Supervisors review them on the round card in {where}: press **Review next**.\n"
+                "3. When the round closes (or you press **Close now**), press **Ranking** and pick who you want.\n"
+                "4. Press **Shortlist**, then **Interview**, then **Hire**.\n"
+                "The **?** button on the round card explains every step.")
 
     async def drop_card(self, r) -> None:
         """Delete a round's card in the supervisors channel (the round itself stays in Records)."""
@@ -745,9 +752,10 @@ class Hiring(commands.Cog):
         lines = []
         for i, a in enumerate(apps[:25], 1):
             s, n = hr.score(a["id"])
-            name = f" · <@{a['user_id']}>" if a["state"] != "review" else ""
-            lines.append(f"{i}. **#{a['no']}** · " + (f"{s:.1f} ({n})" if s is not None else "no votes")
-                         + f" · {hr.STATE_NAMES[a['state']]}{name}")
+            name = f" <@{a['user_id']}>" if a["state"] != "review" else ""
+            lines.append(f"**{i}. Applicant #{a['no']}**{name}\n"
+                         + (f"Score **{s:.1f}** of 2, from {n} vote{'s' if n != 1 else ''}." if s is not None
+                            else "No votes yet.") + f" {hr.STATE_NAMES[a['state']]}.")
         body = "\n".join(lines) or "Nobody applied."
         if len(apps) > 25:
             body += f"\n…and {len(apps) - 25} more (lowest scores)."
@@ -755,8 +763,9 @@ class Hiring(commands.Cog):
                  cards.text(body)]
         if apps:
             parts.append(cards.row(PickApp(apps)))
-        parts.append(cards.small("Score: Yes 2 · Maybe 1 · No 0, averaged. Shortlisting shows the name; then "
-                                 "interview, then Hire or Not this time."))
+        parts.append(cards.small("How the score works: a Yes is 2 points, a Maybe is 1, a No is 0. The score is the "
+                                 "average.\nPick an applicant in the menu to shortlist them. That shows their name. "
+                                 "Then interview them, then press **Hire** or **Not this time**."))
         v = cards.CardView(cards.container(*parts), timeout=600)
         if interaction.message and interaction.message.flags.ephemeral:
             await interaction.response.edit_message(view=v, allowed_mentions=NONE)
@@ -831,11 +840,19 @@ class Hiring(commands.Cog):
 
     async def round_help(self, interaction: discord.Interaction, rid: int):
         await interaction.response.send_message(embed=ui.card("How a hiring round works", (
-            "**1 · Review next** (Supervisors + Head): one application at a time, no names. Vote Yes / Maybe / No "
-            "(one line why) or I know them (you step aside).\n"
-            "**2 · After the close** (Head): Ranking → Shortlist the best (max 2 × seats, the name shows) → "
-            "Interview (a private thread in #support with 3 questions) → Hire or Not this time.\n"
-            "**3 · Answer the rest**: everyone not shortlisted gets a kind DM. Everyone hears back within 7 days.")),
+            "**Step 1. Review** (Supervisors and the Head)\n"
+            "Press **Review next**. You see one application at a time, without the name. "
+            "Vote **Yes**, **Maybe** or **No**. Know the person? Press **I know them** and you skip that one.\n\n"
+            "**Step 2. Close the round** (the Head)\n"
+            "It closes by itself on the date above. Want to go on sooner? Press **Close now**.\n\n"
+            "**Step 3. Pick** (the Head)\n"
+            "Press **Ranking**. Best score first. Open an applicant in the menu and press **Shortlist**: now you see "
+            "their name. You can shortlist 2 people for each seat.\n\n"
+            "**Step 4. Interview**\n"
+            "Press **Interview**. The bot opens a private thread with 3 questions for them.\n\n"
+            "**Step 5. Decide**\n"
+            "Press **Hire** or **Not this time**. Then press **Answer the rest**: everyone else gets a kind DM. "
+            "Everyone gets an answer within 7 days.")),
             ephemeral=True)
 
     # ---- deciding ----

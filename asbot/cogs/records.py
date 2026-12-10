@@ -25,10 +25,17 @@ def _when(ts: float) -> str:
     return f"<t:{int(ts)}:d>"
 
 
+def _row(ts: float, text: str) -> str:
+    """One record: the date and what happened on top, who and why small underneath (not one dotted row)."""
+    head, *rest = text.split(" · ")
+    small = ". ".join(x[:1].upper() + x[1:] for x in rest if x)
+    return f"**{_when(ts)}** {head}" + (f"\n-# {small}" if small else "")
+
+
 def records_view(uid: int, view: str, who: int | None = None) -> cards.CardView:
     people = records.visible_people(uid, hqmod.is_boss(uid))
     lines = records.rows(view, people, who)
-    body = "\n".join(f"{_when(t)} · {x}" for t, x in lines) or "Nothing here yet."
+    body = "\n".join(_row(t, x) for t, x in lines) or "Nothing here yet."
     return cards.CardView(cards.container(
         cards.title(f"Records · {records.VIEWS[view]}", f"<@{who}>" if who else None), cards.divider(),
         cards.text(body[:3800]), cards.row(RecordsSelect()),

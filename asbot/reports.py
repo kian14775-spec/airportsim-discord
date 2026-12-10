@@ -83,7 +83,7 @@ def numbers_line(n: dict) -> str:
         return "Nobody seated yet."
     out = (f"**{n['people']}** people. Green: **{n['green']}**. Amber: **{n['amber']}**. Red: **{n['red']}**."
            + (f" On leave: **{n['leave']}**." if n["leave"] else ""))
-    out += f"\nMissions done {n['missions_done']} · open now {n['missions_open']}"
+    out += f"\nMissions done: **{n['missions_done']}**. Open now: **{n['missions_open']}**."
     if n["quiet"]:
         out += "\nThis was a quiet week (little work came in), so the bot asked for less."
     return out

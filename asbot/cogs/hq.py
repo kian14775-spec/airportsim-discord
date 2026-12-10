@@ -708,15 +708,16 @@ class HQ(commands.Cog):
         if uid in director():
             if mine:
                 oldest = max(_now() - r["created"] for r in mine) / 3600
-                fields.append(("Waiting on you", f"{len(mine)} raised to you · oldest {oldest:.0f} h", False))
+                fields.append(("Waiting on you", f"**{len(mine)}** raised to you.\nThe oldest waits **{oldest:.0f}** hours.",
+                               False))
             counts = []
             for k, n in teams().items():
                 active = [s for s in seats.values() if s.status == "active" and s.team == k]
-                head = "Head ✓" if crew.heads_of(k, seats) else "Head vacant"
-                counts.append(f"**{n}** {len(active)} · {head}")
-            ops = "Ops Manager ✓" if crew.ops_of(seats) else "Ops Manager vacant"
+                head = "has a Head" if crew.heads_of(k, seats) else "**no Head yet**"
+                counts.append(f"{n}: **{len(active)}** staff, {head}")
+            ops = "Ops Manager: seat filled" if crew.ops_of(seats) else "Ops Manager: **nobody yet**"
             if seats:
-                fields.append(("Company", " · ".join(counts) + f"\n{ops}", False))
+                fields.append(("Company", "\n".join(counts) + f"\n{ops}", False))
             from .. import hiring
             hire = hiring.digest(_now())
             if hire:

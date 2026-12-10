@@ -213,10 +213,11 @@ class Missions(commands.Cog):
         board, mine = ms.open_for(s.team if s else None), ms.mine(uid)
         lines = []
         for m in mine:
-            state = "waiting for a check" if m["status"] == "proof" else f"proof due <t:{int(m['claimed_at'] + ms.settings()['claim_hours'] * 3600)}:R>"
-            lines.append(f"**{m['title']}** · {m['pts']} Miles · {state}\n{ms.howto(m)}")
+            state = "Your proof is in. A lead checks it." if m["status"] == "proof" else \
+                f"Send your proof <t:{int(m['claimed_at'] + ms.settings()['claim_hours'] * 3600)}:R> at the latest."
+            lines.append(f"**{m['title']}**\nWorth **{m['pts']}** Miles. {state}\n{ms.howto(m)}")
         fields = [("Yours", "\n\n".join(lines)[:1024] or "None yet. Claim one below.", False)]
-        open_lines = [f"· {m['title']} · {m['pts']} Miles" + (f" · {ln}" if (ln := ms.link_of(m)) else "") for m in board[:10]]
+        open_lines = [f"- {m['title']} (**{m['pts']}** Miles)" + (f" {ln}" if (ln := ms.link_of(m)) else "") for m in board[:10]]
         if len(board) > 10:
             open_lines.append(f"…and {len(board) - 10} more")
         fields.append((f"Open for {team_name(s.team if s else None)} ({len(board)})",

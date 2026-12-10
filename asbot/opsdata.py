@@ -88,9 +88,10 @@ def people_per_hour(since: float, hours: int, now: float) -> list[int]:
     for r in shifts(since, until):
         end = _end(r, now)
         t = max(r["start"], since)
-        while t < min(end, until):
-            seen[int((t - since) // 3600)].add(r["user_id"])
-            t += 600
+        while t < min(end, until):      # hour by hour: a 10-minute step missed the first minutes of a new hour
+            h = int((t - since) // 3600)
+            seen[h].add(r["user_id"])
+            t = since + (h + 1) * 3600
     return [len(x) for x in seen]
 
 

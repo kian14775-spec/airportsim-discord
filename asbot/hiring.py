@@ -322,9 +322,9 @@ def score(aid: int) -> tuple[float | None, int]:
 def tally(aid: int) -> str:
     vs = votes(aid)
     if not vs:
-        return "no votes yet"
+        return "No votes yet."
     n = {k: sum(1 for v in vs if v["vote"] == k) for k in VOTE_NAMES}
-    return " · ".join(f"{VOTE_NAMES[k]} {n[k]}" for k in VOTE_NAMES if n[k])
+    return "\n".join(f"{VOTE_NAMES[k]}: **{n[k]}**" for k in VOTE_NAMES if n[k])
 
 
 def next_to_review(rid: int, uid: int):
@@ -441,4 +441,4 @@ def digest(now: float) -> str | None:
     late = [r for r, _, kian in reminders(now) if kian]
     if late:
         bits.append(f"{len(late)} round(s) past day {settings()['escalate_day']} with people waiting")
-    return " · ".join(bits) or None
+    return "\n".join(bits) or None

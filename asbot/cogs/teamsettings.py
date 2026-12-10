@@ -118,7 +118,8 @@ async def saved(it: discord.Interaction, team: str, key: str, err: str | None) -
         await it.response.send_message(f"Saved: {teamset.describe(h)}", ephemeral=True)
     finally:   # answer first (3 s limit), then the slow channel post; it is logged even if the answer failed
         if cog:
-            await cog.tell_management(f"Team Settings · {line} · by <@{it.user.id}> · `/undo` for 7 days")
+            await cog.tell_management(f"**Team Settings changed**\n{line}\nBy <@{it.user.id}>\n"
+                                      "-# Wrong? `/undo` puts it back, for 7 days.")
 
 
 def _guard(it: discord.Interaction, team: str) -> str | None:
@@ -188,9 +189,9 @@ class HistoryButton(discord.ui.Button):
 
     async def callback(self, it: discord.Interaction):
         rows = teamset.history(self.team, 10)
-        body = "\n".join(f"<t:{int(r['at'])}:d> · {teamset.describe(r)} · <@{r['by_id']}>"
-                         + (" · undone" if r["undone"] else "") for r in rows) or "No changes yet."
-        await it.response.send_message(f"**{team_name(self.team)} · last changes**\n{body}", ephemeral=True,
+        body = "\n".join(f"**<t:{int(r['at'])}:d>** {teamset.describe(r)}\n-# By <@{r['by_id']}>"
+                         + (". Undone later." if r["undone"] else "") for r in rows) or "No changes yet."
+        await it.response.send_message(f"**{team_name(self.team)}: the last changes**\n{body}"[:2000], ephemeral=True,
                                        allowed_mentions=NONE)
 
 

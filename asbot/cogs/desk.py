@@ -39,7 +39,7 @@ def week_goals(uid: int, wk: str, n: int, need: int) -> str:
     """v4: every goal the team set (Team Settings), each ticked when met. Before v4: active days only."""
     from .. import teamset
     if not teamset.applies(wk):
-        return f"**{n} of {need}** active days" + (" · done" if n >= need else "")
+        return f"**{n} of {need}** active days" + (". Done." if n >= need else "")
     out = []
     for k, label, have, want in teamset.progress(uid, wk):
         if k == "active_days":
@@ -475,11 +475,15 @@ class Desk(commands.Cog):
         month0 = datetime.fromtimestamp(now, timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         a, _ = crew.week_bounds(wk)
         head = hqmod.seat_title(s, uid)
-        who = [head]
-        if s:
-            who += [crew.staff_no_text(s.staff_no), f"your time {local_time(s.tz_min, now)}"]
-        who.append(f"reports to <@{boss}>" if boss else "reports to the Founders")
-        parts = [cards.title("My Desk", " · ".join(who))]
+        report = f"You report to <@{boss}>." if boss else "You report to the Founders."
+        if art:      # the picture already shows the name, seat, staff number and local time
+            who = [report]
+        else:
+            who = [f"**{head}**" + (f", staff number {crew.staff_no_text(s.staff_no)}" if s else "")]
+            if s:
+                who.append(f"Your time: {local_time(s.tz_min, now)}")
+            who.append(report)
+        parts = [cards.title("My Desk", "\n".join(who))]
         if art:      # the picture carries the week (day tiles, a bar per number, Miles, streak)
             parts.append(discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{DESK_PNG}")))
         else:        # no picture (it failed to draw): the same facts in words
@@ -866,7 +870,7 @@ class Desk(commands.Cog):
         n = {t: missions.count_open(t) for t in teams}
         if not any(n.values()):
             return "None right now. The bot adds them when it finds a gap."
-        return " · ".join(f"{name} {n[t]}" for t, name in teams.items()) + " (My Desk → Missions)"
+        return "\n".join(f"{name}: **{n[t]}** open" for t, name in teams.items()) + "\nFind them in **My Desk → Missions**."
 
     @staticmethod
     def _hours(hours: list[int]) -> str:

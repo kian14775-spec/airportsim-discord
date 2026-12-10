@@ -180,7 +180,7 @@ def test_red_hours_and_digest():
     assert tw.digest(NOW) is None
     new("raid", None, at=NOW - 3 * 3600)
     new("report", 5)
-    assert tw.digest(NOW) == "2 open (1 SEV-1) · oldest 3 h"
+    assert tw.digest(NOW) == "2 open (1 SEV-1). The oldest is 3 hours old."
 
 
 def test_yesterday_numbers():

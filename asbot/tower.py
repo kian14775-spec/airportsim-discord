@@ -361,4 +361,4 @@ def digest(now: float) -> str | None:
         return None
     oldest = (now - min(r["opened"] for r in rows)) / 3600
     s1 = sum(1 for r in rows if r["sev"] == 1)
-    return f"{len(rows)} open" + (f" ({s1} SEV-1)" if s1 else "") + f" · oldest {oldest:.0f} h"
+    return f"{len(rows)} open" + (f" ({s1} SEV-1)" if s1 else "") + f". The oldest is {oldest:.0f} hours old."
