@@ -13,7 +13,7 @@ from aiohttp import web
 from discord.ext import commands
 
 from .. import db, robloxauth as ra
-from ..core import http
+from ..core import cfg, http
 
 log = logging.getLogger("asbot.webauth")
 
@@ -22,7 +22,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1218;color:#e8ebf0;
 font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}}main{{max-width:520px;padding:32px}}
 h1{{font-size:26px;margin:0 0 12px}}p{{color:#b8bec9;margin:0 0 12px}}.ok{{color:#57d38c}}.no{{color:#f0a35e}}
-small{{color:#7d8590}}</style></head><body><main><h1 class="{tone}">{title}</h1>{body}
+small{{color:#7d8590}}a{{color:#8ab4ff}}</style></head><body><main><h1 class="{tone}">{title}</h1>{body}
 <small>Airport Simulator Discord</small></main></body></html>"""
 
 PRIVACY = ("<p>When you press <b>Sign in with Roblox</b> in our Discord server, Roblox tells our bot your Roblox "
@@ -31,6 +31,12 @@ PRIVACY = ("<p>When you press <b>Sign in with Roblox</b> in our Discord server, 
            "<p>We never see your Roblox password, we don't keep any Roblox token, and we can't do anything on your "
            "Roblox account. We don't sell or share this with anyone.</p>"
            "<p>Want it removed? Open a ticket in #support and ask, or leave the server.</p>")
+HOME = ("<p>This is the bot of the <b>Airport Simulator</b> Discord server, the community of the Roblox game "
+        "Airport Simulator.</p>"
+        "<p><b>Sign in with Roblox</b> links your Roblox account to your Discord account in that server. Press "
+        "<b>Link Roblox</b> in the server, press <b>Allow</b> on Roblox, done. Your nickname in the server becomes "
+        "your Roblox name and you get the Traveler role.</p>"
+        "<p><a href='/privacy'>Privacy</a> · <a href='/terms'>Terms</a> · <a href='{game}'>Play Airport Simulator</a></p>")
 TERMS = ("<p>Linking your Roblox account is optional and free. Only link an account that is yours. Linking "
          "someone else's account, or trying to trick the bot, can get you removed from the server.</p>"
          "<p>The server rules and Discord's and Roblox's own terms apply. We can change or stop this feature at "
@@ -65,7 +71,7 @@ class WebAuth(commands.Cog):
             await self.runner.cleanup()
 
     async def home(self, _req):
-        return page("Airport Simulator bot", "<p>This is the bot for the Airport Simulator Discord server.</p>")
+        return page("Airport Simulator bot", HOME.format(game=html.escape(cfg()["game"]["link"], quote=True)))
 
     async def health(self, _req):
         return web.Response(text="ok")
