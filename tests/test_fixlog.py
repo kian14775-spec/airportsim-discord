@@ -192,6 +192,15 @@ def test_score_card():
     assert len(text) < 3800 and "<@" not in text
     assert fixlog.fixed_since(now=db.now() + 2 * fixlog.DAY) == [], "yesterday's fixes leave the card"
 
+    async def again():
+        with mock.patch.object(fmod.hqmod, "director", lambda: [KIAN]):
+            await cog.apply(f"DEV-{ids[0]} doing")
+    asyncio.run(again())
+    doing, fixed, _, _, _ = fmod.score_data()
+    assert fixed == [] and ids[0] in doing, "a fix that is worked on again is not listed as fixed"
+    dv.set_status(ids[0], "shipped", KIAN)
+    assert fmod.score_data()[1] == [ids[0]], "shipped today still counts as fixed today"
+
 
 def test_layout_has_the_private_channel():
     import yaml

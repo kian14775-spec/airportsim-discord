@@ -49,7 +49,8 @@ def score_data() -> tuple:
     items = dv.open_items()
     doing = [r["id"] for r in items if r["status"] == "doing"]
     left = [r for r in items if r["status"] in ("new", "planned") and r["kind"] in dv.FIXABLE]
-    fixed = [i for i in fixlog.fixed_since() if dv.get(i) is not None]
+    # still fixed: an item that went back to Doing or New (QA failed it, a second look) leaves this list
+    fixed = [i for i in fixlog.fixed_since() if (dv.get(i) or {"status": ""})["status"] in ("ready", "shipped")]
     stuck = {i: why for i, why in fixlog.stuck().items() if (dv.get(i) or {"status": ""})["status"] == "new"}
     return doing, fixed, stuck, len(retest.waiting()), len(left)
 
