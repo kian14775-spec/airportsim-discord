@@ -147,7 +147,7 @@ class IdeasGate(commands.Cog):
         bot.add_dynamic_items(GateButton, StaffButton)
         self.menu = app_commands.ContextMenu(name="Not an idea: bug report", callback=self.mark_menu)
         self.menu.guild_only = True
-        self.menu.default_permissions = discord.Permissions(manage_threads=True)
+        self.menu.default_permissions = discord.Permissions(moderate_members=True)   # like the other staff menus
         bot.tree.add_command(self.menu)
         self.loop.start()
 
