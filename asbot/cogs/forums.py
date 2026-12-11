@@ -1,7 +1,8 @@
 """Player Hub forums: feedback, rp-servers and liveries.
 
-Feedback: /suggest and /bug check for similar posts first, new posts get the New tag,
-titles stay clean (no vote numbers, Dalz 12-05), and staff get a weekly top-10.
+Feedback (#ideas, ideas only since 2026-12-11): /suggest checks for similar posts first, new posts get the New
+tag, titles stay clean (no vote numbers, Dalz 12-05), and staff get a weekly top-10. A /suggest that reads like a
+bug report is not posted: the member is sent to a ticket (asbot/ideasgate.py). /bug opens the bug ticket form.
 RP servers: /rp create makes one tidy post per owner; posts quiet for 30 days get a
 "still active?" ping and are archived 7 days later.
 Liveries: Showcase posts without an image get a reminder; during Livery of the Month
@@ -16,7 +17,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, db, ui
+from .. import cards, db, ideasgate as ig, ui
 from ..core import channel, embed, guarded, log
 from ..renamer import rename_soon
 from .community import UPVOTE, star
@@ -67,25 +68,68 @@ async def post_feedback(interaction: discord.Interaction, kind: str, title: str,
     return made.thread
 
 
+async def posted(interaction: discord.Interaction, kind: str, title: str, body: str, why: str | None):
+    """Post it. `why` = the bot read a bug report and the member said it is an idea: staff have a look."""
+    th = await post_feedback(interaction, kind, title, body)
+    gate = interaction.client.get_cog("IdeasGate")
+    if why and gate is not None:
+        await gate.said_idea(th, interaction.user.id, body, why)
+    return th
+
+
+async def submit(interaction: discord.Interaction, kind: str, title: str, body: str, why: str | None = None):
+    """Look for the same idea first, then post. The caller has not answered the interaction yet."""
+    forum = channel(interaction.guild, "feedback")
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    pool = list(forum.threads)
+    async for th in forum.archived_threads(limit=100):
+        pool.append(th)
+    close = sorted(((similar(title, base_title(t.name)), t) for t in pool), key=lambda x: -x[0])
+    close = [t for score, t in close if score >= 0.34][:3]
+    if close:
+        e = embed("Someone may have posted this already",
+                  "Vote on one of these instead, so it rises to the top:\n" +
+                  "\n".join(f"• {t.mention}" for t in close))
+        return await interaction.followup.send(embed=e, view=PostAnyway(kind, title, body, why), ephemeral=True)
+    th = await posted(interaction, kind, title, body, why)
+    await interaction.followup.send(f"Posted: {th.mention}", ephemeral=True)
+
+
 class PostAnyway(discord.ui.View):
-    def __init__(self, kind, title, body):
+    def __init__(self, kind, title, body, why=None):
         super().__init__(timeout=600)
-        self.args = (kind, title, body)
+        self.args = (kind, title, body, why)
 
     @discord.ui.button(label="Mine is different, post it", style=discord.ButtonStyle.primary)
     async def go(self, interaction: discord.Interaction, _):
         await interaction.response.defer()
-        th = await post_feedback(interaction, *self.args)
+        th = await posted(interaction, *self.args)
         await interaction.edit_original_response(content=f"Posted: {th.mention}", embed=None, view=None)
 
 
+class BugOrIdea(discord.ui.View):
+    """/suggest with words that read like a bug report: nothing is posted yet, the member picks."""
+
+    def __init__(self, kind, title, body, why):
+        super().__init__(timeout=600)
+        self.args = (kind, title, body, why)
+
+    @discord.ui.button(label="Report it in a ticket", style=discord.ButtonStyle.primary)
+    async def ticket(self, interaction: discord.Interaction, _):
+        from . import tickets as tk
+        await tk.start_topic(interaction, "bug", ig.fill(self.args[1], self.args[2]))
+
+    @discord.ui.button(label="It's an idea: post it", style=discord.ButtonStyle.secondary)
+    async def idea(self, interaction: discord.Interaction, _):
+        await submit(interaction, *self.args)
+
+
 class FeedbackModal(discord.ui.Modal):
-    def __init__(self, kind: str):
-        super().__init__(title="New suggestion" if kind == "Suggestion" else "Report a bug")
+    def __init__(self, kind: str = "Suggestion"):
+        super().__init__(title="New suggestion")
         self.kind = kind
         self.head = discord.ui.TextInput(label="Short title", max_length=80)
-        self.body = discord.ui.TextInput(label="Details" if kind == "Suggestion" else "What happens, and where?",
-                                         style=discord.TextStyle.paragraph, max_length=2000)
+        self.body = discord.ui.TextInput(label="Details", style=discord.TextStyle.paragraph, max_length=2000)
         self.add_item(self.head)
         self.add_item(self.body)
 
@@ -94,20 +138,14 @@ class FeedbackModal(discord.ui.Modal):
         if not isinstance(forum, discord.ForumChannel):
             return await interaction.response.send_message("Feedback isn't set up yet.", ephemeral=True)
         title = self.head.value.strip()
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        pool = list(forum.threads)
-        async for th in forum.archived_threads(limit=100):
-            pool.append(th)
-        close = sorted(((similar(title, base_title(t.name)), t) for t in pool), key=lambda x: -x[0])
-        close = [t for score, t in close if score >= 0.34][:3]
-        if close:
-            e = embed("Someone may have posted this already",
-                      "Vote on one of these instead, so it rises to the top:\n" +
-                      "\n".join(f"• {t.mention}" for t in close))
-            return await interaction.followup.send(embed=e, view=PostAnyway(self.kind, title, self.body.value),
-                                                   ephemeral=True)
-        th = await post_feedback(interaction, self.kind, title, self.body.value)
-        await interaction.followup.send(f"Posted: {th.mention}", ephemeral=True)
+        verdict = ig.judge(title, self.body.value) if ig.settings()["enabled"] else None
+        if verdict is not None and verdict.kind == "bug":
+            e = embed("This reads like a bug report",
+                      "#ideas is for ideas. Bugs go in a ticket, so the team can check them and pass them to the "
+                      "developers. Your words are filled in already.")
+            return await interaction.response.send_message(
+                embed=e, view=BugOrIdea(self.kind, title, self.body.value, verdict.reason()), ephemeral=True)
+        await submit(interaction, self.kind, title, self.body.value)
 
 
 # ---------- rp servers ----------
@@ -163,9 +201,10 @@ class Forums(commands.Cog):
     async def suggest(self, interaction: discord.Interaction):
         await interaction.response.send_modal(FeedbackModal("Suggestion"))
 
-    @app_commands.command(description="Report a bug in the game")
+    @app_commands.command(description="Report a bug in the game (opens a ticket)")
     async def bug(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(FeedbackModal("Bug"))
+        from . import tickets as tk
+        await tk.start_topic(interaction, "bug")
 
     rp = app_commands.Group(name="rp", description="Your airline or private server post")
 

@@ -274,7 +274,12 @@ creators:                   # creator pipeline (cogs/creators.py)
   share_per_day: 3          # Share a post: max per creator per 24 h
   live_cooldown_hours: 4    # Going live: once per this many hours
 
-bugs:                       # bug -> fix loop (cogs/bugs.py)
+ideas_gate:                 # #ideas is for ideas only (asbot/ideasgate.py): a bug report posted there is sent to a ticket
+  enabled: true
+  remove_after_hours: 24    # a post the bot reads as a bug report is removed after this long without an answer
+  ask_hours: 24             # how long "idea or bug?" stays on a post the bot is not sure about
+
+bugs:                       # the old bug -> fix loop in #ideas (cogs/bugs.py). Sleeps since 2026-12-11: no Bug tag there
   forum: feedback           # layout key of #ideas (was ideas-and-bugs)
   bug_tag: Bug
   confirmed_tag: Confirmed
@@ -336,10 +341,10 @@ guide:                      # the staff guide (cogs/duty.py): pinned in #staff-c
   qa:
     title: QA and bugs
     body: |
-      Every post tagged **Bug** in #ideas (staff set the tag) gets a small QA card.
-      Test it in game, then press **I can reproduce** or **Can't reproduce**. Already reported? **Duplicate** and paste the link.
-      The first confirm adds the **Confirmed** tag and tells the reporter. Devs press **Fixed next update**.
-      When the game updates, the bot marks fixed bugs **Done** and tells everyone who reported or upvoted them. Your confirmed bugs give you points again when they're fixed.
+      Bugs come in as tickets. #ideas is for ideas only: the bot sends a bug report posted there to a ticket.
+      Took a ticket about a bug? Press **Send to devs** on it. The bot writes the report for the developers.
+      QA tests bugs and fixes in Staff HQ: **#bug-reports** and **#test-board**.
+      When a fix is out in the game, the bot tells everyone who reported the bug.
   pr:
     title: PR, creators and events
     body: |

@@ -87,7 +87,7 @@ categories:
         perms: forum
         require_tag: true
         topic: Ideas for the game. Vote on the ones you like. Found a bug? Report it privately in #support.
-        tags: [Suggestion, Bug*, UI, New*, Under review*, Confirmed*, Planned*, Fixed*, Done*]   # Confirmed = QA reproduced it, Fixed = in the next update   # * = only staff can set
+        tags: [Suggestion, UI, New*, Under review*, Confirmed*, Planned*, Fixed*, Done*]   # * = only staff can set. No Bug tag since 2026-12-11: bugs go in a ticket (asbot/ideasgate.py)
 
   - key: community
     name: COMMUNITY

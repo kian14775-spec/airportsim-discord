@@ -1,0 +1,167 @@
+"""Job `ideas_cleanup` (one-off, 2026-12-11): #ideas is for ideas only now, so the old bug reports there go.
+
+Every post on the list below was read first: its bug is on the dev board (or was closed as not a bug, with the
+reason on its QA card) and its pictures have a copy in Staff HQ. The job only runs from a timed plan, and that plan
+is added after Kian said yes to this exact list. For each post:
+
+1. a safety net: a picture or clip in it with no copy in Staff HQ (same file name under its QA bug or its dev item)
+   is copied there first. A file that can't be copied = the post stays and the job says so;
+2. the link to the post comes off its QA bug and its dev items (a dead link helps nobody), "see the original
+   post" on a QA card without text becomes "the report was a picture", and those cards redraw;
+3. the post is deleted.
+Then the forum loses the tag "Bug". Nobody is messaged. Safe to run twice: a post that is gone is skipped.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections import Counter
+
+import discord
+
+from .. import db, devboard as dv, qa
+from ..core import channel
+
+log = logging.getLogger("asbot")
+POSTS = (                       # posts in #ideas (the public main server): 16 tagged Bug, 2 bug reports tagged Suggestion
+    1565992757812797630, 1572867198010130472, 1573008336834531490, 1573331507450351778, 1573565035190689924,
+    1576977067629613197, 1577651090885845012, 1577757036257476678, 1578078447488598108, 1578141007738834984,
+    1578226443010445412, 1578249714036637777, 1578257274110222436, 1578338945446445056, 1578350815825895444,
+    1578361788112576664, 1578563757091721257, 1578787383187349654,
+)
+DROP_TAGS = ("Bug",)
+KV = "ideas_cleanup1:"
+COPY_BYTES = 8_000_000          # what the bot can send again
+PAUSE = 0.6
+MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".webm")
+NO_TEXT = ("(no text, see the original post)", "(no text: the report was a picture)")
+NONE = discord.AllowedMentions.none()
+
+
+def _media(a) -> bool:
+    kind = (getattr(a, "content_type", None) or "").lower()
+    return kind.startswith(("image/", "video/")) or str(getattr(a, "filename", "")).lower().endswith(MEDIA)
+
+
+def homes(tid: int) -> tuple:
+    """Where a post's bug lives in Staff HQ: (its QA bug or None, the dev items that link to the post, the posts in
+    Staff HQ that can hold its pictures)."""
+    b = qa.by_origin(tid)
+    items = db.q("SELECT * FROM dev_items WHERE links LIKE ?", f"%/{tid}%")
+    places = [b["thread_id"]] if b is not None and b["thread_id"] else []
+    it = dv.get(b["dev_item"]) if b is not None and b["dev_item"] else None
+    for _ in range(5):                                       # merged since: its pictures follow the bug
+        if it is None or not it["merged_into"]:
+            break
+        it = dv.get(it["merged_into"])
+    for r in ([it] if it is not None else []) + list(items):
+        if r["thread_id"] and r["thread_id"] not in places:
+            places.append(r["thread_id"])
+    return b, items, places
+
+
+async def _post(bot, cid: int):
+    try:
+        return bot.get_channel(cid) or await bot.fetch_channel(cid)
+    except discord.HTTPException:
+        return None
+
+
+async def save_files(bot, th, places: list) -> tuple[int, str]:
+    """Copy what Staff HQ does not have yet. -> (files copied, "" or why the post must stay)."""
+    media = []
+    async for m in th.history(limit=100, oldest_first=True):
+        if not getattr(m.author, "bot", False):
+            media += [a for a in m.attachments if _media(a)]
+    if not media:
+        return 0, ""
+    have, first = set(), None
+    for cid in places:
+        ch = await _post(bot, cid)
+        if ch is None:
+            continue
+        first = first or ch
+        async for m in ch.history(limit=80, oldest_first=True):
+            have.update(a.filename for a in m.attachments)
+    missing = [a for a in media if a.filename not in have]
+    if not missing:
+        return 0, ""
+    if first is None:
+        return 0, "its pictures have no place in Staff HQ"
+    if any(a.size > COPY_BYTES for a in missing):
+        return 0, "a file in it is too big to copy"
+    await first.send("From the first report in #ideas (that post is removed).", allowed_mentions=NONE,
+                     files=[await a.to_file() for a in missing[:10]])
+    return len(missing[:10]), ""
+
+
+async def run(bot, plan: dict) -> list[str]:
+    g = bot.get_guild(bot.guild_id)
+    forum = channel(g, "feedback") if g else None
+    if not isinstance(forum, discord.ForumChannel):
+        return ["#ideas clean-up: the forum isn't reachable. Nothing changed."]
+    dd, qc = bot.get_cog("DevDesk"), bot.get_cog("QA")
+    n, notes = Counter(), []
+    for tid in POSTS:
+        if db.kv_get(KV + str(tid)):
+            n["before"] += 1
+            continue
+        try:
+            th = g.get_thread(tid) or await g.fetch_channel(tid)
+        except discord.NotFound:
+            th = None
+        except discord.HTTPException as e:
+            notes.append(f"<#{tid}> could not be read ({e.status}): left alone.")
+            continue
+        if th is not None and getattr(th, "parent_id", None) != forum.id:
+            notes.append(f"{tid} is not a post in #ideas: left alone.")
+            continue
+        b, items, places = homes(tid)
+        try:
+            if th is not None:
+                copied, stay = await save_files(bot, th, places)
+                n["copied"] += copied
+                if stay:
+                    notes.append(f"**{th.name[:60]}** stays: {stay}.")
+                    continue
+            if b is not None and (b["link"] or NO_TEXT[0] in (b["body"] or "")):
+                db.run("UPDATE qa_bugs SET link=NULL, body=? WHERE id=?", (b["body"] or "").replace(*NO_TEXT), b["id"])
+                if qc is not None:
+                    await qc.refresh(b["id"])
+            for r in items:
+                links = [x for x in dv.jl(r["links"]) if f"/{tid}" not in str(x)]
+                db.run("UPDATE dev_items SET links=? WHERE id=?", json.dumps(links), r["id"])
+                if dd is not None and r["thread_id"]:
+                    await dd.refresh_item(r["id"])
+            if th is not None:
+                await th.delete(reason="#ideas is for ideas only: this bug report is on the dev board")
+                n["deleted"] += 1
+            else:
+                n["gone"] += 1
+        except Exception as e:  # noqa: BLE001 - one post never stops the rest; the next run tries it again
+            log.exception("ideas cleanup: post %s", tid)
+            notes.append(f"{tid}: not done ({type(e).__name__}). The next run tries again.")
+            continue
+        db.kv_set(KV + str(tid), 1)
+        await asyncio.sleep(PAUSE)
+    keep = [t for t in forum.available_tags if t.name not in DROP_TAGS]
+    tag = ""
+    if len(keep) != len(forum.available_tags):
+        try:
+            await forum.edit(available_tags=keep, reason="#ideas is for ideas only")
+            tag = " The tag **Bug** is gone from the forum."
+        except discord.HTTPException as e:
+            notes.append(f"The tag Bug could not be removed ({e.status}).")
+    if not (n["deleted"] or n["gone"] or n["copied"] or notes or tag):
+        return [f"#ideas clean-up: nothing left to do ({n['before']} posts were done before)."]
+    one = n["deleted"] == 1
+    out = [f"#ideas clean-up: **{n['deleted']}** old bug report{' is' if one else 's are'} removed from #ideas (the "
+           f"bugs are on the dev board).{tag}"]
+    if n["gone"]:
+        out.append(f"{n['gone']} {'was' if n['gone'] == 1 else 'were'} gone already.")
+    if n["copied"]:
+        out.append(f"{n['copied']} picture{' was' if n['copied'] == 1 else 's were'} copied to Staff HQ first.")
+    if n["before"]:
+        out.append(f"{n['before']} post{' was' if n['before'] == 1 else 's were'} done by an earlier run.")
+    return out + [f"- {x}" for x in notes[:12]]

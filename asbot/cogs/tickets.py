@@ -754,6 +754,21 @@ class IssueModal(discord.ui.Modal):
                                                          tried=self.tried)
 
 
+async def start_topic(interaction: discord.Interaction, key: str, words: str = ""):
+    """A member starts on a topic: the Help Center's fixes first (when it has any), else the short form.
+    `words` = what they already wrote somewhere else (a post in #ideas): the form opens with it, no list first."""
+    cog = interaction.client.get_cog("Tickets")
+    blocked = cog.blocked_reason(interaction.user) if cog else "Support isn't running right now. Try again in a minute."
+    if blocked:
+        return await interaction.response.send_message(blocked, ephemeral=True)
+    if not words and hc.enabled() and hc.has_topic(key):   # Help Center: the fix first, the form only if it doesn't help
+        return await interaction.response.send_message(view=hcui.list_card(key), ephemeral=True)
+    form = IssueModal(topics()[key], knows_roblox(interaction))
+    if words:
+        form.details.default = words[:1500]
+    await interaction.response.send_modal(form)
+
+
 class AppealModal(discord.ui.Modal, title="Game ban appeal"):
     username = discord.ui.TextInput(label="Your Roblox username", max_length=20)
     why = discord.ui.TextInput(label="Why should we unban you?", style=discord.TextStyle.paragraph,
@@ -772,14 +787,7 @@ class TopicSelect(discord.ui.Select):
             for t in cfg()["support"]["topics"]])
 
     async def callback(self, interaction: discord.Interaction):
-        cog: Tickets = interaction.client.get_cog("Tickets")
-        blocked = cog.blocked_reason(interaction.user)
-        if blocked:
-            return await interaction.response.send_message(blocked, ephemeral=True)
-        key = self.values[0]
-        if hc.enabled() and hc.has_topic(key):   # Help Center: the fix first, the form only if it doesn't help
-            return await interaction.response.send_message(view=hcui.list_card(key), ephemeral=True)
-        await interaction.response.send_modal(IssueModal(topics()[key], knows_roblox(interaction)))
+        await start_topic(interaction, self.values[0])
 
 
 class AppealButton(discord.ui.Button):

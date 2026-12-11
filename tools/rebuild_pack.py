@@ -26,6 +26,8 @@ One entry (YAML):
     links, files, reports            extra links, posts to copy pictures from, how often it was asked
     why                              (close) the reason shown on the QA card
     adds_to / note                   (add) the key of the entry it adds to / one line for that item's report
+    files_after                      (add) a message id: only the pictures sent after it are copied from `files`
+                                     (a report that is on the item already and got more pictures later)
                                      (never call a field `on`: YAML reads that word as true)
 """
 from __future__ import annotations
@@ -47,7 +49,8 @@ SRC = ROOT / "_local" / "rebuild"
 QA_BUGS = range(1, 75)             # QA-1 .. QA-74 existed when the list was written: each needs a place
 TEXT = ("what", "steps", "expect", "more", "check", "where", "fix")
 KNOWN = {"key", "mode", "kind", "title", "area", "device", "priority", "public", "test", "dev", "merge_dev", "qa",
-         "also", "see_qa", "tickets", "see_tickets", "links", "files", "reports", "why", "adds_to", "note", *TEXT}
+         "also", "see_qa", "tickets", "see_tickets", "links", "files", "files_after", "reports", "why", "adds_to",
+         "note", *TEXT}
 
 
 def read() -> dict:
@@ -92,7 +95,7 @@ def build(raw: dict) -> dict:
     for e in raw["items"]:
         row = {k: e[k] for k in ("key", "mode", "kind", "title", "area", "device", "priority", "public", "dev",
                                  "merge_dev", "qa", "also", "see_qa", "tickets", "see_tickets", "links", "files",
-                                 "reports", "why", "adds_to", "note") if e.get(k) not in (None, "", [])}
+                                 "files_after", "reports", "why", "adds_to", "note") if e.get(k) not in (None, "", [])}
         row["mode"] = e.get("mode") or "open"
         if row["mode"] not in ("close", "add"):
             row["body"] = body_of(e)
@@ -128,7 +131,8 @@ def check(raw: dict, data: dict) -> tuple[list[str], list[str]]:
                 bad.append(f"{k}: an add entry needs tickets, links or a note")
             if len(str(e.get("note") or "")) > 300:
                 warn.append(f"{k}: the note has {len(e['note'])} characters (one line reads well)")
-            for name in set(e) - {"key", "mode", "adds_to", "note", "tickets", "links", "files", "reports", "_file"}:
+            for name in set(e) - {"key", "mode", "adds_to", "note", "tickets", "links", "files", "files_after",
+                                  "reports", "_file"}:
                 bad.append(f"{k}: an add entry has no {name}")
             continue
         for n in [e.get("dev")] + (e.get("merge_dev") or []):

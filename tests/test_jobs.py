@@ -19,7 +19,7 @@ import discord  # noqa: E402
 
 from asbot import crew, db, devboard as dv, jobs, points, qa, retest, transcripts  # noqa: E402
 from asbot.cogs import devdesk as ddmod, qa as qmod, retest as rmod  # noqa: E402
-from asbot.jobs import devdesk_rebuild as rb, layout_step as ls  # noqa: E402
+from asbot.jobs import devdesk_rebuild as rb, ideas_cleanup as ic, layout_step as ls  # noqa: E402
 from asbot.layout.planner import Action, Plan  # noqa: E402
 
 KIAN = 1324764902451314698
@@ -72,17 +72,24 @@ def test_layout_step_applies_only_its_own_changes():
 
 
 # ---------- the Dev Desk clean-up (devdesk_rebuild) ----------
+def shot(name: str, file=None, size: int = 1000, kind: str = "image/png"):
+    return NS(size=size, filename=name, content_type=kind, to_file=mock.AsyncMock(return_value=file or f"file:{name}"))
+
+
 class Post:
     """A forum post that only remembers what was sent to it."""
 
     def __init__(self, tid: int, files: int = 0):
         self.id, self.sent, self.deleted, self.archived = tid, [], False, False
-        self.files = [NS(size=1000, filename=f"shot{n}.png", content_type="image/png",
-                         to_file=mock.AsyncMock(return_value=f"file-{tid}-{n}")) for n in range(files)]
+        self.files = [shot(f"shot{n}.png", f"file-{tid}-{n}") for n in range(files)]
+        self.later = []                                    # (message id, [files]): what came after the first message
 
-    async def history(self, limit=None, oldest_first=True):
-        if self.files:
-            yield NS(attachments=self.files)
+    async def history(self, limit=None, oldest_first=True, after=None):
+        if self.files and after is None:
+            yield NS(attachments=self.files, author=NS(bot=True))
+        for mid, files in self.later:
+            if after is None or mid > after.id:
+                yield NS(attachments=files, author=NS(bot=True))
 
     async def send(self, text=None, **kw):
         self.sent.append((text, kw))
@@ -428,11 +435,39 @@ def test_older_reports_wait_for_their_item_and_follow_a_merge():
     n = dv.get(10)["reports"]
     out = rebuild(k, {**data, "items": data["items"] + [late]})
     a = dv.get(10)
-    assert "**1** items got the older reports" in out[1] and 33 in dv.jl(a["tickets"]) and a["reports"] == n + 1, out
+    assert "**1** item on the dev board got more reports about it" in out[0], out
+    assert 33 in dv.jl(a["tickets"]) and a["reports"] == n + 1
     assert "**Also reported:** Ticket 0033: once more." in a["body"] and "once more" not in dv.get(b["id"])["body"]
     long = {"key": "long", "mode": "add", "adds_to": "phones", "note": "x" * 3000}
     out = "\n".join(rebuild(k, {**data, "items": data["items"] + [late, long]}))
     assert "DEV-10: the line about its older reports did not fit in the report." in out and len(dv.get(10)["body"]) < 400
+    quiet(k)
+
+
+def test_a_report_on_the_board_gets_only_its_newer_pictures():
+    """A ticket that is on an item already got more words and one more picture: the item gets a line and only that
+    picture (what it had is not sent twice)."""
+    k = world()
+    seed(k)
+    rebuild(k, LIST)
+    k.posts[7063].files = [shot("first.png")]
+    k.posts[7063].later = [(50, [shot("old.png")]), (90, [shot("new.png"), shot("notes.txt", kind="text/plain")])]
+    more = {"key": "again", "mode": "add", "adds_to": "phones", "reports": 1, "files": [7063], "files_after": 60,
+            "note": "Ticket 0063 again: the same on a tablet."}
+    data = {**LIST, "items": LIST["items"] + [more]}
+    before, sent = dv.get(10), len(k.posts[4010].sent)
+    out = rebuild(k, data)
+    assert out[0] == ("Dev Desk clean-up: **1** item on the dev board got more reports about it (tickets, people, "
+                      "pictures). Files copied: 1."), out
+    assert out[1] == "7 entries were already done by an earlier run." and len(out) == 2, out
+    a = dv.get(10)
+    assert a["reports"] == before["reports"] + 1 and a["tickets"] == before["tickets"], "no ticket twice"
+    assert "**Also reported:** Ticket 0063 again: the same on a tablet.\n**Code check" in a["body"]
+    text, kw = k.posts[4010].sent[-1]
+    assert text == "Evidence from the same report, sent later." and kw["files"] == ["file:new.png"]
+    assert len(k.posts[4010].sent) == sent + 1 and kw["allowed_mentions"].everyone is False
+    assert rebuild(k, data) == ["Dev Desk clean-up: nothing left to do (8 entries were done before)."]
+    assert len(k.posts[4010].sent) == sent + 1 and dv.get(10)["reports"] == a["reports"]
     quiet(k)
 
 
@@ -524,6 +559,126 @@ def test_the_real_list_runs_clean():
     assert "RUN 2:\nDev Desk clean-up: nothing left to do" in text
     assert "Reports cut short on the card: none" in text, text[text.index("Longest dev card"):][:300]
     assert not [r for r in dv.open_items() if r["status"] != "new"]
+
+
+# ---------- #ideas is for ideas only (ideas_cleanup) ----------
+FORUM = 500
+
+
+class Idea:
+    """An old post in #ideas: what it holds, and whether it is still there."""
+
+    def __init__(self, tid: int, files=(), parent: int = FORUM, replies=()):
+        self.id, self.name, self.parent_id, self.deleted = tid, f"post {tid}", parent, False
+        self.first, self.replies = list(files), list(replies)
+
+    async def history(self, limit=None, oldest_first=True):
+        yield NS(author=NS(bot=False), attachments=self.first)
+        yield NS(author=NS(bot=True), attachments=[shot("card.png")])        # the bot's own card is not evidence
+        for files in self.replies:
+            yield NS(author=NS(bot=False), attachments=list(files))
+
+    async def delete(self, reason=None):
+        self.deleted = True
+
+
+def ideas(k, *posts, tags=("Suggestion", "Bug", "UI", "New"), also=()):
+    """The main server with these posts in #ideas (`also` = ids on the job's list that are gone). -> (forum, run)."""
+    forum = mock.Mock(spec=discord.ForumChannel)
+    forum.id, forum.edit = FORUM, mock.AsyncMock()
+    forum.available_tags = [NS(name=t) for t in tags]
+    there = {p.id: p for p in posts}
+
+    async def fetch(i):
+        if i in there and not there[i].deleted:
+            return there[i]
+        raise discord.NotFound(NS(status=404, reason="Not Found"), "gone")
+
+    k.bot.guild_id = 1
+    k.bot.get_guild = lambda i: NS(id=1, get_thread=lambda t: None, fetch_channel=fetch)
+
+    def run():
+        with mock.patch.object(ic, "channel", return_value=forum), mock.patch.object(ic, "PAUSE", 0), \
+                mock.patch.object(ic, "POSTS", tuple(sorted(there)) + tuple(also)):
+            return asyncio.run(jobs.run(k.bot, "ideas_cleanup", {}))
+    return forum, run
+
+
+def test_old_bug_posts_leave_ideas_and_nothing_is_lost():
+    k = world()
+    url = "https://discord.com/channels/1/{}"
+    # 901: a QA bug with its picture in Staff HQ already. 902: a QA card without words, one picture is missing there.
+    # 903: only a dev item links to it. 904: gone already. 905: no home for its picture. 906: a clip too big to copy.
+    for n, tid in ((1, 901), (2, 902), (3, 904), (4, 906)):
+        b = qa.add(f"bug {n}", "(no text, see the original post)\n\n-# 2 replies in the old post." if n == 2 else "words",
+                   reporter=1000 + n, source="import", link=url.format(tid), origin=tid)
+        qa.set_thread(b["id"], 5000 + n, 6000 + n)
+        k.posts[5000 + n] = Post(5000 + n)
+    k.posts[5001].files = [shot("a.png")]
+    k.posts[5002].files = [shot("b.png")]
+    item, _ = dv.add("bug", "Bright carts", "> words", merge=False, by=KIAN)
+    db.run("UPDATE dev_items SET links=? WHERE id=?", json.dumps(["https://x.test/keep", url.format(903)]), item["id"])
+    k.posts[4001] = Post(4001)
+    dv.set_thread(item["id"], 4001)
+    posts = [Idea(901, [shot("a.png")]), Idea(902, [shot("b.png")], replies=[[shot("reply.png"), shot("notes.txt", kind="text/plain")]]),
+             Idea(903, [shot("c.mp4", kind="video/mp4")]), Idea(905, [shot("lost.png")]),
+             Idea(906, [shot("huge.mov", size=50_000_000, kind="video/quicktime")]), Idea(907, parent=77)]
+    forum, run = ideas(k, *posts, also=(904, 999))
+    out = run()
+    gone = {p.id for p in posts if p.deleted}
+    assert gone == {901, 902, 903}, gone
+    assert out[0] == ("#ideas clean-up: **3** old bug reports are removed from #ideas (the bugs are on the dev board). "
+                      "The tag **Bug** is gone from the forum."), out
+    assert "2 were gone already." in out and "2 pictures were copied to Staff HQ first." in out, out
+    notes = "\n".join(out)
+    assert "**post 905** stays: its pictures have no place in Staff HQ." in notes
+    assert "**post 906** stays: a file in it is too big to copy." in notes and "907 is not a post in #ideas" in notes
+    # what Staff HQ did not have was copied first, to the card that owns the bug
+    assert not k.posts[5001].sent, "its picture was there already"
+    text, kw = k.posts[5002].sent[0]
+    assert text == "From the first report in #ideas (that post is removed)." and kw["files"] == ["file:reply.png"]
+    assert kw["allowed_mentions"].everyone is False
+    assert k.posts[4001].sent[0][1]["files"] == ["file:c.mp4"]
+    # dead links are gone, everything else stays
+    assert [b["link"] for b in db.q("SELECT link FROM qa_bugs ORDER BY id")] == [None, None, None, url.format(906)]
+    assert qa.get(2)["body"] == "(no text: the report was a picture)\n\n-# 2 replies in the old post."
+    assert dv.jl(dv.get(item["id"])["links"]) == ["https://x.test/keep"]
+    assert {c.args[0] for c in k.qc.refresh.await_args_list} == {1, 2, 3}
+    assert [c.args[0] for c in k.dd.refresh_item.await_args_list] == [item["id"]]
+    assert [t.name for t in forum.edit.await_args.kwargs["available_tags"]] == ["Suggestion", "UI", "New"]
+    for u in k.users.values():
+        assert not u.send.called, "nobody is written to"
+    # a second run: done posts are skipped, the two that stay are named again, no card is touched twice
+    forum.available_tags = [NS(name=t) for t in ("Suggestion", "UI", "New")]
+    forum.edit.reset_mock()
+    n = k.qc.refresh.await_count
+    out = run()
+    assert out[0].startswith("#ideas clean-up: **0** old bug reports") and "5 posts were done by an earlier run." in out
+    assert "**post 905** stays" in "\n".join(out)
+    assert not forum.edit.called and k.qc.refresh.await_count == n and len(k.posts[5002].sent) == 1
+
+
+def test_ideas_cleanup_is_safe_when_things_are_missing():
+    k = world()
+    forum, run = ideas(k, Idea(901), tags=("Suggestion", "New"), also=(999,))
+    out = run()
+    assert out == ["#ideas clean-up: **1** old bug report is removed from #ideas (the bugs are on the dev board).",
+                   "1 was gone already."], out
+    assert not forum.edit.called, "no Bug tag: nothing to change"
+    assert run() == ["#ideas clean-up: nothing left to do (2 posts were done before)."]
+    # no forum: nothing happens
+    with mock.patch.object(ic, "channel", return_value=None):
+        assert asyncio.run(jobs.run(k.bot, "ideas_cleanup", {})) == [
+            "#ideas clean-up: the forum isn't reachable. Nothing changed."]
+    # Discord refuses one delete: that post is tried again by the next run, the rest goes on
+    k = world()
+    bad, fine = Idea(901), Idea(902)
+    bad.delete = mock.AsyncMock(side_effect=discord.Forbidden(NS(status=403, reason="x"), "no"))
+    forum, run = ideas(k, bad, fine)
+    out = "\n".join(run())
+    assert fine.deleted and "901: not done (Forbidden). The next run tries again." in out and "**1** old bug" in out
+    assert db.kv_get(ic.KV + "901") is None and db.kv_get(ic.KV + "902") == 1
+    assert len(ic.POSTS) == 18 and len(set(ic.POSTS)) == 18 and ic.DROP_TAGS == ("Bug",)
 
 
 if __name__ == "__main__":

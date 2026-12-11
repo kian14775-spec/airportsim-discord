@@ -13,7 +13,7 @@ The checked list of bugs is private too (`_local/rebuild/`), because this reposi
 ```
 Player ticket ── Send to devs ──┐
 Tester's QA bug ── confirmed ───┼──> DEV item, New (dev board post + Dev Desk card)
-#ideas post / a developer ──────┘            │
+A developer adds it ────────────┘            │
                                              │  a developer fixes it
                                              ▼
                           Mark fixed: "DEV-12 fixed. Test: ..."   (or the Ready button)
@@ -31,6 +31,9 @@ Tester's QA bug ── confirmed ───┼──> DEV item, New (dev board po
 
 One item per bug. A second report of the same bug joins the item (Merge), a report with two bugs is cut in two
 (Split). Staff type nothing extra and nothing leaves Staff HQ.
+
+Players report bugs in a ticket only. #ideas is for ideas (section 8): a bug report posted there is sent to a
+ticket by the bot.
 
 ## 2. What the developers have (Dev Desk)
 
@@ -142,6 +145,55 @@ Later tidy-up: the sealed file and the rebuild plans can go once plan 4 has run 
 | `asbot/retest.py`, `asbot/cogs/retest.py` | fix checks, the test board, Test a fix, verdicts |
 | `asbot/qa.py`, `asbot/cogs/qa.py` | QA bugs; `sort_out` and `join` for the clean-up |
 | `asbot/qasessions.py`, `asbot/cogs/qasessions.py` | sessions take the waiting fixes |
-| `asbot/jobs/` | `bug_export`, `layout_step`, `devdesk_rebuild` (+ `data/devdesk_rebuild.bin`) |
+| `asbot/jobs/` | `bug_export`, `layout_step`, `devdesk_rebuild` (+ `data/devdesk_rebuild.bin`), `ideas_cleanup` |
+| `asbot/ideasgate.py`, `asbot/cogs/ideasgate.py` | #ideas is for ideas only: the rules, and the cards and buttons |
 | `tools/rebuild_pack.py` | check, dry run and seal the list |
-| `tests/test_jobs.py`, `test_retest.py`, `test_devdesk.py`, `test_devdraft.py`, `test_qa.py`, `test_planner.py` | offline tests |
+| `tests/test_jobs.py`, `test_retest.py`, `test_devdesk.py`, `test_devdraft.py`, `test_qa.py`, `test_planner.py`, `test_ideasgate.py` | offline tests |
+
+## 8. #ideas is for ideas only
+
+Kian, 2026-12-11: #ideas used to take bug reports too (tag Bug). Bugs now go in a ticket, and whoever claims the
+ticket presses **Send to devs**. So the forum keeps ideas only, and the bot guards that with word rules (no AI,
+no cost).
+
+**A new post** is read once, title and text (`asbot/ideasgate.py`, `judge`):
+
+| the bot reads | what happens |
+|---|---|
+| an idea | nothing |
+| a bug report | a card on the post: **Report it in a ticket** (the ticket form opens with the member's own words; when the ticket is open the post's pictures go into the ticket and the post is removed) or **It's an idea** (the post stays, #staff-actions gets a card with **Remove the post** / **Keep it: it's an idea**) |
+| a bug report, no answer in 24 hours | the post is removed; the author gets their words in a DM; #staff-actions gets the words and the pictures |
+| can't tell | the card asks the author "idea or bug?". No answer in 24 hours: the question leaves, the post stays |
+
+- Staff can overrule the bot both ways: **It's an idea** on the card keeps a post; right-click a message in a
+  post > Apps > **Not an idea: bug report** marks one the bot let through.
+- `/suggest` is read before it posts (a bug report is not posted: ticket form or "It's an idea: post it").
+  `/bug` opens the bug ticket form.
+- Nothing a member wrote or showed is lost. A file the bot can't copy (over 8 MB) = the post stays and staff
+  are told to save it.
+- Nobody is pinged. The only DM is the one that gives an author their words back.
+- Settings: `config/bot.yaml` `ideas_gate:` (`enabled`, `remove_after_hours`, `ask_hours`).
+
+**How the rules decide.** Two scores per post:
+
+- *bug* points: the post says bug, glitch, broken or "fix"; a trouble is named (crash, black screen, stuck,
+  does not work, missing, can't, falls through, lag, "still here"); it tells what happened ("I noticed", "when
+  I", "sometimes"); a game thing or a device is named with the trouble. The title counts more than the text.
+- *idea* points: the post asks for something (add, please make, can you, we need, it would be, option to, why
+  can't we, more ..., new ...), most of all when it opens with the request.
+- Trouble named after a request, or as its reason ("add X because Y is annoying"), counts for little: that is an
+  idea with a reason.
+- **Bug report** needs proof (the post says bug or fix, or the title names the trouble) and a clear lead over
+  the idea score. A close call is **asked**, never removed.
+
+Checked against all 78 posts that were in #ideas on 11 Dec: every bug report was found, no idea was flagged
+or asked. `tests/test_ideasgate.py` holds made-up posts of each kind (the real ones are members' words).
+
+**The old posts** (one-off job `ideas_cleanup`, runs from a plan after Kian's yes): the 18 old bug reports in
+#ideas (16 tagged Bug, 2 posted as Suggestion) are removed. Each one's bug is on the dev board or its QA card was
+closed as not a bug. Before a post goes, the job copies any picture Staff HQ does not hold yet and takes the dead
+link off the QA card and the dev item. Then the forum's tag **Bug** is removed. A private copy of all 18 posts
+(text and file names) is in `_local/2026-12-11_ideas_bug_posts.json`.
+
+The old Bug -> fix loop in #ideas (`asbot/cogs/bugs.py`) sleeps: it only acted on posts tagged Bug. It can be
+deleted in a later tidy-up, with the tags Confirmed and Fixed that only it used.

@@ -114,6 +114,7 @@ chapters:
       - ["The job", "- Help players in tickets.\n- Handle reports and appeals.\n- Keep the server safe."]
       - ["Tickets", "- **Take next** in {#help_desk}. Type in the post; the bot sends it.\n- Start with `//` for a staff-only note."]
       - ["Good replies", "- Under 2 hours, friendly, short.\n- A fast reply only earns Miles when the ticket closes well."]
+      - ["Bugs", "- A game bug in a ticket: press **Send to devs**. The bot writes the report.\n- #ideas is for ideas only. The bot sends a bug report there to a ticket.\n- The bot missed one? Right-click a message in the post > **Apps** > **Not an idea: bug report**."]
       - ["Reports + appeals", "{#reports}: proof, act, close. {#appeals}: Senior and up, never your own punishment."]
       - ["Incidents", "{#control_tower}: **Claim**, act, **Resolve** with one line."]
 

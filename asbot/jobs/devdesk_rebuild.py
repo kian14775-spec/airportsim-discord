@@ -91,7 +91,8 @@ def entry(e: dict) -> dict:
            "title": e.get("title") or "", "area": e.get("area") or "", "device": e.get("device") or "",
            "priority": int(e.get("priority") or 3), "public": bool(e.get("public")), "body": e.get("body") or "",
            "test": e.get("test") or "", "dev": e.get("dev"), "reports": e.get("reports"), "why": e.get("why") or "",
-           "adds_to": str(e.get("adds_to") or ""), "note": " ".join(str(e.get("note") or "").split())}
+           "adds_to": str(e.get("adds_to") or ""), "note": " ".join(str(e.get("note") or "").split()),
+           "files_after": int(e.get("files_after") or 0)}
     for k in LISTS:
         out[k] = list(e.get(k) or [])
     return out
@@ -432,11 +433,14 @@ class Run:
             b = qa.get(bid)
             if b is not None and b["thread_id"]:
                 sources.append((f"qa:{bid}", b["thread_id"], qa.code(bid)))
-        sources += [(f"th:{th}", th, "the first report") for th in e["files"]]
+        after = e.get("files_after") or 0                        # a report that got more pictures later: only those
+        sources += [(f"th:{th}>{after}" if after else f"th:{th}", th,
+                     "the same report, sent later" if after else "the first report") for th in e["files"]]
         for name, src, label in sources:
             if name in done or left <= 0:
                 continue
-            n = await self.copy(src, r["thread_id"], f"Evidence from {label}.", left)
+            n = await self.copy(src, r["thread_id"], f"Evidence from {label}.", left,
+                                after if name.startswith("th:") else 0)
             left -= n
             st["nfiles"] = st.get("nfiles", 0) + n
             done.append(name)
@@ -460,12 +464,13 @@ class Run:
             done.append(name)
             self.save(e, st)
 
-    async def copy(self, src: int, dst: int, text: str, cap: int) -> int:
-        """The pictures and clips of one post, sent again under a dev item (a link to a file dies after a day)."""
+    async def copy(self, src: int, dst: int, text: str, cap: int, after: int = 0) -> int:
+        """The pictures and clips of one post, sent again under a dev item (a link to a file dies after a day).
+        `after` = only what was sent after that message."""
         try:
             a = self.bot.get_channel(src) or await self.bot.fetch_channel(src)
             shots = []
-            async for m in a.history(limit=40, oldest_first=True):
+            async for m in a.history(limit=40, oldest_first=True, **({"after": discord.Object(id=after)} if after else {})):
                 shots += [x for x in m.attachments if _media(x)]
             return await self.send(dst, text, shots, cap)
         except Exception as err:  # noqa: BLE001 - pictures are extra: the entry itself is done
@@ -550,12 +555,17 @@ class Run:
         if not (n["open"] or n["verify"] or n["closed"] or n["added"] or self.failed or self.notes):
             return [f"Dev Desk clean-up: nothing left to do ({n['before']} entries were done before)."]
         more = "more " if n["before"] else ""                     # a later run: only what it added itself
-        out = [f"Dev Desk clean-up: **{n['open']}** {more}items are on the dev board in New ({n['made']} new posts, "
-               f"{n['kept']} rewritten, {n['merged']} merged away). **{n['verify']}** {more}old reports that look "
-               f"fixed wait on the test board. **{n['closed']}** QA cards closed as not a bug. QA cards sorted: "
-               f"{n['qa']}, merged as the same bug: {n['dups']}. Files copied: {n['files']}."]
-        if n["added"]:
-            out.append(f"**{n['added']}** items got the older reports about them (tickets, people, pictures).")
+        if n["added"] and not (n["open"] or n["verify"] or n["closed"]):
+            one = n["added"] == 1                                 # a run that only brought more reports
+            out = [f"Dev Desk clean-up: **{n['added']}** item{'' if one else 's'} on the dev board got more reports "
+                   f"about {'it' if one else 'them'} (tickets, people, pictures). Files copied: {n['files']}."]
+        else:
+            out = [f"Dev Desk clean-up: **{n['open']}** {more}items are on the dev board in New ({n['made']} new "
+                   f"posts, {n['kept']} rewritten, {n['merged']} merged away). **{n['verify']}** {more}old reports "
+                   f"that look fixed wait on the test board. **{n['closed']}** QA cards closed as not a bug. QA cards "
+                   f"sorted: {n['qa']}, merged as the same bug: {n['dups']}. Files copied: {n['files']}."]
+            if n["added"]:
+                out.append(f"**{n['added']}** items got the older reports about them (tickets, people, pictures).")
         if n["before"]:
             out.append(f"{n['before']} entries were already done by an earlier run.")
         if self.failed:

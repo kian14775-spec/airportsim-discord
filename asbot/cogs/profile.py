@@ -66,7 +66,7 @@ async def profile_card(member: discord.Member) -> cards.CardView:
     airline = db.one("SELECT thread_id FROM rp_posts WHERE owner_id=?", member.id)
     stats = [f"**{liveries}** livery post{'s' if liveries != 1 else ''}",
              f"**{wins}** Livery of the Month win{'s' if wins != 1 else ''}",
-             f"**{ideas}** idea{'s' if ideas != 1 else ''} or bug report{'s' if ideas != 1 else ''}"]
+             f"**{ideas}** idea{'s' if ideas != 1 else ''}"]
     if airline:
         stats.append(f"Runs <#{airline['thread_id']}>")
 
