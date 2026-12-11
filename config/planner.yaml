@@ -63,6 +63,16 @@ plans:
     reason: "Dev Desk clean-up: read-only export of tickets, dev items and QA bugs"
     jobs: [bug_export]
 
+  - id: devdesk-rebuild-1             # Kian, 2026-12-11: every bug report on the Dev Desk, all in New, with real
+    at: "2026-12-11T12:05:00Z"        # titles, the code check and the evidence. Looks-fixed reports go to the QA test
+    reason: Dev Desk clean-up         # board, not-a-bug cards close. The list is asbot/jobs/data/ (sealed).
+    jobs: [layout_step, devdesk_rebuild]   # first #test-board and the dev board's new tags, then the clean-up
+
+  - id: devdesk-rebuild-2             # the same clean-up again: it only does what a restart or a Discord hiccup
+    at: "2026-12-11T12:20:00Z"        # cut off in the first run (progress is kept per entry)
+    reason: Dev Desk clean-up, second pass
+    jobs: [devdesk_rebuild]
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

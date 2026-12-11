@@ -1,5 +1,6 @@
 """Offline tests for the Dev Desk (asbot/devboard.py + cogs/devdesk.py) and its links: Ask a dev on a ticket,
 the dev Raise it, answers back into tickets, update day, Known issues, the Your day line, the password filter.
+2026-12-11: areas, the queue (Next bug), Edit / Merge / Split / Copy brief, the work list, Mark fixed, the tags.
 Nothing connects to Discord: python tests/test_devdesk.py"""
 import asyncio
 import os
@@ -17,7 +18,7 @@ os.environ.setdefault("GUILD_ID", "1347984080842788914")
 import discord  # noqa: E402
 from discord.ext import commands  # noqa: E402
 
-from asbot import db, devboard as dv  # noqa: E402
+from asbot import db, devboard as dv, qa, retest  # noqa: E402
 from asbot.cogs import devdesk as ddmod, news, tickets as tk  # noqa: E402
 
 KIAN, DALZ = 1324764902451314698, 1085493941853503539
@@ -25,10 +26,19 @@ KIAN, DALZ = 1324764902451314698, 1085493941853503539
 
 def fresh():
     dv.tables()
-    db.run("DELETE FROM dev_items")
-    db.run("DELETE FROM tickets")
-    db.run("DELETE FROM kv")
-    db.run("DELETE FROM sqlite_sequence WHERE name IN ('dev_items', 'tickets')")
+    qa.tables()
+    retest.tables()
+    for t in ("dev_items", "tickets", "kv", "fix_checks", "qa_bugs"):
+        db.run(f"DELETE FROM {t}")
+    db.run("DELETE FROM sqlite_sequence WHERE name IN ('dev_items', 'tickets', 'fix_checks', 'qa_bugs')")
+
+
+def words(view) -> str:
+    return "\n".join(getattr(c, "content", "") or "" for c in view.walk_children())
+
+
+def ids_of(view) -> list:
+    return [getattr(c, "custom_id", None) for c in view.walk_children() if getattr(c, "custom_id", None)]
 
 
 def make_cog():
@@ -287,6 +297,238 @@ def test_dev_commands_in_main_and_hq_only():
         for cog in list(bot.cogs):
             await bot.remove_cog(cog)
     asyncio.run(run())
+
+
+# ---------- 2026-12-11: areas, the queue, merge / split, briefs, Mark fixed ----------
+def test_areas_devices_and_the_queue():
+    fresh()
+    a, _ = dv.add("bug", "Cargo door won't close on mobile", merge=False)
+    b, _ = dv.add("bug", "Passengers sit on top of the plane", merge=False, priority=2)
+    c, _ = dv.add("bug", "Game lags at La Palma", merge=False, area="UI", device="Console")
+    q, _ = dv.add("question", "When is the next update")
+    assert (a["area"], a["device"]) == ("Ground crew", "Mobile") and b["area"] == "Passengers"
+    assert (c["area"], c["device"]) == ("UI", "Console"), "what the caller says wins over the word rules"
+    db.run("UPDATE dev_items SET area='' WHERE id=?", a["id"])
+    assert dv.area_of(dv.get(a["id"])) == "Ground crew", "an old item: its area comes from its words"
+    assert [r["id"] for r in dv.queue()] == [b["id"], a["id"], c["id"]], "bugs only, the most urgent first"
+    dv.take(c["id"], KIAN)
+    dv.set_status(c["id"], "doing", KIAN)
+    dv.take(a["id"], DALZ)
+    assert [r["id"] for r in dv.queue(KIAN)] == [c["id"], b["id"]], "yours first, then what nobody has"
+    assert dv.next_up(DALZ)["id"] == a["id"]
+    dv.set_status(b["id"], "ready", KIAN)
+    bd = dv.board([KIAN, DALZ])
+    assert bd["bugs"] == 2 and bd["areas"] == {"Ground crew": 1, "UI": 1} and len(bd["ready"]) == 1
+    assert dv.parse_code("DEV-12") == dv.parse_code(" dev 12 ") == dv.parse_code("#12") == 12
+    assert dv.parse_code("twelve") is None
+
+
+def test_merge_and_split():
+    fresh()
+    a, _ = dv.add("bug", "Ground power won't stow", "**What the player said**\n> i cant put the gpu away",
+                  reporter=5, ticket_id=62, link="https://x/1", merge=False, priority=3)
+    b, _ = dv.add("bug", "Chocks and ground power don't work", "body b", reporter=6, ticket_id=63, merge=False,
+                  priority=2)
+    dv.take(b["id"], DALZ)
+    assert dv.find_likely("bug", "the gpu and the chocks dont work for me", skip=b["id"])["id"] == a["id"]
+    assert dv.merge(a["id"], a["id"], KIAN) and dv.merge(a["id"], 99, KIAN)
+    assert dv.merge(b["id"], a["id"], KIAN) is None
+    m, gone = dv.get(a["id"]), dv.get(b["id"])
+    assert m["reports"] == 2 and dv.jl(m["reporters"]) == [5, 6] and dv.jl(m["tickets"]) == [62, 63]
+    assert m["priority"] == 2 and m["owner"] == DALZ, "the more urgent priority and the owner come along"
+    assert f"**Also reported as DEV-{b['id']}:** Chocks and ground power don't work" in m["body"]
+    assert gone["status"] == "wontfix" and gone["reason"] == f"Merged into DEV-{a['id']}" and not gone["public"]
+    assert gone["merged_into"] == a["id"] and "already closed" in dv.merge(b["id"], a["id"], KIAN)
+    ex, _ = dv.add("exploit", "Fly through walls", merge=False)
+    assert "exploit" in dv.merge(ex["id"], a["id"], KIAN).lower(), "an exploit never joins a public item"
+    two = dv.split(a["id"], "Chocks can't be removed on mobile", "only the chocks", KIAN)
+    assert two["kind"] == "bug" and dv.jl(two["tickets"]) == [62, 63] and dv.jl(two["reporters"]) == [5, 6]
+    assert two["device"] == "Mobile" and two["status"] == "new" and two["reports"] == 2
+
+
+def test_brief_work_list_and_what_testers_see():
+    fresh()
+    body = ("**What happens:** the door stays open\n**Steps:** 1. Land. 2. Press Close.\n**Player:** x (`1`)\n"
+            "**Code check (11 Dec):** still there\n**Where in the code:** Air.Doors.Cargo\n**Fix idea:** check inHold")
+    a, _ = dv.add("bug", "Cargo door won't close", body, ticket_id=7, merge=False, test="1. Land.\n2. Close the door.")
+    dv.add("bug", "Passengers sit on top of the plane", merge=False, priority=2)
+    t = dv.brief(dv.get(a["id"]), "Waiting for a QA test.")
+    assert t.startswith(f"DEV-{a['id']} · Bug · P3 · Ground crew · New\nTitle: Cargo door won't close")
+    assert "**" not in t and "Where in the code: Air.Doors.Cargo" in t and "How to test the fix:\n1. Land." in t
+    assert "Tickets: 0007" in t and "Waiting for a QA test." in t
+    seen = dv.tester_text(dv.get(a["id"]))
+    assert "the door stays open" in seen and "Press Close" in seen
+    assert "Code check" not in seen and "Air.Doors" not in seen and "Player" not in seen
+    dv.add("idea", "A pilot uniform", merge=False, priority=1, area="Aircraft")
+    dv.add("question", "Is the ATR meant to have no autothrottle?", merge=False)
+    wl = dv.worklist(dv.open_items())
+    assert wl.index("PASSENGERS (1)") < wl.index("WHEN ITEMS ARE FIXED") and "GROUND CREW (1)" in wl
+    assert "4 open items" in wl and "2 bugs to fix first, 2 ideas and other items after them." in wl
+    assert "AIRCRAFT (" not in wl, "an idea is not in the bug groups, however urgent"
+    assert wl.index("GROUND CREW (1)") < wl.index("AFTER THE BUGS: IDEAS, QUESTIONS AND NOTES (2)") \
+        < wl.index("A pilot uniform") < wl.index("WHEN ITEMS ARE FIXED") and "Mark fixed" in wl
+
+
+def test_fix_report_parser():
+    text = ("Done today:\n- DEV-12 fixed. Test: spawn a 737, open the cargo door, press Close.\n"
+            "* DEV-14 and DEV-15 fixed (the tug waits).\n   Test: 1. Ask for pushback.\n   2. The tug comes.\n"
+            "DEV-17: fixed, nothing to test\n3. dev 16 - fixed. How to test: check the lights\nDEV-12 again\n")
+    assert dv.parse_fixed(text) == [
+        (12, "spawn a 737, open the cargo door, press Close."), (14, "1. Ask for pushback.\n2. The tug comes."),
+        (15, "1. Ask for pushback.\n2. The tug comes."), (17, ""), (16, "check the lights")]
+    assert dv.parse_fixed("12, 14 15") == [(12, ""), (14, ""), (15, "")]
+    assert dv.parse_fixed("I fixed 12 things") == [] and dv.parse_fixed("") == []
+
+
+def test_card_shows_area_test_steps_and_the_tools():
+    fresh()
+    a, _ = dv.add("bug", "Cargo door won't close", "the door stays open", merge=False, device="Mobile",
+                  test="1. Land.\n2. Close the door.")
+    v = ddmod.item_view(dv.get(a["id"]))
+    w = words(v)
+    assert "Area: **Ground crew · Mobile**" in w and "### How to test the fix\n1. Land." in w and "### QA" not in w
+    assert [i for i in ids_of(v) if i.startswith("asbot:dvt:")] == [f"asbot:dvt:{t}:{a['id']}" for t in
+                                                                   ("edit", "merge", "split", "brief")]
+    dv.set_status(a["id"], "ready", KIAN)
+    retest.on_status(a["id"])
+    assert "### QA\nWaiting for a QA test." in words(ddmod.item_view(dv.get(a["id"])))
+    dv.set_status(a["id"], "shipped", None)
+    assert ids_of(ddmod.item_view(dv.get(a["id"]))) == [f"asbot:dv:reopen:{a['id']}", f"asbot:dvt:brief:{a['id']}"]
+    long, _ = dv.add("bug", "A very long report about the tug", "x" * 3000, merge=False, test="t" * 900)
+    assert len(words(ddmod.item_view(dv.get(long["id"])))) < 3900, "a card holds 4000 characters of text"
+
+
+def inter(uid):
+    return NS(user=NS(id=uid, display_name="dev"), client=None,
+              response=NS(send_message=mock.AsyncMock(), send_modal=mock.AsyncMock(), defer=mock.AsyncMock(),
+                          edit_message=mock.AsyncMock()),
+              followup=NS(send=mock.AsyncMock()))
+
+
+def test_edit_merge_and_split_from_the_card():
+    fresh()
+    c = make_cog()
+    c.refresh_item, c.post_item = mock.AsyncMock(), mock.AsyncMock()
+    a, _ = dv.add("bug", "Ground power won't stow", "body a", reporter=5, ticket_id=62, merge=False)
+    b, _ = dv.add("bug", "Chocks and ground power don't work", "body b", reporter=6, ticket_id=63, merge=False)
+    dv.set_thread(a["id"], 700)
+    dv.set_thread(b["id"], 701)
+    db.kv_set("ticket_dev:63", b["id"])
+    bug_id = qa.add("Chocks stuck", "steps", reporter=9, source="tester")["id"]
+    db.run("UPDATE qa_bugs SET state='devs', dev_item=? WHERE id=?", b["id"], bug_id)
+    shot = NS(size=100, filename="a.png", to_file=mock.AsyncMock(return_value="file"))
+
+    async def history(**kw):
+        yield NS(attachments=[shot])
+
+    posts = {700: NS(send=mock.AsyncMock()), 701: NS(history=history, delete=mock.AsyncMock())}
+    c.bot = NS(get_cog=lambda n: None, get_user=lambda u: None, get_channel=posts.get)
+
+    async def run():
+        it = inter(999)
+        it.client = NS(get_cog=lambda n: c)
+        await ddmod.ToolButton("edit", a["id"]).callback(it)
+        assert "Only Kian and Dalz" in it.response.send_message.call_args.args[0]
+        it = inter(KIAN)
+        it.client = NS(get_cog=lambda n: c)
+        await ddmod.ToolButton("edit", a["id"]).callback(it)
+        m = it.response.send_modal.call_args.args[0]
+        assert isinstance(m, ddmod.EditModal) and m.what.default == "Ground power won't stow"
+        m.what._value, m.body._value, m.test._value = "Ground power can't be stowed", "new body", "1. Plug it in."
+        it = inter(KIAN)
+        await m.on_submit(it)
+        r = dv.get(a["id"])
+        assert (r["title"], r["body"], r["test"], r["area"]) == ("Ground power can't be stowed", "new body",
+                                                                 "1. Plug it in.", "Ground crew")
+        it = inter(KIAN)
+        it.client = NS(get_cog=lambda n: c)
+        await ddmod.ToolButton("brief", a["id"]).callback(it)
+        assert it.response.send_message.call_args.kwargs["content"].startswith("```\nDEV-1 · Bug")
+        text = await c.merge_items(b["id"], a["id"], KIAN)
+        assert "merged into **DEV-1**" in text and "**1** file moved over" in text
+        assert db.kv_get("ticket_dev:63") == a["id"], "the ticket gets its answer from the item that stays"
+        assert qa.get(bug_id)["dev_item"] == a["id"] and qa.get(bug_id)["state"] == "devs", "a merge is no Won't fix"
+        assert posts[701].delete.await_count == 1 and posts[700].send.call_args.kwargs["files"] == ["file"]
+        assert await c.merge_items(a["id"], 99, KIAN) == "That isn't another dev item."
+        text = await c.split_item(a["id"], "Chocks can't be removed", "", KIAN)
+        new = dv.get(3)
+        assert "Made **DEV-3**" in text and new["title"] == "Chocks can't be removed" and "Split off DEV-1" in new["body"]
+        assert c.post_item.await_args.args == (3,)
+        assert await c.split_item(b["id"], "x", "", KIAN) == "That item is closed."
+    asyncio.run(run())
+
+
+def test_next_bug_and_mark_fixed():
+    fresh()
+    c = make_cog()
+    c.refresh_item = mock.AsyncMock()
+    a, _ = dv.add("bug", "Cargo door won't close", "the door stays open", merge=False, priority=2)
+    b, _ = dv.add("bug", "Tug won't move", merge=False)
+    q, _ = dv.add("question", "When is the next update")
+    v = c.next_view(KIAN)
+    assert f"asbot:dvn:take:{a['id']}" in ids_of(v) and "the door stays open" in words(v)
+    assert f"asbot:dvn:take:{b['id']}" in ids_of(c.next_view(KIAN, after=a["id"])), "Another one"
+
+    async def run():
+        it = inter(KIAN)
+        it.client = NS(get_cog=lambda n: c)
+        await ddmod.NextButton("take", a["id"]).callback(it)
+        r = dv.get(a["id"])
+        assert r["owner"] == KIAN and r["status"] == "doing"
+        assert "DEV-1 · Bug · P2" in it.followup.send.call_args.kwargs["content"], "its brief, ready to copy"
+        text = await c.mark_fixed(f"DEV-{a['id']} fixed. Test: land, press Close, the door closes.\n"
+                                  f"DEV-{b['id']} fixed.\nDEV-{q['id']} fixed\nDEV-99 fixed", KIAN)
+        assert "**3** items are **Ready for update**" in text and "DEV-99: no such item" in text
+        assert dv.get(a["id"])["test"] == "land, press Close, the door closes." and dv.get(b["id"])["test"] == ""
+        assert retest.waiting_for(a["id"]) and retest.waiting_for(b["id"]), "both are on the QA test board"
+        assert retest.waiting_for(q["id"]) is None, "a question has nothing to test"
+        again = await c.mark_fixed(f"{a['id']} {b['id']}", KIAN)
+        assert "already Ready for update" in again and "Ready for update**:" not in again
+        assert "no item numbers" in await c.mark_fixed("all done!", KIAN)
+        dv.add("bug", "Lights stay on", merge=False)
+        assert "No bug is waiting" not in words(c.next_view(KIAN))
+    asyncio.run(run())
+
+
+def test_board_card_is_built_for_a_long_list():
+    fresh()
+    c = make_cog()
+    for n in range(9):
+        dv.add("bug", f"Cargo door number {n} won't close", merge=False)
+    dv.add("idea", "A red trolley")
+    r, _ = dv.add("bug", "Passengers sit on top of the plane", merge=False)
+    dv.set_status(r["id"], "ready", KIAN)
+    retest.on_status(r["id"])
+    with mock.patch.object(ddmod.cards, "art", return_value="board_dev"):
+        v = c.board_view()
+    assert ids_of(v) == ["asbot:dvb:next", "asbot:dvb:list", "asbot:dvb:fixed", "asbot:dvb:add", "asbot:dvb:mine",
+                         "asbot:help:devdesk"]
+    w = words(v)
+    assert "### Bugs to fix: 9\nGround crew: **9**" in w and "+ 3 more bugs in the dev board" in w
+    assert "### Ideas, questions and notes: 1" in w and "Waiting for a QA test: **1**" in w
+    msg = c.worklist_message()
+    assert msg["file"].filename == "dev-work-list.txt" and "**11** open items" in msg["content"]
+
+
+def test_tags_and_the_post_name_follow_the_item():
+    fresh()
+    c = make_cog()
+    a, _ = dv.add("bug", "Cargo door won't close on mobile", merge=False, priority=1)
+    names = ["Bug", "Question", "Idea", "Note", "P1", "New", "Planned", "Doing", "Ready", "Shipped", "Won't fix"]
+    forum = NS(available_tags=[NS(name=n, id=n) for n in names], edit=mock.AsyncMock())
+    assert [t.name for t in c.tags_for(forum, dv.get(a["id"]))] == ["Bug", "New", "P1"], "before the new tags exist"
+    with mock.patch.object(ddmod, "channel", return_value=forum), \
+            mock.patch.object(ddmod.discord, "ForumChannel", NS):
+        c.hq = lambda: NS(id=1)
+        assert asyncio.run(c.ensure_tags()) == 8
+        added = [t.name for t in forum.edit.call_args.kwargs["available_tags"]]
+        assert added == names + ["Aircraft", "Ground crew", "Passengers", "Airport", "Performance", "UI", "Mobile",
+                                 "Tested"], "the same order as layout/hq.yaml"
+        forum.available_tags = [NS(name=n, id=n) for n in added]
+        assert asyncio.run(c.ensure_tags()) == 0
+    assert [t.name for t in c.tags_for(forum, dv.get(a["id"]))] == ["Bug", "New", "Ground crew", "P1", "Mobile"]
+    layout = (ROOT / "layout" / "hq.yaml").read_text(encoding="utf-8")
+    assert ", ".join(added) in layout, "the layout file lists the same tags, so /layout apply agrees"
 
 
 if __name__ == "__main__":

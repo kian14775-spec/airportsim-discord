@@ -112,6 +112,32 @@ def test_duplicate_merges_reporters_and_testers():
     assert qa.parse_code("DEV-3") is None
 
 
+def test_sorted_by_a_checker_without_votes():
+    """The Dev Desk clean-up: someone checked the bug against the game, so it goes straight where it belongs."""
+    fresh()
+    a, b, c = new_bug(reporter=REP)["id"], new_bug(reporter=T3)["id"], new_bug(reporter=T2)["id"]
+    item, _ = dv.add("bug", "Cargo door won't close", merge=False)
+    assert qa.sort_out(a, "devs", None, dev_item=item["id"], severity=2, why="clean-up: DEV-1")
+    r = qa.get(a)
+    assert (r["state"], r["dev_item"], r["severity"]) == ("devs", item["id"], 2)
+    assert qa.sort_out(a, "devs", None, dev_item=item["id"], severity=4) and qa.get(a)["severity"] == 2, \
+        "twice changes nothing, and a severity someone set stays"
+    assert not qa.sort_out(a, "nonsense") and not qa.sort_out(999, "devs")
+    qa.vote(b, T1, True)
+    assert qa.join(b, b) and qa.join(b, 999), "not itself, not a bug that doesn't exist"
+    assert qa.join(b, a, None) is None, "a bug that still waits for votes merges as testers do it"
+    assert qa.sort_out(c, "fixed", None, dev_item=item["id"])
+    assert qa.merge(c, a, T2), "the testers' Duplicate press doesn't take a bug that is past the votes"
+    assert qa.join(c, a, None) is None, "the clean-up does"
+    r = qa.get(a)
+    assert qa.jl(r["reporters"]) == [REP, T3, T2] and qa.jl(r["repro"]) == [T1]
+    assert [(qa.get(x)["state"], qa.get(x)["dup_of"]) for x in (b, c)] == [("dup", a), ("dup", a)]
+    assert qa.join(c, a) == f"{qa.code(c)} is already closed." and qa.join(a, b) == f"{qa.code(b)} is a duplicate itself."
+    assert not qa.sort_out(c, "devs"), "a closed bug is left alone"
+    qa.close(a, "By design", None)
+    assert not qa.sort_out(a, "devs", dev_item=item["id"]) and qa.get(a)["state"] == "closed"
+
+
 def test_wont_fix_closes():
     fresh()
     b = new_bug()["id"]

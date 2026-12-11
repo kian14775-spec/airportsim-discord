@@ -1,0 +1,437 @@
+"""Offline tests for the one-off jobs of the Dev Desk clean-up (asbot/jobs/): the layout step only applies its own
+changes, and the rebuild puts every bug where it belongs without pinging anyone.
+Nothing connects to Discord: python tests/test_jobs.py"""
+import asyncio
+import os
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("ASBOT_DATA", tempfile.mkdtemp())
+os.environ.setdefault("GUILD_ID", "1347984080842788914")
+
+import discord  # noqa: E402
+
+from asbot import crew, db, devboard as dv, jobs, points, qa, retest  # noqa: E402
+from asbot.cogs import devdesk as ddmod, qa as qmod, retest as rmod  # noqa: E402
+from asbot.jobs import devdesk_rebuild as rb, layout_step as ls  # noqa: E402
+from asbot.layout.planner import Action, Plan  # noqa: E402
+
+KIAN = 1324764902451314698
+HQ = NS(id=1515668090619428917)
+TESTER = 22
+
+
+def lplan(*actions, errors=()):
+    return Plan(actions=list(actions), matches={}, extras=[], errors=list(errors))
+
+
+NEW = Action("create_channel", "test_board", "+ text #test-board in QA TEAM", {"spec": None, "parent": None})
+TAGS = Action("edit_channel", "dev_board", "~ #dev-board: tags", {"tags": ["Bug"], "_type": "forum"})
+ORDER = Action("reorder", "", "> put categories and channels in layout order", {"needed": True})
+QUIET = Action("reorder", "", "> order", {"needed": False})
+
+
+def layout_run(p, rt=None, dd=None):
+    g = NS(id=5)
+    cogs = {"HQ": NS(hq=lambda: g), "Retest": rt, "DevDesk": dd}
+    bot = NS(get_cog=cogs.get)
+    with mock.patch.object(ls.sync, "make_plan", return_value=("layout", p)), \
+            mock.patch.object(ls.sync, "run_plan", mock.AsyncMock()) as apply, \
+            mock.patch.object(ls, "DiscordBackend", lambda guild: ("backend", guild.id)):
+        out = asyncio.run(jobs.run(bot, "layout_step", {}))
+    return out, apply
+
+
+def test_layout_step_applies_only_its_own_changes():
+    rt, dd = NS(post_board=mock.AsyncMock()), NS(mark=mock.Mock())
+    p = lplan(NEW, TAGS, ORDER)
+    out, apply = layout_run(p, rt, dd)
+    assert apply.await_args.args[:4] == (5, "layout", p, ("backend", 5)) and "done" in out[0]
+    assert "#test-board" in out[0] and rt.post_board.await_count == 1 and dd.mark.called, "the board moves in"
+    for other in (Action("create_channel", "secret_room", "+ text #secret-room"),
+                  Action("edit_channel", "dev_board", "~ #dev-board: name", {"name": "x", "tags": [], "_type": "forum"}),
+                  Action("edit_channel", "crew_room", "~ #crew-room: topic", {"topic": "x"}),
+                  Action("archive", "old", "- archive #old"), Action("edit_role", "qa", "~ role QA"),
+                  Action("remove_category", "x", "- category X"), Action("create_role", "r", "+ role R")):
+        out, apply = layout_run(lplan(NEW, other, ORDER))
+        assert not apply.called and "nothing changed" in out[0] and other.text in out[1], other.op
+    out, apply = layout_run(lplan(QUIET), rt)
+    assert not apply.called and "already matches" in out[0] and rt.post_board.await_count == 2
+    out, apply = layout_run(lplan(NEW, errors=["two channels share a key"]))
+    assert not apply.called and "errors" in out[0] and "share a key" in out[1]
+    bad = NS(post_board=mock.AsyncMock(side_effect=RuntimeError("x")))
+    out, apply = layout_run(lplan(NEW), bad)
+    assert apply.called and "follow by themselves" in out[-1], "a card that fails never fails the job"
+    assert asyncio.run(jobs.run(NS(get_cog=lambda n: None), "layout_step", {}))[0].endswith("Nothing changed.")
+
+
+# ---------- the Dev Desk clean-up (devdesk_rebuild) ----------
+class Post:
+    """A forum post that only remembers what was sent to it."""
+
+    def __init__(self, tid: int, files: int = 0):
+        self.id, self.sent, self.deleted, self.archived = tid, [], False, False
+        self.files = [NS(size=1000, filename=f"shot{n}.png", content_type="image/png",
+                         to_file=mock.AsyncMock(return_value=f"file-{tid}-{n}")) for n in range(files)]
+
+    async def history(self, limit=None, oldest_first=True):
+        if self.files:
+            yield NS(attachments=self.files)
+
+    async def send(self, text=None, **kw):
+        self.sent.append((text, kw))
+        return NS(id=len(self.sent))
+
+    async def delete(self):
+        self.deleted = True
+
+
+def world():
+    """A throw-away bot: the real Dev Desk, QA desk and test board rules on an empty database, Discord faked."""
+    dv.tables()
+    qa.tables()
+    retest.tables()
+    crew.tables()
+    points._db().run("DELETE FROM duty_points")
+    for t in ("dev_items", "fix_checks", "qa_bugs", "qa_log", "tickets", "kv", "crew", "hq_work", "hq_shifts"):
+        db.run(f"DELETE FROM {t}")
+    db.run("DELETE FROM sqlite_sequence WHERE name IN ('dev_items', 'fix_checks', 'qa_bugs', 'tickets')")
+    crew.save(crew.Seat(TESTER, "qa", "junior", 0, None, 0, 0, "active"))
+    posts: dict[int, Post] = {}
+    with mock.patch.object(ddmod.DevDesk, "__init__", lambda self, bot: None):
+        dd = ddmod.DevDesk(None)
+    with mock.patch.object(rmod.Retest, "__init__", lambda self, bot: None):
+        rt = rmod.Retest(None)
+    with mock.patch.object(qmod.QA, "__init__", lambda self, bot: None):
+        qc = qmod.QA(None)
+    users = {}
+
+    def user(uid):
+        return users.setdefault(uid, NS(id=uid, display_name=f"user{uid}", send=mock.AsyncMock()))
+
+    async def fetch(i):
+        if i in posts:
+            return posts[i]
+        raise discord.NotFound(NS(status=404, reason="Not Found"), "gone")
+
+    tk, news = NS(refresh=mock.AsyncMock()), NS(render_status=mock.AsyncMock())
+    table = {"DevDesk": dd, "QA": qc, "Retest": rt, "Tickets": tk, "News": news,
+             "QASessions": NS(refresh=mock.AsyncMock())}
+    bot = NS(get_cog=table.get, get_user=user, get_channel=posts.get, fetch_channel=fetch, get_guild=lambda i: HQ)
+    for c in (dd, rt, qc):
+        c.bot, c.dirty = bot, False
+        c.hq = lambda: HQ
+    ids = iter(range(8000, 9000))
+
+    async def post_item(iid):
+        tid = next(ids)
+        posts[tid] = Post(tid)
+        dv.set_thread(iid, tid)
+        db.kv_set(f"dev_card:{iid}", tid)
+
+    dd.post_item = mock.AsyncMock(side_effect=post_item)
+    dd.refresh_item, dd.mark, dd.ensure_tags = mock.AsyncMock(), mock.Mock(), mock.AsyncMock()
+    dd.dm, dd.alert_p1 = mock.AsyncMock(), mock.AsyncMock()
+    dd.ticket_story = mock.AsyncMock(return_value=("", Post(1, files=1).files))
+    qc.refresh = mock.AsyncMock()
+    rt.mark = mock.Mock()
+    return NS(dd=dd, rt=rt, qc=qc, tk=tk, news=news, bot=bot, posts=posts, user=user, users=users)
+
+
+def seed(k) -> None:
+    """The server as it was on 11 Dec, as far as the clean-up relies on it: tickets 0049-0065, DEV-1..11 (1, 3 and
+    7 closed, DEV-2 Planned), QA-1..74 all New with a post each."""
+    for tid in range(49, 66):
+        db.run("INSERT INTO tickets(id, user_id, thread_id, topic, status, created) VALUES(?,?,?,?,?,?)", tid,
+               9000 + tid, 7000 + tid, "bug", "closed" if tid in (49, 51, 56) else "open", db.now())
+        k.posts[7000 + tid] = Post(7000 + tid)
+    for n in range(1, 12):
+        dv.add("idea" if n == 4 else "bug", f"old title {n}", "> old words", merge=False, by=KIAN)
+    for n in (1, 3, 7):
+        dv.set_status(n, "wontfix", None, "gone")
+    dv.set_status(2, "planned", KIAN)
+    for n, ticks in ((5, [49]), (8, [58]), (9, [61]), (10, [62]), (11, [64])):
+        db.run("UPDATE dev_items SET tickets=?, reporters=? WHERE id=?", str(ticks), str([9000 + ticks[0]]), n)
+        db.kv_set(f"ticket_dev:{ticks[0]}", n)
+    for n in (2, 4, 5, 6, 8, 9, 10, 11):
+        k.posts[4000 + n] = Post(4000 + n, files=1 if n in (8, 10, 11) else 0)
+        dv.set_thread(n, 4000 + n)
+    for n in range(1, 75):
+        b = qa.add(f"old qa title {n}", "words", reporter=1000 + n, source="import")
+        qa.set_thread(b["id"], 5000 + n, 6000 + n)
+        k.posts[5000 + n] = Post(5000 + n, files=2 if n % 4 == 1 else 0)
+    qa.vote(17, TESTER, True)                                  # one tester had reproduced the roof bug
+    k.posts[123] = Post(123, files=1)                          # the first report of it, in another server
+    k.posts[5062].files = [NS(size=40_000_000, filename="clip.mp4", content_type="video/mp4", to_file=mock.AsyncMock())]
+
+
+def rebuild(k, data):
+    with mock.patch.object(rb, "load", return_value=data), mock.patch.object(rb, "PAUSE", 0), \
+            mock.patch.object(rb, "RETRY", 0), \
+            mock.patch.object(rb, "channel", return_value=mock.Mock(spec=discord.ForumChannel)):
+        return asyncio.run(jobs.run(k.bot, "devdesk_rebuild", {}))
+
+
+def quiet(k) -> None:
+    """Nobody was pinged or written to: no DM, and every message in a post went out with mentions switched off."""
+    assert not k.dd.dm.called and not k.dd.alert_p1.called
+    assert not any(u.send.called for u in k.users.values())
+    for p in k.posts.values():
+        for text, kw in p.sent:
+            assert kw.get("allowed_mentions") is not None and not kw["allowed_mentions"].everyone \
+                and not kw["allowed_mentions"].users and not kw["allowed_mentions"].roles, text
+
+
+LIST = {"place": "the live game (updated 10 Dec)", "items": [
+    {"key": "phones", "mode": "open", "title": "Phones: chocks and ground power buttons don't respond",
+     "area": "Ground crew", "device": "Mobile", "priority": 1, "public": True, "dev": 10, "merge_dev": [11],
+     "tickets": [62, 63, 64], "body": "**What happens**\nNothing.\n**Code check (11 Dec):** Still there.",
+     "test": "1. Tap PLACE."},
+    {"key": "roof", "mode": "open", "title": "Passenger ends up outside the cabin", "area": "Passengers",
+     "priority": 2, "qa": [17, 50], "also": [26], "see_qa": [72], "files": [123], "links": ["https://x.test/1"],
+     "body": "**What happens**\nOn the roof.", "test": "1. Board."},
+    {"key": "calm", "mode": "open", "kind": "idea", "title": "Players can't block another player's work",
+     "area": "Ground crew", "priority": 2, "see_tickets": [50], "body": "**The idea**\nNo blocking."},
+    {"key": "perf", "mode": "open", "title": "Low FPS on phones", "area": "Performance", "priority": 2, "dev": 2,
+     "qa": [62], "tickets": [60], "body": "**What happens**\nLag.", "test": "1. Play."},
+    {"key": "crew", "mode": "verify", "title": "Crew access waits repeats", "area": "Ground crew", "priority": 2,
+     "qa": [58], "tickets": [57], "body": "**What happens**\nIt repeats.\n**Code check (11 Dec):** Looks fixed.",
+     "test": "1. Park."},
+    {"key": "tug", "mode": "verify", "title": "Tug won't move", "area": "Ground crew", "priority": 3,
+     "qa": [53, 55], "also": [31], "body": "**What happens**\nStuck.", "test": "1. Push."},
+    {"key": "door", "mode": "close", "qa": [40, 59], "why": "By design: the doors close by themselves."},
+]}
+
+
+def test_rebuild_sorts_every_report():
+    k = world()
+    seed(k)
+    out = rebuild(k, LIST)
+    assert "**4** items are on the dev board in New (2 new posts, 2 rewritten, 1 merged away)" in out[0], out
+    assert "**2** old reports that look fixed" in out[0] and "**2** QA cards closed" in out[0]
+    quiet(k)
+    # the same bug twice on the board: DEV-11 joins DEV-10, with its ticket, its files and a real title
+    a, gone = dv.get(10), dv.get(11)
+    assert a["status"] == "new" and a["priority"] == 1 and a["public"] == 1 and a["device"] == "Mobile"
+    assert a["title"].startswith("Phones: chocks") and a["body"].startswith("**What happens**\nNothing.")
+    assert a["test"] == "1. Tap PLACE." and dv.jl(a["tickets"]) == [62, 64, 63]
+    assert set(dv.jl(a["reporters"])) == {9062, 9063, 9064} and a["reports"] == 3
+    assert gone["status"] == "wontfix" and gone["merged_into"] == 10 and k.posts[4011].deleted
+    assert [db.kv_get(f"ticket_dev:{t}") for t in (62, 63, 64)] == [10, 10, 10]
+    assert {c.args[0] for c in k.tk.refresh.await_args_list} == {60, 63}, "only the tickets that are new on an item"
+    said = [t for t, _kw in k.posts[4010].sent]
+    assert said == ["Files from DEV-11 (merged in).", "Evidence from ticket 0063."], said
+    # a new item: its QA bugs follow it, the same-bug report is merged, the pictures come along
+    b = db.one("SELECT * FROM dev_items WHERE title='Passenger ends up outside the cabin'")
+    assert b["status"] == "new" and b["by_id"] is None and b["public"] == 0 and b["thread_id"] in k.posts
+    assert (qa.get(17)["state"], qa.get(17)["dev_item"], qa.get(17)["severity"]) == ("devs", b["id"], 2)
+    assert (qa.get(50)["state"], qa.get(50)["dup_of"]) == ("dup", 17) and qa.jl(qa.get(17)["reporters"]) == [1017, 1050]
+    assert (qa.get(26)["state"], qa.get(26)["dev_item"]) == ("devs", b["id"]) and qa.get(72)["state"] == "new"
+    assert set(dv.jl(b["reporters"])) == {1017, 1050, 1026, 1072} and b["reports"] == 3
+    links = dv.jl(b["links"])
+    assert links[0].endswith("/1515668090619428917/5017") and links[-1] == "https://x.test/1" and len(links) == 4
+    said = k.posts[b["thread_id"]].sent
+    assert [t for t, _kw in said] == ["Evidence from QA-17.", "Evidence from the first report."], said
+    assert [len(kw["files"]) for _t, kw in said] == [2, 1], "QA-50 and QA-26 have no pictures"
+    paid = db.q("SELECT user_id, ref, kind, at FROM duty_points ORDER BY ref")
+    assert [(r["user_id"], r["ref"], r["kind"]) for r in paid] == [(TESTER, "qabug:17:22", "bug_confirmed")]
+    assert paid[0]["at"] < db.now() - 600 and not db.q("SELECT 1 FROM hq_shifts"), "Miles, but nobody is signed on"
+    # an idea from a player report: on the board, but the ticket is not "with the developers"
+    c = db.one("SELECT * FROM dev_items WHERE kind='idea' AND title LIKE 'Players can%'")
+    assert c["status"] == "new" and dv.jl(c["tickets"]) == [] and db.kv_get("ticket_dev:50") is None
+    assert dv.jl(c["links"]) == ["https://discord.com/channels/1515668090619428917/7050"]
+    # Planned goes back to New; an open ticket about it shows "with the developers"
+    d = dv.get(2)
+    assert d["status"] == "new" and d["title"] == "Low FPS on phones" and db.kv_get("ticket_dev:60") == 2
+    assert (qa.get(62)["state"], qa.get(62)["dev_item"]) == ("devs", 2)
+    text, kw = k.posts[4002].sent[0]
+    assert text.startswith("Evidence from QA-62. 1 more file is too big to copy") and "files" not in kw
+    # looks fixed: no post, a check on the test board, the QA bugs wait for a re-test
+    v = db.one("SELECT * FROM dev_items WHERE title='Crew access waits repeats'")
+    assert v["status"] == "shipped" and v["shipped_at"] is None and v["thread_id"] is None and v["public"] == 0
+    chk = retest.waiting_for(v["id"])
+    assert chk is not None and retest.where(v, chk) == "the live game (updated 10 Dec)"
+    assert (qa.get(58)["state"], qa.get(58)["dev_item"]) == ("fixed", v["id"]) and db.kv_get("ticket_dev:57") is None
+    assert dv.board([KIAN])["fixed_week"] == 0, "an old report that looks fixed is not this week's fix"
+    t = db.one("SELECT * FROM dev_items WHERE title='Tug won''t move'")
+    assert [qa.get(n)["state"] for n in (53, 55, 31)] == ["fixed", "dup", "fixed"] and qa.get(31)["dev_item"] == t["id"]
+    # not a bug: the QA cards close with the reason
+    assert [(qa.get(n)["state"], qa.get(n)["note"]) for n in (40, 59)] == [("closed", LIST["items"][-1]["why"])] * 2
+    assert dv.known_issues() == ["Phones: chocks and ground power buttons don't respond · Investigating",
+                                 "old title 5 · Investigating", "old title 6 · Investigating",
+                                 "old title 8 · Investigating", "old title 9 · Investigating"]
+    assert not [r for r in dv.open_items() if r["status"] != "new"], "nothing in Planned, Doing or Ready"
+    assert k.news.render_status.await_count >= 1 and k.rt.mark.called and k.dd.mark.called
+
+
+def test_rebuild_twice_changes_nothing_and_a_cut_run_is_finished():
+    k = world()
+    seed(k)
+    down, tries = [True], []
+
+    async def refresh(bid):
+        if bid == 17 and down:
+            tries.append(bid)
+            raise RuntimeError("Discord fell over")
+
+    k.qc.refresh = mock.AsyncMock(side_effect=refresh)
+    out = rebuild(k, LIST)
+    assert "Not done (the next run tries again): roof (RuntimeError)" in "\n".join(out), out
+    assert len(tries) == 2, "an entry that failed gets a second try in the same run"
+    assert "**3** items are on the dev board" in out[0], out
+    n_items = db.one("SELECT COUNT(*) n FROM dev_items")["n"]
+    down.clear()
+    out = rebuild(k, LIST)                                     # the second plan, a few minutes later
+    assert "**1** items are on the dev board" in out[0] and "6 entries were already done" in out[1], out
+    assert db.one("SELECT COUNT(*) n FROM dev_items")["n"] == n_items, "no second item for the entry that failed"
+    b = db.one("SELECT * FROM dev_items WHERE title='Passenger ends up outside the cabin'")
+    assert qa.get(17)["dev_item"] == b["id"] and qa.get(26)["state"] == "devs"
+    assert [t for t, _kw in k.posts[b["thread_id"]].sent] == ["Evidence from QA-17.", "Evidence from the first report."]
+    sent = {p.id: len(p.sent) for p in k.posts.values()}
+    assert rebuild(k, LIST) == ["Dev Desk clean-up: nothing left to do (7 entries were done before)."]
+    assert sent == {p.id: len(p.sent) for p in k.posts.values()}, "files are not sent twice"
+    quiet(k)
+
+
+def test_an_item_without_a_post_is_not_done():
+    k = world()
+    seed(k)
+    real, calls = k.dd.post_item.side_effect, []
+
+    async def post_item(iid):
+        calls.append(iid)
+        if len(calls) > 2:                                     # Discord refuses the first two posts, as post_item
+            await real(iid)                                    # only logs that, the item has no post afterwards
+
+    k.dd.post_item = mock.AsyncMock(side_effect=post_item)
+    k.rt = None
+    k.bot.get_cog = {"DevDesk": k.dd, "QA": k.qc, "Tickets": k.tk}.get        # and the test board isn't loaded
+    out = "\n".join(rebuild(k, LIST))
+    assert "Not done" not in out and "**4** items are on the dev board" in out, out
+    assert calls[0] == calls[2] and calls[1] != calls[0], "the entries that failed came round again"
+    assert all(r["thread_id"] in k.posts for r in dv.open_items() if r["id"] not in (5, 6, 8, 9))
+    quiet(k)
+
+
+def test_rebuild_leaves_what_people_decided():
+    k = world()
+    seed(k)
+    dv.set_status(10, "shipped", KIAN)                         # fixed and shipped since the list was written
+    qa.sort_out(40, "verified", KIAN)                          # a tester already settled it
+    other, _ = dv.add("bug", "Roof again", merge=False)        # QA-50 had been sent to the developers on its own
+    k.posts[4099] = Post(4099, files=1)
+    dv.set_thread(other["id"], 4099)
+    qa.sort_out(50, "devs", KIAN, dev_item=other["id"], severity=3)
+    out = "\n".join(rebuild(k, LIST))
+    assert "DEV-10 is **Shipped** already: left as it is." in out and dv.get(10)["title"] == "old title 10"
+    assert dv.get(11)["status"] == "new", "its double is not merged into a closed item"
+    assert qa.get(40)["state"] == "verified" and qa.get(59)["state"] == "closed"
+    b = db.one("SELECT * FROM dev_items WHERE title='Passenger ends up outside the cabin'")
+    assert dv.get(other["id"])["merged_into"] == b["id"] and k.posts[4099].deleted, "no double on the board"
+    assert (qa.get(50)["state"], qa.get(50)["dup_of"]) == ("dup", 17)
+    assert b["body"] == "**What happens**\nOn the roof.", "a merge never rewrites the checked report"
+    quiet(k)
+
+
+def test_a_tester_settles_an_old_report():
+    k = world()
+    seed(k)
+    rebuild(k, LIST)
+    v = db.one("SELECT * FROM dev_items WHERE title='Crew access waits repeats'")
+    t = db.one("SELECT * FROM dev_items WHERE title='Tug won''t move'")
+    with mock.patch.object(qmod.points, "award"):
+        assert asyncio.run(k.rt.verdict(v["id"], k.user(TESTER), True, "parks fine", "PC")) is None
+        assert asyncio.run(k.rt.verdict(t["id"], k.user(TESTER), False, "the tug still sits there", "PC")) is None
+    assert qa.get(58)["state"] == "verified" and dv.get(v["id"])["status"] == "shipped"
+    assert dv.get(v["id"])["thread_id"] is None, "it works: the developers never see it"
+    back = dv.get(t["id"])
+    assert back["status"] == "new" and back["owner"] is None and back["thread_id"] in k.posts, "now it is a real bug"
+    assert [qa.get(n)["state"] for n in (53, 31)] == ["devs", "devs"]
+    assert "still broken" in k.posts[back["thread_id"]].sent[0][0] and "the tug still sits there" in back["reason"]
+    assert retest.waiting_for(t["id"]) is None and t["id"] in [r["id"] for r in dv.queue()]
+
+
+def test_the_list_is_sealed():
+    raw = rb.seal(LIST, "token-one")
+    assert raw.startswith(b"gAAAA") and b"chocks" not in raw and b"What happens" not in raw
+    assert rb.unseal(raw, "token-one") == LIST
+    f = Path(tempfile.mkdtemp()) / "list.bin"
+    f.write_bytes(raw)
+    assert rb.load(f, "token-one") == LIST and rb.load(f, "token-two") is None and rb.load(f.with_name("no"), "x") is None
+    k = world()
+    with mock.patch.object(rb, "load", return_value=None):
+        assert asyncio.run(jobs.run(k.bot, "devdesk_rebuild", {})) == [
+            "Dev Desk clean-up: the list can't be opened (missing, or packed with another token). Nothing changed."]
+    with mock.patch.object(rb, "load", return_value=LIST):
+        k.bot.get_cog = {"DevDesk": None}.get
+        assert "isn't running" in asyncio.run(jobs.run(k.bot, "devdesk_rebuild", {}))[0]
+    e = rb.entry({"key": "x", "qa": [1]})
+    assert e["mode"] == "open" and e["kind"] == "bug" and e["also"] == [] and e["priority"] == 3
+    assert rb.DATA.exists() and rb.DATA.read_bytes().startswith(b"gAAAA"), "the packed list ships with the bot"
+
+
+async def dry(data: dict) -> str:
+    """tools/rebuild_pack.py --dry: the whole list against this throw-away bot. Returns what the boards hold after."""
+    k = world()
+    seed(k)
+    with mock.patch.object(rb, "load", return_value=data), mock.patch.object(rb, "PAUSE", 0), \
+            mock.patch.object(rb, "RETRY", 0), \
+            mock.patch.object(rb, "channel", return_value=mock.Mock(spec=discord.ForumChannel)):
+        out = await jobs.run(k.bot, "devdesk_rebuild", {})
+        again = await jobs.run(k.bot, "devdesk_rebuild", {})
+    quiet(k)
+    lines = ["RUN 1:", *out, "", "RUN 2:", *again, "", "DEV BOARD (open):"]
+    for r in sorted(dv.open_items(), key=lambda r: (r["kind"] == "idea", r["priority"], r["id"])):
+        lines.append(f"  {dv.code(r['id']):7} P{r['priority']} {r['status']:5} {r['kind']:4} {dv.area_of(r):11} "
+                     f"x{r['reports']} t{len(dv.jl(r['tickets']))} l{len(dv.jl(r['links']))} "
+                     f"f{sum(len(kw.get('files', [])) for _t, kw in k.posts[r['thread_id']].sent)} "
+                     f"{'pub ' if r['public'] else '    '}{r['title']}")
+    lines += ["", "TEST BOARD (looks fixed, QA verifies):"]
+    for c in db.q("SELECT * FROM fix_checks WHERE state='wait' ORDER BY id"):
+        r = dv.get(c["item_id"])
+        lines.append(f"  {dv.code(r['id']):7} P{r['priority']} {r['title']}  [{', '.join(qa.code(b['id']) for b in qa.by_dev_item(r['id']))}]")
+    cut, longest = [], 0
+    for r in dv.open_items():                                  # the card as the developers see it
+        text = "\n".join(getattr(c, "content", "") or "" for c in ddmod.item_view(r).walk_children())
+        longest = max(longest, len(text))
+        if r["body"] not in text:
+            cut.append(f"{dv.code(r['id'])} ({len(r['body'])})")
+    lines += ["", f"Longest dev card: {longest} characters (4000 fit). Reports cut short on the card: "
+              + (", ".join(cut) or "none")]
+    lines += ["", "QA BUGS: " + ", ".join(f"{s} {n}" for s, n in sorted(qa.counts().items()))]
+    left = [qa.code(b["id"]) for b in db.q("SELECT id FROM qa_bugs WHERE state IN ('new','reproduced','needs_info')")]
+    lines.append("QA bugs still unsorted: " + (", ".join(left) or "none"))
+    lines.append("Known issues shown to players: " + " | ".join(dv.known_issues()))
+    return "\n".join(lines)
+
+
+def test_the_real_list_runs_clean():
+    """Only on the PC that holds the private list (_local/rebuild): every entry lands, nothing stays unsorted."""
+    src = ROOT / "_local" / "rebuild"
+    if not src.exists():
+        return
+    sys.path.insert(0, str(ROOT / "tools"))
+    import rebuild_pack as pack
+    raw = pack.read()
+    data = pack.build(raw)
+    bad, _warn = pack.check(raw, data)
+    assert not bad, bad
+    text = asyncio.run(dry(data))
+    assert "Not done" not in text and "QA bugs still unsorted: none" in text, text
+    assert "RUN 2:\nDev Desk clean-up: nothing left to do" in text
+    assert "Reports cut short on the card: none" in text, text[text.index("Longest dev card"):][:300]
+    assert not [r for r in dv.open_items() if r["status"] != "new"]
+
+
+if __name__ == "__main__":
+    import logging
+    logging.disable(logging.CRITICAL)                          # the failures are made on purpose here
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)

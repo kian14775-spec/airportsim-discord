@@ -20,13 +20,13 @@ from ..core import channel, guarded
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
-ON_BOARDS = {"control_tower", "dev_desk"}          # these boards show their guide inside the board card
+ON_BOARDS = {"control_tower", "dev_desk", "test_board"}   # these boards show their guide inside the board card
 PANEL_NAMES = {"crew_notices": "hq_notices_guide"}   # older guide cards that are edited, not re-posted
 START = "hq_start_v3"                                # the one start-here card
 OLD_START = ("hq_welcome", "hq_agreement", "hq_handbook")
 GUIDE_CHAPTER = {"crew_notices": "map", "crew_room": "map", "qa_leads": "leaders", "support_leads": "leaders",
                  "media_leads": "leaders", "control_tower": "support", "ops_log": "map", "member_log": "map",
-                 "management": "leaders", "dev_desk": "map", "test_sessions": "qa"}
+                 "management": "leaders", "dev_desk": "map", "test_sessions": "qa", "test_board": "qa"}
 
 
 def _desk():

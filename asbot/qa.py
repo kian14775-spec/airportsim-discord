@@ -186,6 +186,48 @@ def confirm(bid: int, severity: int, by: int, dev_item: int | None) -> None:
     log(bid, f"confirmed {SEVERITY[max(1, min(4, severity))][:2]}, sent to the Dev Desk", by)
 
 
+def sort_out(bid: int, state: str, by: int | None = None, *, dev_item: int | None = None,
+             severity: int | None = None, dup_of: int | None = None, note: str | None = None, why: str = "") -> bool:
+    """A bug put straight where it belongs by someone who checked it (the Dev Desk clean-up): no vote, no message.
+    Only an open bug moves; returns whether it did."""
+    r = get(bid)
+    if r is None or r["state"] not in OPEN or state not in STATES:
+        return False
+    cols = {"state": state}
+    if dev_item is not None:
+        cols["dev_item"] = dev_item
+    if severity is not None and not r["severity"]:
+        cols["severity"] = max(1, min(4, severity))
+    if dup_of is not None:
+        cols["dup_of"] = dup_of
+    if note is not None:
+        cols["note"] = note
+    _set(bid, **cols)
+    log(bid, why or f"sorted: {STATES[state]}", by)
+    return True
+
+
+def join(bid: int, into: int, by: int | None = None) -> str | None:
+    """Same bug as `into`, whatever open state `bid` is in (merge() is the testers' Duplicate press and only takes
+    a bug that still waits for votes). Returns why not, or None when done."""
+    a, b = get(bid), get(into)
+    if a is None or b is None or bid == into:
+        return "That isn't another QA bug."
+    if a["state"] not in OPEN:
+        return f"{code(bid)} is already closed."
+    if b["state"] == "dup":
+        return f"{code(into)} is a duplicate itself."
+    if a["state"] in VOTING:
+        return merge(bid, into, by)
+    reps = list(dict.fromkeys(jl(b["reporters"]) + jl(a["reporters"])))
+    rep = list(dict.fromkeys(jl(b["repro"]) + [x for x in jl(a["repro"]) if x not in reps]))
+    _set(into, reporters=json.dumps(reps), repro=json.dumps(rep), repro_at=b["repro_at"] or a["repro_at"])
+    _set(bid, state="dup", dup_of=into)
+    log(bid, f"duplicate of {code(into)}", by)
+    log(into, f"{code(bid)} merged in", by)
+    return None
+
+
 def dev_changed(item_status: str, item_id: int, reason: str | None = None) -> list[int]:
     """The Dev Desk item moved: Ready / Shipped = Fixed (QA re-tests), Won't fix = closed. Returns bug ids changed."""
     out = []

@@ -778,15 +778,16 @@ def wrap(c: Canvas, text: str, kind: str, size: int, width: float, lines: int = 
     return [c.fit(x, kind, size, width) for x in out[:lines]]
 
 
-def dev_board(cols: dict[str, list[DevCard]], sample: bool = False) -> bytes:
-    """cols in order, e.g. New, Planned, Doing, Ready."""
+def dev_board(cols: dict[str, list[DevCard]], sample: bool = False, title: str = "DEV BOARD",
+              right: str | None = None) -> bytes:
+    """cols in order, e.g. New, Planned, Doing, Ready. The QA test board is the same drawing with its own title."""
     show, card_h = 4, 92
     tallest = min(max((len(v) for v in cols.values()), default=0), show)
     more = any(len(v) > show for v in cols.values())
     col_h = 66 + max(tallest, 1) * (card_h + 10) + (34 if more else 6)
     c = Canvas(108 + col_h + PAD)
     total = sum(len(v) for v in cols.values())
-    y = c.header("DEV BOARD", f"{total} open", sample)
+    y = c.header(title, f"{total} open" if right is None else right, sample)
     names = list(cols) or ["New"]
     cw = (c.w - 2 * PAD - (len(names) - 1) * 14) / len(names)
     for i, name in enumerate(names):

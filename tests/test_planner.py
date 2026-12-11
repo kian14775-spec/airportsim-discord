@@ -63,7 +63,12 @@ def test_the_real_file_is_clean():
     assert planner.check(plans) == [], planner.check(plans)
     ids = [p["id"] for p in plans]
     assert ids == ["tw1-cast", "tw-geo-training", "tw-geo-training-2", "tw-uhxylor-reset", "tw-uhxylor-apply", "dev7-back",
-                   "bug-export-1", "tw2-cast"]
+                   "bug-export-1", "devdesk-rebuild-1", "devdesk-rebuild-2", "tw2-cast"]
+    order = [p["id"] for p in planner.due(planner.when(plans[-1]), plans)]
+    assert order.index("bug-export-1") < order.index("devdesk-rebuild-1") < order.index("devdesk-rebuild-2") \
+        < order.index("tw2-cast"), "the export is read first; the clean-up is done before Sunday's cast change"
+    first = next(p for p in plans if p["id"] == "devdesk-rebuild-1")
+    assert first["jobs"] == ["layout_step", "devdesk_rebuild"], "the test board exists before the clean-up fills it"
     one = plans[0]["seats"]
     earl = [i for i, s in enumerate(one) if 714333948817309702 in (s.get("set"), s.get("remove"))]
     jinx = next(i for i, s in enumerate(one) if s.get("set") == 883771364408954880)

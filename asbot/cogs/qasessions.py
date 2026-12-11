@@ -5,14 +5,17 @@ Rules + table: asbot/qasessions.py. Bugs logged in a session are normal QA bug c
   Senior duty) and one card per
   session: time in everyone's own clock, the checklist, Join 3/8 / Leave / Cancel.
 - 24 h + 15 min before: a DM to everyone who joined. At the start: a thread on the card with **I'm here**,
-  **Log a bug**, **I tested the list**. At the end: a debrief in the thread + #qa-supervisors, Miles to the ones who earned it.
+  **Test a fix**, **Log a bug**, **I tested the list**. At the end: a debrief in the thread + #qa-supervisors, Miles
+  to the ones who earned it.
+- Fixes (cogs/retest.py): the Plan form's checklist starts filled with the fixes that wait on the test board. Each
+  "DEV-12 ..." line is on this session's list until it ends; the card shows what came out.
 """
 from __future__ import annotations
 
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, points, qa, qasessions as qs, ui
+from .. import cards, crew, db, points, qa, qasessions as qs, retest, ui
 from ..core import channel, guarded, log
 from .hq import hq_links as hqmod_links
 from .qa import LogModal, hq_id, level, people
@@ -31,8 +34,16 @@ def tz_of(uid: int) -> int:
 
 
 def checklist_text(r) -> str:
+    """The session's list. A fix on it ("DEV-12 ...") shows its result once someone tested it."""
     items = qs.jl(r["checklist"])
-    return "\n".join(f"- {x}" for x in items) if items else "- Free testing: play it and log what breaks."
+    if not items:
+        return "- Free testing: play it and log what breaks."
+    return "\n".join(f"- {retest.mark_line(x, r['id'])}" for x in items)
+
+
+def _test_button(sid: int):
+    from .retest import TestButton      # late: cogs/retest.py imports this module
+    return TestButton(sid)
 
 
 def card_view(r) -> cards.CardView:
@@ -57,11 +68,14 @@ def card_view(r) -> cards.CardView:
 
 def roll_view(r) -> cards.CardView:
     return cards.CardView(cards.container(
-        cards.title("Roll call", "Press **I'm here** now. Log every bug you find with **Log a bug** (it counts for "
-                                 "this session). Done with the list? Press **I tested the list**."),
+        cards.title("Roll call", "Press **I'm here** now.\n**Test a fix** gives you the next fix to check.\n"
+                                 "**Log a bug** for every bug you find (it counts for this session).\n"
+                                 "Done with the list? Press **I tested the list**."),
         cards.text(f"**Testing:**\n{checklist_text(r)}"),
-        cards.row(SessionButton("here", r["id"]), SessionButton("log", r["id"]), SessionButton("done", r["id"])),
-        cards.small("To get Miles for this session: press **I'm here**, then log a bug or finish the list."),
+        cards.row(SessionButton("here", r["id"]), _test_button(r["id"]), SessionButton("log", r["id"]),
+                  SessionButton("done", r["id"])),
+        cards.small("To get Miles for this session: press **I'm here**, then test a fix, log a bug or finish the "
+                    "list."),
         accent=ui.SLATE))
 
 
@@ -96,18 +110,27 @@ def guide_view(rows=None) -> cards.CardView:
                    "opens on the card: press **I'm here**, test the list, and report bugs from the thread. Miles go "
                    "to everyone on the roll call who reported a bug or finished the list."),
         cards.row(_help("hb_qa")),
-        cards.small(hqmod_links("Senior QA and up plan sessions from My Desk in {#duty_board}.")), accent=ui.SLATE))
+        cards.small(hqmod_links("Senior QA and up plan sessions from My Desk in {#duty_board} or on the test board. "
+                                "The form starts filled with the fixes that wait for a test.")), accent=ui.SLATE))
+
+
+RESULT = {"pass": "works", "fail": "still broken", "wait": "not tested"}
 
 
 def debrief_text(r, d: dict) -> str:
     bugs = "\n".join(f"- {qa.code(b)}: {t}" for b, t in d["bugs"]) or "- none"
+    fixes = d.get("fixes") or []
+    done = sum(1 for f in fixes if f[2] != "wait")
+    fix_lines = "\n".join(f"- {code}: **{RESULT.get(state, state)}**" + (f" (<@{by}>)" if by and state != "wait" else "")
+                           + f" · {title[:60]}" for code, title, state, by in fixes[:15])
     return (f"**Here ({len(d['present'])} of {len(d['joined'])} who joined):** "
             f"{people(d['present']) or 'nobody'}\n"
             f"**No-shows:** {people(d['no_show']) or 'none'}\n"
             f"**Finished the list:** {people(d['done']) or 'nobody'}\n"
-            f"**Bugs logged ({len(d['bugs'])}):**\n{bugs}\n"
+            + (f"**Fixes tested ({done} of {len(fixes)}):**\n{fix_lines}\n" if fixes else "")
+            + f"**Bugs logged ({len(d['bugs'])}):**\n{bugs}\n"
             f"**Got Miles:** {people(d['earned']) or 'nobody'}\n"
-            "-# You get Miles when you press **I'm here** and then log a bug or finish the list.")
+            "-# You get Miles when you press **I'm here** and then test a fix, log a bug or finish the list.")
 
 
 # ---------- buttons + form ----------
@@ -117,12 +140,15 @@ class PlanModal(discord.ui.Modal, title="Plan a test session"):
     when = discord.ui.TextInput(label="When? (your time)", max_length=40, placeholder="sat 18:00, or 2026-12-06 18:00")
     tz = discord.ui.TextInput(label="Your time zone (UTC offset)", max_length=10)
     slots = discord.ui.TextInput(label="Testers needed", max_length=2, default="8")
-    items = discord.ui.TextInput(label="Checklist (one thing per line)", style=discord.TextStyle.paragraph,
+    items = discord.ui.TextInput(label="Checklist (waiting fixes are filled in)", style=discord.TextStyle.paragraph,
                                  required=False, max_length=1000, placeholder="Open + close every cargo door\n...")
 
     def __init__(self, uid: int):
         super().__init__()
         self.tz.default = crew.tz_text(tz_of(uid))
+        waiting = retest.checklist()          # the host sees what has to be tested; a line they delete stays free
+        if waiting:
+            self.items.default = "\n".join(waiting)
 
     async def on_submit(self, interaction: discord.Interaction):
         tz = crew.parse_tz(self.tz.value)
@@ -141,14 +167,19 @@ class PlanModal(discord.ui.Modal, title="Plan a test session"):
         r = qs.create(self.what.value, (self.items.value or "").splitlines(), start, slots, interaction.user.id)
         cog: QASessions = interaction.client.get_cog("QASessions")
         await interaction.response.defer(ephemeral=True, thinking=True)
+        fixes = retest.take(retest.ids_in(qs.jl(r["checklist"])), r["id"])
         msg = await cog.post_session(r["id"])
         if msg is None:
             qs.cancel(r["id"])   # no card = nobody can join it
+            retest.release(r["id"])
             return await interaction.followup.send("I couldn't post the card in #test-sessions. Nothing was saved.",
                                                    ephemeral=True)
         crew.work(interaction.user.id, "qa", f"qasession:{r['id']}:host")
-        await interaction.followup.send(f"Planned for <t:{int(start)}:F> (<t:{int(start)}:R>): {msg.jump_url}",
-                                        ephemeral=True)
+        cog.fixes_changed()
+        await interaction.followup.send(
+            f"Planned for <t:{int(start)}:F> (<t:{int(start)}:R>): {msg.jump_url}"
+            + (f"\n**{len(fixes)}** fix{'es are' if len(fixes) != 1 else ' is'} on its list." if fixes else ""),
+            ephemeral=True)
 
 
 class PlanButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qss:plan"):
@@ -196,6 +227,8 @@ class SessionButton(discord.ui.DynamicItem[discord.ui.Button],
             err = qs.cancel(self.sid)
             if err:
                 return await interaction.response.send_message(err, ephemeral=True)
+            retest.release(self.sid)      # its fixes are free again
+            cog.fixes_changed()
             await interaction.response.send_message("Cancelled. Everyone who joined gets a DM.", ephemeral=True)
             for t in qs.jl(r["joined"]):
                 await cog.dm(t, f"Cancelled: the test session **{r['title']}** (<t:{int(r['start'])}:F>) was cancelled.")
@@ -247,6 +280,12 @@ class QASessions(commands.Cog):
     def room(self) -> discord.TextChannel | None:
         g = self.hq()
         return channel(g, "test_sessions") if g else None
+
+    def fixes_changed(self) -> None:
+        """A session took or gave back fixes: the test board redraws."""
+        rt = self.bot.get_cog("Retest")
+        if rt is not None:
+            rt.mark()
 
     async def dm(self, uid: int, text: str) -> None:
         try:
@@ -310,6 +349,8 @@ class QASessions(commands.Cog):
     async def end(self, sid: int) -> None:
         r = qs.get(sid)
         d = qs.debrief(sid)
+        retest.release(sid)           # what it did not test waits on the test board again
+        self.fixes_changed()
         g = self.hq()
         for uid in d["earned"]:
             m = g.get_member(uid) if g else None

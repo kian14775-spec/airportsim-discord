@@ -3,8 +3,11 @@
 A session: what we test (+ build), when, how long, how many testers, a checklist.
     planned --(start time)--> live (a thread with roll call) --(start + minutes)--> ended (debrief)   | cancelled
 Reminders: a DM 24 h before (only if it was planned well before that) and 15 min before.
-Miles (rule `test_session`) only for testers who answered the roll call AND logged a bug in the session
-or pressed "I tested the list". Joining alone earns nothing.
+Miles (rule `test_session`) only for testers who answered the roll call AND logged a bug in the session,
+tested a fix in it or pressed "I tested the list". Joining alone earns nothing.
+
+Fixes (asbot/retest.py): a checklist line that starts with a dev item ("DEV-12 Cargo door won't close") puts that
+fix on the session's list. The Plan form starts filled with the fixes that wait, so the host sees what to test.
 """
 from __future__ import annotations
 
@@ -237,13 +240,15 @@ def due(now: float) -> list[tuple[int, str]]:
 
 
 def debrief(sid: int) -> dict:
-    """Who came, who didn't, the bugs logged in it, and who earns the session Miles."""
-    from . import qa
+    """Who came, who didn't, the bugs logged in it, the fixes tested in it, and who earns the session Miles."""
+    from . import devboard as dv, qa, retest
     r = get(sid)
     joined, present, done = jl(r["joined"]), jl(r["present"]), jl(r["done"])
     qa.tables()
     bugs = db.q("SELECT id, title, reporter_id FROM qa_bugs WHERE session_id=? ORDER BY id", sid)
     loggers = {b["reporter_id"] for b in bugs}
+    fixes = [(dv.code(i["id"]), i["title"], c["state"], c["by_id"]) for c, i in retest.of_session(sid)]
+    tested = set(retest.testers(sid))
     return {"joined": joined, "present": present, "no_show": [u for u in joined if u not in present],
-            "done": done, "bugs": [(b["id"], b["title"]) for b in bugs],
-            "earned": [u for u in present if u in loggers or u in done]}
+            "done": done, "bugs": [(b["id"], b["title"]) for b in bugs], "fixes": fixes,
+            "earned": [u for u in present if u in loggers or u in done or u in tested]}

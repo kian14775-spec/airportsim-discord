@@ -79,9 +79,14 @@ guides:
     records: true
   dev_desk:
     title: How the Dev Desk works
-    what: "Everything waiting on the game. Items arrive by themselves."
+    what: "Every bug and idea for the game. Items arrive by themselves."
     who: "Kian and Dalz."
-    todo: "**Add item** for the rest. P1 = a DM at once."
+    todo: "**Next bug** hands you one. **Ready for update** sends the fix to QA: {#test_board}."
+  test_board:
+    title: How the test board works
+    what: "Every fix that waits for a test. They arrive by themselves from the developers."
+    who: "The QA team."
+    todo: "**Test a fix**, try it in the game, then **It works** or **Still broken**."
 
 # Pinned "how this works" posts in forums that have no queue card of their own.
 forum_guides:
@@ -100,6 +105,8 @@ forum_guides:
     sections:
       - ["What", "Every bug, idea and question for the game, one post each."]
       - ["You", "Press the buttons on a post. Delete one you don't need: it closes."]
+      - ["Tools", "- **Edit**: rewrite it.\n- **Merge**: two reports of one bug become one.\n- **Split**: one report with two bugs becomes two.\n- **Copy brief**: the item as plain text."]
+      - ["Fixed", "**Ready for update** sends the fix to QA. Their result shows on the post."]
 
 # One worked example per forum, posted as the 2nd message inside its pinned how-to post (one pin per forum, so it
 # never sinks). thread = the kv key that holds that how-to post's id. Made-up content, clearly an example.

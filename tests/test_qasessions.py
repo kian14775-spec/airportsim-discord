@@ -18,7 +18,7 @@ os.environ.setdefault("GUILD_ID", "1347984080842788914")
 
 import discord  # noqa: E402
 
-from asbot import crew, db, qa, qasessions as qs  # noqa: E402
+from asbot import crew, db, devboard as dv, qa, qasessions as qs, retest  # noqa: E402
 from asbot.cogs import qa as qmod, qasessions as smod  # noqa: E402
 
 KIAN = 1324764902451314698
@@ -36,7 +36,8 @@ def fresh():
     qs.tables()
     qa.tables()
     crew.tables()
-    for t in ("qa_sessions", "qa_bugs", "qa_log", "crew", "kv"):
+    retest.tables()
+    for t in ("qa_sessions", "qa_bugs", "qa_log", "crew", "kv", "dev_items", "fix_checks"):
         db.run(f"DELETE FROM {t}")
     for uid, rank in ((HOST, "senior"), (A, "junior"), (B, "junior"), (C, "trainee"), (D, "junior"),
                       (TRAINEE, "trainee"), (SUPERVISOR, "supervisor")):
@@ -163,7 +164,8 @@ def test_cards_show_the_right_buttons():
     fresh()
     s = session()
     assert ids(smod.card_view(qs.get(s))) == [f"asbot:qss:{a}:{s}" for a in ("join", "leave", "cancel")]
-    assert ids(smod.roll_view(qs.get(s))) == [f"asbot:qss:{a}:{s}" for a in ("here", "log", "done")]
+    assert ids(smod.roll_view(qs.get(s))) == [f"asbot:qss:here:{s}", f"asbot:rtb:next:{s}", f"asbot:qss:log:{s}",
+                                              f"asbot:qss:done:{s}"], "Test a fix sits in the roll call"
     qs.due(NOW + 30 * 3600 + 1)
     qs.set_thread(s, 777)
     v = smod.card_view(qs.get(s))
@@ -174,7 +176,8 @@ def test_cards_show_the_right_buttons():
 
 
 def inter(uid, channel=None):
-    cog = NS(dm=mock.AsyncMock(), refresh=mock.AsyncMock(), post_session=mock.AsyncMock())
+    cog = NS(dm=mock.AsyncMock(), refresh=mock.AsyncMock(), post_session=mock.AsyncMock(),
+             fixes_changed=mock.Mock())
     return NS(user=NS(id=uid), channel=channel, client=NS(get_cog=lambda n: cog if n == "QASessions" else None),
               response=NS(send_message=mock.AsyncMock(), send_modal=mock.AsyncMock(), defer=mock.AsyncMock()),
               followup=NS(send=mock.AsyncMock())), cog
@@ -245,6 +248,49 @@ def test_plan_form():
     assert qs.get(cog.post_session.call_args.args[0])["state"] == "cancelled", "no card = no ghost session"
 
 
+def ready_fix(title):
+    r, _ = dv.add("bug", title, merge=False)
+    dv.set_status(r["id"], "ready", KIAN)
+    retest.on_status(r["id"])
+    return r["id"]
+
+
+def test_the_plan_form_starts_with_the_fixes_that_wait():
+    fresh()
+    assert smod.PlanModal(HOST).items.default is None, "nothing waits: an empty checklist, as before"
+    a, b = ready_fix("Cargo door won't close"), ready_fix("Tug won't move")
+    assert smod.PlanModal(HOST).items.default == f"DEV-{a} Cargo door won't close\nDEV-{b} Tug won't move"
+    i, cog = plan(HOST, "Fixes · build 12", "sat 18:00", "+2", "8", f"DEV-{a} Cargo door won't close\nFree flying")
+    sid = cog.post_session.call_args.args[0]
+    assert retest.waiting_for(a)["session_id"] == sid and retest.waiting_for(b)["session_id"] is None
+    assert "**1** fix is on its list" in i.followup.send.call_args.args[0] and cog.fixes_changed.called
+    assert smod.PlanModal(HOST).items.default == f"DEV-{b} Tug won't move", "what another session has is left out"
+    i, cog = press("cancel", sid, HOST)
+    assert retest.waiting_for(a)["session_id"] is None and cog.fixes_changed.called, "cancelled: the fix is free again"
+    i, cog = plan(HOST, "Doors", "sat 18:00", "+2", "8", f"DEV-{a} Cargo door won't close", posted=False)
+    assert retest.waiting_for(a)["session_id"] is None, "no card = the fix stays free"
+
+
+def test_the_end_gives_untested_fixes_back():
+    fresh()
+    a, b = ready_fix("Cargo door won't close"), ready_fix("Tug won't move")
+    s = qs.create("Fixes", retest.checklist(), NOW + 30 * 3600, 8, HOST)["id"]
+    retest.take([a, b], s)
+    qs.join(s, A)
+    qs.due(NOW + 30 * 3600 + 1)
+    qs.here(s, A)
+    retest.record(a, A, False, "still stuck open", session_id=s)
+    qs.due(NOW + 40 * 3600)
+    text = smod.debrief_text(qs.get(s), qs.debrief(s))
+    assert "Fixes tested (1 of 2)" in text and "still broken" in text and "not tested" in text
+    self = NS(hq=lambda: NS(get_member=lambda uid: NS(id=uid)), bot=None, refresh=mock.AsyncMock(),
+              fixes_changed=mock.Mock())
+    with mock.patch.object(smod.points, "award") as award, mock.patch.object(smod, "channel", return_value=None):
+        asyncio.run(smod.QASessions.end(self, s))
+    assert [c.args[0].id for c in award.call_args_list] == [A], "testing a fix on the roll call earns the session"
+    assert retest.waiting_for(b)["session_id"] is None and self.fixes_changed.called, "the untested one is free again"
+
+
 def test_end_gives_miles_to_the_ones_who_earned_them():
     fresh()
     s = session()
@@ -255,7 +301,8 @@ def test_end_gives_miles_to_the_ones_who_earned_them():
     qs.here(s, B)
     qs.tested(s, A)
     qs.due(NOW + 40 * 3600)
-    self = NS(hq=lambda: NS(get_member=lambda uid: NS(id=uid)), bot=None, refresh=mock.AsyncMock())
+    self = NS(hq=lambda: NS(get_member=lambda uid: NS(id=uid)), bot=None, refresh=mock.AsyncMock(),
+              fixes_changed=mock.Mock())
     with mock.patch.object(smod.points, "award") as award, mock.patch.object(smod, "channel", return_value=None):
         asyncio.run(smod.QASessions.end(self, s))
     assert [(c.args[0].id, c.args[1], c.args[2]) for c in award.call_args_list] == [

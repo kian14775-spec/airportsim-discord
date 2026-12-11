@@ -16,7 +16,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, devboard as dv, devdraft, devgate, points, qa, ui
+from .. import cards, crew, db, devboard as dv, devdraft, devgate, points, qa, retest, ui
 from ..core import cfg, channel, guarded, log, main_guild_id
 from . import hq as hqmod
 
@@ -104,7 +104,8 @@ def guide_view() -> cards.CardView:
                       f"**Reproduced**.\n"
                       f"**Senior QA and up** confirm it and pick how bad it is: S1 (the worst) to S4 (it only looks "
                       f"wrong). That sends it to the developers.\n"
-                      f"**Re-test fixes:** when it's fixed you get a ping. Press **Fixed for me** or **Still broken**."),
+                      f"**Re-test fixes:** when it's fixed you get a ping. Press **Fixed for me** or **Still broken**. "
+                      f"Every fix that waits for a test is on the test board."),
         cards.small("Exploits: report them here and pick the worst severity. Never post them in a public channel. "
                     "The whole QA guide is in the handbook."),
         cards.row(LogButton(), _help("hb_qa")), accent=ui.SLATE))
@@ -159,9 +160,13 @@ class QAButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qab:(
                 v.add_item(SevButton(self.bid, n))
             text = "How bad is it?\n" + "\n".join(f"**{v_}**" for v_ in qa.SEVERITY.values())
             return await interaction.response.send_message(text, view=v, ephemeral=True)
-        block = qa.verify_block(r, uid, lv, (dv.get(r["dev_item"]) or {"owner": None})["owner"] if r["dev_item"] else None)
+        item = dv.get(r["dev_item"]) if r["dev_item"] else None
+        block = qa.verify_block(r, uid, lv, item["owner"] if item else None)
         if block:
             return await interaction.response.send_message(block, ephemeral=True)
+        rt = interaction.client.get_cog("Retest")
+        if rt is not None and item is not None and item["status"] in retest.TESTABLE and retest.wanted(item):
+            return await rt.ask(interaction, item, self.act == "works")   # one road for every test of a fix
         qa.verify(self.bid, uid, self.act == "works")
         crew.work(uid, "qa", f"qa:{self.bid}:verify:{uid}")
         await interaction.response.send_message("Thanks for re-testing!", ephemeral=True)
@@ -463,15 +468,17 @@ class QA(commands.Cog):
                 try:
                     th = self.bot.get_channel(r["thread_id"]) or await self.bot.fetch_channel(r["thread_id"])
                     await th.send(f"The devs fixed this. {people(testers) if testers else 'QA'}: re-test it on the "
-                                  "newest build and press **Fixed for me** or **Still broken** on the card.",
+                                  "newest build and press **Fixed for me** or **Still broken** on the card. "
+                                  "It is on the test board too.",
                                   allowed_mentions=discord.AllowedMentions(users=True))
                 except discord.HTTPException as e:
                     log.warning("qa fixed ping %s: %s", bid, e)
 
-    async def after_verify(self, bid: int, uid: int, works: bool) -> None:
+    async def after_verify(self, bid: int, uid: int, works: bool, relay: bool = True) -> None:
+        """A fix was re-tested. relay=False: the test board (cogs/retest.py) already did the Dev Desk side."""
         r = qa.get(bid)
         await self.refresh(bid)
-        if r["dev_item"] and not works:
+        if relay and r["dev_item"] and not works:
             item = dv.get(r["dev_item"])
             if item and item["status"] in ("ready", "shipped"):
                 dv.set_status(item["id"], "doing", uid, "QA: still broken on the new build")

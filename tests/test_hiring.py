@@ -389,7 +389,7 @@ def test_apply_two_pages_and_receipt():
     c = make_cog()
     c.joined = lambda u: OLD
     c.refresh_round = mock.AsyncMock()
-    rid = open_qa()
+    rid = open_qa(at=db.now())       # the form checks the real clock: a round from the fixed NOW closed on 11 Dec
     user = NS(id=A1, created_at=dt.datetime.fromtimestamp(OLD, dt.timezone.utc))
     mk = lambda: NS(user=user, response=NS(send_message=mock.AsyncMock(), defer=mock.AsyncMock(),  # noqa: E731
                                            send_modal=mock.AsyncMock()), followup=NS(send=mock.AsyncMock()))

@@ -60,6 +60,9 @@ categories:
         perms: qa_forum
         topic: "Posts come from Log a bug in the pinned post (an example is inside it). One bug per post. Reply inside a post to add what you found."
         tags: [S1, S2, S3, S4, New, Reproduced, Confirmed, With devs, Fixed, Verified, Needs info, Retest, From players]
+      # 2026-12-11: the road from the developers to QA. One live card (cogs/retest.py); until this channel exists the
+      # card lives in #test-sessions.
+      - {key: test_board, name: test-board, perms: qa_board, topic: "Every fix that waits for a test. Press Test a fix, try it in the game, then It works or Still broken."}
       - {key: test_sessions, name: test-sessions, was: [test-sessions, "🧪・test-sessions"], topic: "Upcoming test sessions: join one, get reminders, test together."}
       - {key: qa_leads, name: qa-supervisors, was: [qa-leads, "🔒・qa-supervisors"], perms: leads, topic: "For QA Supervisors and the Head of QA: approvals, Monday reports, planning test sessions."}
 
@@ -138,7 +141,8 @@ categories:
         type: forum
         perms: dev_forum
         topic: "One post per dev item, made by the bot (Add item on #dev-desk). Reply inside a post to add info; the buttons on it change its status."
-        tags: [Bug, Question, Idea, Note, P1, New, Planned, Doing, Ready, Shipped, Won't fix]
+        # the area tags, Mobile and Tested are also added by the bot at start (DevDesk.ensure_tags), in this order
+        tags: [Bug, Question, Idea, Note, P1, New, Planned, Doing, Ready, Shipped, Won't fix, Aircraft, Ground crew, Passengers, Airport, Performance, UI, Mobile, Tested]
       # livery-review comes back with step 9 (needs the Roblox Open Cloud key)
 
 presets:
@@ -186,6 +190,11 @@ presets:
     "@everyone": {deny: [view_channel]}
     qa:          {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
     bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  qa_board:       # bot cards only: the QA team tests from here, the developers watch
+    "@everyone": {deny: [view_channel]}
+    qa:          {allow: [view_channel, read_message_history],
+                  deny: [send_messages, create_public_threads, create_private_threads, add_reactions]}
+    devs:        {allow: [view_channel, read_message_history]}
   support:
     "@everyone": {deny: [view_channel]}
     support:     {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}

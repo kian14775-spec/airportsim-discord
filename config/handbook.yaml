@@ -19,7 +19,7 @@ chapters:
     sections:
       - ["Start", "- {#start_here}: your setup\n- {#handbook}: this handbook\n- {#crew_notices}: news"]
       - ["Crew", "- {#crew_room}: the staff room\n- {#duty_board}: the Ops Center and My Desk"]
-      - ["QA", "- {#qa_bugs}: bugs\n- {#test_sessions}: test sessions\n- {#qa_leads}: QA leaders"]
+      - ["QA", "- {#qa_bugs}: bugs\n- {#test_board}: fixes to test\n- {#test_sessions}: test sessions\n- {#qa_leads}: QA leaders"]
       - ["Support", "- {#help_desk}: tickets\n- {#reports}: reports\n- {#appeals}: appeals\n- {#support_leads}: Support leaders"]
       - ["Content", "- {#media_desk}: what you send in\n- {#media_leads}: Content leaders"]
       - ["Control Tower", "- {#control_tower}: incidents\n- {#ops_log}: staff actions\n- {#member_log}: deleted messages"]
@@ -104,6 +104,7 @@ chapters:
       - ["A bug's life", "New → Reproduced (2 testers) → Confirmed (Senior sets severity) → With devs → Fixed → Verified."]
       - ["Repro checks", "- Say your device and what you did.\n- Miles only when your vote matches the result."]
       - ["Severity", "How bad a bug is:\n- **S1:** the game breaks, or an exploit.\n- **S2:** a big feature is broken.\n- **S3:** a small problem.\n- **S4:** it only looks wrong."]
+      - ["Testing fixes", "- {#test_board} shows every fix that waits.\n- **Test a fix**, try it in the game.\n- **It works** or **Still broken**. Still broken goes back to the developers with your words."]
       - ["Sessions", "Join in {#test_sessions}, press **I'm here** while it's live, test, log bugs."]
 
   - key: support
@@ -147,4 +148,5 @@ help:
   raise: "Goes one step up. No answer in 48 hours = it moves up by itself."
   view: "**My file**: your card. **Coverage**: when the team is on. Leaders: **Roster** and **Staff file**."
   tower: "Live safety problems. **Claim**, act, **Resolve**. A solved card tidies itself away; the record stays in `/records`."
-  devdesk: "Everything waiting on the game. P1 = the developers get a DM at once."
+  devdesk: "**Next bug** hands you one with its brief. **Work list** = every open item as one file. **Mark fixed** takes a pasted list of fixed items. P1 = a DM at once."
+  testboard: "Fixes the developers marked Ready. **Test a fix** gives you one: try it in the game, then **It works** or **Still broken**. Still broken goes back to the developers with your words."

@@ -19,6 +19,8 @@ import importlib
 JOBS = {
     "bug_export": "asbot.jobs.bug_export",                  # read-only: tickets + dev items + QA bugs as one file
     "bug_export_cleanup": "asbot.jobs.bug_export:cleanup",  # deletes that file's private thread again
+    "layout_step": "asbot.jobs.layout_step",                # #test-board + the dev board's tags, only if nothing else waits
+    "devdesk_rebuild": "asbot.jobs.devdesk_rebuild",        # the clean-up of 11 Dec: every report where it belongs
 }
 
 
