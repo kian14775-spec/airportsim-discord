@@ -1,14 +1,14 @@
 """Job `ideas_cleanup` (one-off, 2026-12-11): #ideas is for ideas only now, so the old bug reports there go.
 
 Every post on the list below was read first: its bug is on the dev board (or was closed as not a bug, with the
-reason on its QA card) and its pictures have a copy in Staff HQ. The job only runs from a timed plan, and that plan
-is added after Kian said yes to this exact list. For each post:
+reason on its QA card) and its pictures have a copy in Staff HQ. Kian said yes to this exact list on 2026-12-11
+(plan `ideas-cleanup-1`). For each post:
 
-1. a safety net: a picture or clip in it with no copy in Staff HQ (same file name under its QA bug or its dev item)
-   is copied there first. A file that can't be copied = the post stays and the job says so;
-2. the link to the post comes off its QA bug and its dev items (a dead link helps nobody), "see the original
-   post" on a QA card without text becomes "the report was a picture", and those cards redraw;
-3. the post is deleted.
+1. a safety net: a file in it with no copy in Staff HQ (same name and the same picture size in pixels, under its QA
+   bug or its dev item) is copied there first. A file that can't be copied = the post stays and the job says so;
+2. the post is deleted;
+3. the link to the post comes off its QA bug and its dev items (a dead link helps nobody), "see the original
+   post" on a QA card without text becomes "the report was a picture", and those cards redraw.
 Then the forum loses the tag "Bug". Nobody is messaged. Safe to run twice: a post that is gone is skipped.
 """
 from __future__ import annotations
@@ -32,16 +32,21 @@ POSTS = (                       # posts in #ideas (the public main server): 16 t
 )
 DROP_TAGS = ("Bug",)
 KV = "ideas_cleanup1:"
-COPY_BYTES = 8_000_000          # what the bot can send again
+COPY_BYTES, COPY_TOTAL = 8_000_000, 24_000_000      # what the bot can send again: one file / one message
 PAUSE = 0.6
-MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".webm")
 NO_TEXT = ("(no text, see the original post)", "(no text: the report was a picture)")
 NONE = discord.AllowedMentions.none()
 
 
-def _media(a) -> bool:
-    kind = (getattr(a, "content_type", None) or "").lower()
-    return kind.startswith(("image/", "video/")) or str(getattr(a, "filename", "")).lower().endswith(MEDIA)
+def same(a, h) -> bool:
+    """Is `h` (a file in Staff HQ) a copy of `a`? The same name and the same picture size in pixels. Discord stores
+    pictures in its own format later on, so the byte size only counts (within 5 %) when there are no pixels."""
+    if a.filename != h.filename:
+        return False
+    px = [getattr(x, k, None) for x in (a, h) for k in ("width", "height")]
+    if all(px):
+        return px[:2] == px[2:]
+    return abs(h.size - a.size) <= 0.05 * max(a.size, 1)
 
 
 def homes(tid: int) -> tuple:
@@ -70,30 +75,43 @@ async def _post(bot, cid: int):
 
 async def save_files(bot, th, places: list) -> tuple[int, str]:
     """Copy what Staff HQ does not have yet. -> (files copied, "" or why the post must stay)."""
-    media = []
+    mine = []                                                # every file a person put in the post, replies too
     async for m in th.history(limit=100, oldest_first=True):
         if not getattr(m.author, "bot", False):
-            media += [a for a in m.attachments if _media(a)]
-    if not media:
+            mine += list(m.attachments)
+    if not mine:
         return 0, ""
-    have, first = set(), None
+    have, first = [], None
     for cid in places:
         ch = await _post(bot, cid)
         if ch is None:
             continue
         first = first or ch
-        async for m in ch.history(limit=80, oldest_first=True):
-            have.update(a.filename for a in m.attachments)
-    missing = [a for a in media if a.filename not in have]
+        async for m in ch.history(limit=150, oldest_first=True):
+            have += list(m.attachments)
+    missing = []
+    for a in mine:                                           # one copy in Staff HQ stands for one file of the post
+        hit = next((h for h in have if same(a, h)), None)
+        if hit is None:
+            missing.append(a)
+        else:
+            have.remove(hit)
     if not missing:
         return 0, ""
     if first is None:
         return 0, "its pictures have no place in Staff HQ"
     if any(a.size > COPY_BYTES for a in missing):
         return 0, "a file in it is too big to copy"
-    await first.send("From the first report in #ideas (that post is removed).", allowed_mentions=NONE,
-                     files=[await a.to_file() for a in missing[:10]])
-    return len(missing[:10]), ""
+    batch, size = [], 0
+    for a in missing + [None]:                               # 10 files and 24 MB fit in one message
+        if batch and (a is None or len(batch) == 10 or size + a.size > COPY_TOTAL):
+            await first.send("From the first report in #ideas (that post is removed).", allowed_mentions=NONE,
+                             files=[await x.to_file() for x in batch])
+            batch, size = [], 0
+        if a is not None:
+            batch.append(a)
+            size += a.size
+    return len(missing), ""
 
 
 async def run(bot, plan: dict) -> list[str]:
@@ -125,15 +143,6 @@ async def run(bot, plan: dict) -> list[str]:
                 if stay:
                     notes.append(f"**{th.name[:60]}** stays: {stay}.")
                     continue
-            if b is not None and (b["link"] or NO_TEXT[0] in (b["body"] or "")):
-                db.run("UPDATE qa_bugs SET link=NULL, body=? WHERE id=?", (b["body"] or "").replace(*NO_TEXT), b["id"])
-                if qc is not None:
-                    await qc.refresh(b["id"])
-            for r in items:
-                links = [x for x in dv.jl(r["links"]) if f"/{tid}" not in str(x)]
-                db.run("UPDATE dev_items SET links=? WHERE id=?", json.dumps(links), r["id"])
-                if dd is not None and r["thread_id"]:
-                    await dd.refresh_item(r["id"])
             if th is not None:
                 await th.delete(reason="#ideas is for ideas only: this bug report is on the dev board")
                 n["deleted"] += 1
@@ -144,6 +153,22 @@ async def run(bot, plan: dict) -> list[str]:
             notes.append(f"{tid}: not done ({type(e).__name__}). The next run tries again.")
             continue
         db.kv_set(KV + str(tid), 1)
+        # the post is gone: its link comes off the cards. A card that can't be redrawn now is only named.
+        if b is not None and (b["link"] or NO_TEXT[0] in (b["body"] or "")):
+            db.run("UPDATE qa_bugs SET link=NULL, body=? WHERE id=?", (b["body"] or "").replace(*NO_TEXT), b["id"])
+            try:
+                if qc is not None:
+                    await qc.refresh(b["id"])
+            except Exception as e:  # noqa: BLE001
+                notes.append(f"{qa.code(b['id'])}: the card was not redrawn ({type(e).__name__}); it follows at its next change.")
+        for r in items:
+            links = [x for x in dv.jl(r["links"]) if f"/{tid}" not in str(x)]
+            db.run("UPDATE dev_items SET links=? WHERE id=?", json.dumps(links), r["id"])
+            try:
+                if dd is not None and r["thread_id"]:
+                    await dd.refresh_item(r["id"])
+            except Exception as e:  # noqa: BLE001
+                notes.append(f"{dv.code(r['id'])}: the card was not redrawn ({type(e).__name__}); it follows at its next change.")
         await asyncio.sleep(PAUSE)
     keep = [t for t in forum.available_tags if t.name not in DROP_TAGS]
     tag = ""
@@ -161,7 +186,7 @@ async def run(bot, plan: dict) -> list[str]:
     if n["gone"]:
         out.append(f"{n['gone']} {'was' if n['gone'] == 1 else 'were'} gone already.")
     if n["copied"]:
-        out.append(f"{n['copied']} picture{' was' if n['copied'] == 1 else 's were'} copied to Staff HQ first.")
+        out.append(f"{n['copied']} file{' was' if n['copied'] == 1 else 's were'} copied to Staff HQ first.")
     if n["before"]:
         out.append(f"{n['before']} post{' was' if n['before'] == 1 else 's were'} done by an earlier run.")
     return out + [f"- {x}" for x in notes[:12]]

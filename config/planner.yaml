@@ -83,6 +83,11 @@ plans:
     reason: "Dev Desk clean-up: the newest ticket details"
     jobs: [devdesk_rebuild]
 
+  - id: ideas-cleanup-1               # Kian's yes to the exact list (2026-12-11): the 18 old bug reports in #ideas go.
+    at: "2026-12-11T17:12:00Z"        # Their bugs are on the dev board and their pictures in Staff HQ. Then the forum's
+    reason: "#ideas is for ideas only: the old bug reports go"       # tag Bug goes. Nobody is messaged.
+    jobs: [ideas_cleanup]
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

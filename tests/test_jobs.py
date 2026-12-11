@@ -72,8 +72,9 @@ def test_layout_step_applies_only_its_own_changes():
 
 
 # ---------- the Dev Desk clean-up (devdesk_rebuild) ----------
-def shot(name: str, file=None, size: int = 1000, kind: str = "image/png"):
-    return NS(size=size, filename=name, content_type=kind, to_file=mock.AsyncMock(return_value=file or f"file:{name}"))
+def shot(name: str, file=None, size: int = 1000, kind: str = "image/png", px=None):
+    return NS(size=size, filename=name, content_type=kind, to_file=mock.AsyncMock(return_value=file or f"file:{name}"),
+              width=px and px[0], height=px and px[1])
 
 
 class Post:
@@ -629,14 +630,15 @@ def test_old_bug_posts_leave_ideas_and_nothing_is_lost():
     assert gone == {901, 902, 903}, gone
     assert out[0] == ("#ideas clean-up: **3** old bug reports are removed from #ideas (the bugs are on the dev board). "
                       "The tag **Bug** is gone from the forum."), out
-    assert "2 were gone already." in out and "2 pictures were copied to Staff HQ first." in out, out
+    assert "2 were gone already." in out and "3 files were copied to Staff HQ first." in out, out
     notes = "\n".join(out)
     assert "**post 905** stays: its pictures have no place in Staff HQ." in notes
     assert "**post 906** stays: a file in it is too big to copy." in notes and "907 is not a post in #ideas" in notes
     # what Staff HQ did not have was copied first, to the card that owns the bug
     assert not k.posts[5001].sent, "its picture was there already"
     text, kw = k.posts[5002].sent[0]
-    assert text == "From the first report in #ideas (that post is removed)." and kw["files"] == ["file:reply.png"]
+    assert text == "From the first report in #ideas (that post is removed)."
+    assert kw["files"] == ["file:reply.png", "file:notes.txt"], "replies too, and not only pictures"
     assert kw["allowed_mentions"].everyone is False
     assert k.posts[4001].sent[0][1]["files"] == ["file:c.mp4"]
     # dead links are gone, everything else stays
@@ -656,6 +658,38 @@ def test_old_bug_posts_leave_ideas_and_nothing_is_lost():
     assert out[0].startswith("#ideas clean-up: **0** old bug reports") and "5 posts were done by an earlier run." in out
     assert "**post 905** stays" in "\n".join(out)
     assert not forum.edit.called and k.qc.refresh.await_count == n and len(k.posts[5002].sent) == 1
+
+
+def test_a_copy_is_told_by_name_and_pixels():
+    """Discord stores a picture in its own format later: the byte size changes, the pixels do not. And two different
+    pictures can share a name ("image.png")."""
+    old = shot("image.png", size=173_354, kind="image/webp", px=(793, 721))
+    assert ic.same(old, shot("image.png", size=191_375, px=(793, 721))), "the same picture, stored again"
+    assert not ic.same(old, shot("image.png", size=173_354, px=(988, 406))), "another picture with that name"
+    assert not ic.same(old, shot("other.png", size=173_354, px=(793, 721)))
+    assert ic.same(shot("clip.mov", size=1000), shot("clip.mov", size=1040)), "no pixels: the size, roughly"
+    assert not ic.same(shot("clip.mov", size=1000), shot("clip.mov", size=2000))
+    k = world()
+    b = qa.add("bug", "words", reporter=1, source="import", link="https://discord.com/channels/1/901", origin=901)
+    qa.set_thread(b["id"], 5001, 6001)
+    k.posts[5001] = Post(5001)
+    k.posts[5001].files = [shot("image.png", size=191_375, px=(793, 721))]
+    # the post holds that picture, and a second one with the same name: only the second is new to Staff HQ
+    two = Idea(901, [old, shot("image.png", "file:second", size=50_000, px=(640, 480))])
+    forum, run = ideas(k, two)
+    out = run()
+    assert two.deleted and "1 file was copied to Staff HQ first." in out, out
+    assert [kw["files"] for _t, kw in k.posts[5001].sent] == [["file:second"]]
+    # 12 files that Staff HQ lacks go over in two messages, none is dropped
+    k = world()
+    b = qa.add("bug", "words", reporter=1, source="import", link="https://discord.com/channels/1/902", origin=902)
+    qa.set_thread(b["id"], 5002, 6002)
+    k.posts[5002] = Post(5002)
+    many = Idea(902, [shot(f"p{n}.png") for n in range(12)])
+    forum, run = ideas(k, many)
+    out = run()
+    assert many.deleted and "12 files were copied to Staff HQ first." in out, out
+    assert [len(kw["files"]) for _t, kw in k.posts[5002].sent] == [10, 2]
 
 
 def test_ideas_cleanup_is_safe_when_things_are_missing():
@@ -678,6 +712,14 @@ def test_ideas_cleanup_is_safe_when_things_are_missing():
     out = "\n".join(run())
     assert fine.deleted and "901: not done (Forbidden). The next run tries again." in out and "**1** old bug" in out
     assert db.kv_get(ic.KV + "901") is None and db.kv_get(ic.KV + "902") == 1
+    # a card that can't be redrawn does not keep a post: the post goes, the card is named
+    k = world()
+    b = qa.add("bug", "words", reporter=1, source="import", link="https://discord.com/channels/1/903", origin=903)
+    k.qc.refresh = mock.AsyncMock(side_effect=RuntimeError("x"))
+    post = Idea(903)
+    forum, run = ideas(k, post)
+    out = "\n".join(run())
+    assert post.deleted and qa.get(b["id"])["link"] is None and "QA-1: the card was not redrawn (RuntimeError)" in out
     assert len(ic.POSTS) == 18 and len(set(ic.POSTS)) == 18 and ic.DROP_TAGS == ("Bug",)
 
 
