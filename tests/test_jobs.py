@@ -82,6 +82,7 @@ class Post:
 
     def __init__(self, tid: int, files: int = 0):
         self.id, self.sent, self.deleted, self.archived = tid, [], False, False
+        self.text, self.edits = "", []                     # its first message, and each time it was opened or closed
         self.files = [shot(f"shot{n}.png", f"file-{tid}-{n}") for n in range(files)]
         self.later = []                                    # (message id, [files]): what came after the first message
 
@@ -98,6 +99,19 @@ class Post:
 
     async def delete(self):
         self.deleted = True
+
+    async def fetch_message(self, mid):
+        post = self
+
+        async def edit(content=None, **kw):
+            assert not post.archived, "Discord refuses an edit in a closed post"
+            assert "attachments" not in kw, "the pictures of the first message stay"
+            post.text = content
+        return NS(content=self.text, edit=edit)
+
+    async def edit(self, **kw):
+        self.edits.append(kw)
+        self.archived = kw.get("archived", self.archived)
 
 
 def world():
@@ -617,6 +631,11 @@ def test_old_bug_posts_leave_ideas_and_nothing_is_lost():
         k.posts[5000 + n] = Post(5000 + n)
     k.posts[5001].files = [shot("a.png")]
     k.posts[5002].files = [shot("b.png")]
+    said = "-# Reported by <@100{}> · from a player post in #ideas · [original post]({})"
+    k.posts[5001].text = "words\n\n" + said.format(1, url.format(901))
+    k.posts[5002].text = "(no text, see the original post)\n\n-# 2 replies in the old post.\n\n" + said.format(2, url.format(902))
+    k.posts[5002].archived = True                              # its QA bug is closed
+    k.posts[5004].text = "words\n\n" + said.format(4, url.format(906))
     item, _ = dv.add("bug", "Bright carts", "> words", merge=False, by=KIAN)
     db.run("UPDATE dev_items SET links=? WHERE id=?", json.dumps(["https://x.test/keep", url.format(903)]), item["id"])
     k.posts[4001] = Post(4001)
@@ -643,7 +662,14 @@ def test_old_bug_posts_leave_ideas_and_nothing_is_lost():
     assert k.posts[4001].sent[0][1]["files"] == ["file:c.mp4"]
     # dead links are gone, everything else stays
     assert [b["link"] for b in db.q("SELECT link FROM qa_bugs ORDER BY id")] == [None, None, None, url.format(906)]
-    assert qa.get(2)["body"] == "(no text: the report was a picture)\n\n-# 2 replies in the old post."
+    assert qa.get(2)["body"] == "(no text in the report)\n\n-# 2 replies in the old post."
+    # the QA posts' own first messages do not point at a removed post any more; a closed post is closed again
+    assert "**2** QA posts in Staff HQ no longer link to a removed post." in out, out
+    gone_now = "-# Reported by <@100{}> · from a player post in #ideas (that post is removed)"
+    assert k.posts[5001].text == "words\n\n" + gone_now.format(1) and not k.posts[5001].edits
+    assert k.posts[5002].text == "(no text in the report)\n\n-# 2 replies in the old post.\n\n" + gone_now.format(2)
+    assert k.posts[5002].archived and k.posts[5002].edits == [{"archived": False}, {"archived": True}]
+    assert url.format(906) in k.posts[5004].text, "that post stays in #ideas, so its link stays too"
     assert dv.jl(dv.get(item["id"])["links"]) == ["https://x.test/keep"]
     assert {c.args[0] for c in k.qc.refresh.await_args_list} == {1, 2, 3}
     assert [c.args[0] for c in k.dd.refresh_item.await_args_list] == [item["id"]]
@@ -690,6 +716,42 @@ def test_a_copy_is_told_by_name_and_pixels():
     out = run()
     assert many.deleted and "12 files were copied to Staff HQ first." in out, out
     assert [len(kw["files"]) for _t, kw in k.posts[5002].sent] == [10, 2]
+
+
+def test_qa_posts_of_removed_posts_lose_the_dead_link():
+    """The first run removed the posts but left "original post" as a link in the QA posts' first messages."""
+    k = world()
+    url = "https://discord.com/channels/1/{}"
+    for n, tid in ((1, 901), (2, 902), (3, 903)):
+        b = qa.add(f"bug {n}", "(no text: the report was a picture)" if n == 1 else "words", reporter=1000 + n,
+                   source="import", origin=tid)                  # the first run took the link off the bug already
+        qa.set_thread(b["id"], 5000 + n, 6000 + n)
+        k.posts[5000 + n] = Post(5000 + n)
+        k.posts[5000 + n].text = (f"{'(no text, see the original post)' if n == 1 else 'words'}\n\n-# Reported by "
+                                  f"<@{1000 + n}> · from a player post in #ideas · [original post]({url.format(tid)})")
+        db.kv_set(ic.KV + str(tid), 1)                           # removed by the first run
+    k.posts[5001].archived = True
+    lost = k.posts.pop(5003)                                     # Discord does not answer for this one
+    forum, run = ideas(k, also=(901, 902, 903), tags=("Suggestion", "New"))
+    out = run()
+    assert out[:2] == ["#ideas clean-up: **2** QA posts in Staff HQ no longer link to a removed post.",
+                       "3 posts were done by an earlier run."], out
+    assert out[2] == "- QA-3: its first message still links to the old post (LookupError). The next run tries again."
+    assert k.posts[5001].text == ("(no text in the report)\n\n-# Reported by <@1001> · from a player post in #ideas "
+                                  "(that post is removed)")
+    assert k.posts[5001].archived and qa.get(1)["body"] == "(no text in the report)"
+    assert "original post" not in k.posts[5002].text and not k.posts[5002].edits and not k.posts[5002].sent
+    assert not forum.edit.called and not k.qc.refresh.called, "nothing else is touched"
+    # the next run finishes the one that failed, and only that one
+    k.posts[5003] = lost
+    assert run() == ["#ideas clean-up: **1** QA post in Staff HQ no longer links to a removed post.",
+                     "3 posts were done by an earlier run."]
+    assert run() == ["#ideas clean-up: nothing left to do (3 posts were done before)."]
+    # a post made the other way ("Open the original post" on its own line) loses that line
+    assert ic.reword("words\n\n-# Came from: players\n-# [Open the original post](https://discord.com/channels/1/77)", 77) \
+        == "words\n\n-# Came from: players"
+    assert ic.reword("see [original post](https://discord.com/channels/1/78) · [original post](https://x/1/77)", 77) \
+        == "see [original post](https://discord.com/channels/1/78) (that post is removed)", "only its own link"
 
 
 def test_ideas_cleanup_is_safe_when_things_are_missing():

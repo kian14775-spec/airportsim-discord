@@ -7,15 +7,18 @@ reason on its QA card) and its pictures have a copy in Staff HQ. Kian said yes t
 1. a safety net: a file in it with no copy in Staff HQ (same name and the same picture size in pixels, under its QA
    bug or its dev item) is copied there first. A file that can't be copied = the post stays and the job says so;
 2. the post is deleted;
-3. the link to the post comes off its QA bug and its dev items (a dead link helps nobody), "see the original
-   post" on a QA card without text becomes "the report was a picture", and those cards redraw.
-Then the forum loses the tag "Bug". Nobody is messaged. Safe to run twice: a post that is gone is skipped.
+3. the link to the post comes off its QA bug and its dev items (a dead link helps nobody) and those cards redraw;
+4. the first message of its QA post (the bot wrote it, with "original post" as a link) says "that post is removed"
+   instead, and "see the original post" becomes "no text in the report". Plan `ideas-cleanup-2` did this step for
+   the 18 posts the first run had removed.
+Then the forum loses the tag "Bug". Nobody is messaged. Safe to run twice: what is done is skipped.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import re
 from collections import Counter
 
 import discord
@@ -34,8 +37,18 @@ DROP_TAGS = ("Bug",)
 KV = "ideas_cleanup1:"
 COPY_BYTES, COPY_TOTAL = 8_000_000, 24_000_000      # what the bot can send again: one file / one message
 PAUSE = 0.6
-NO_TEXT = ("(no text, see the original post)", "(no text: the report was a picture)")
+NO_TEXT_OLD = ("(no text, see the original post)", "(no text: the report was a picture)")
+NO_TEXT = "(no text in the report)"
 NONE = discord.AllowedMentions.none()
+
+
+def reword(text: str, tid: int) -> str:
+    """What the bot wrote about a bug, without the pointer to the post that is removed."""
+    text = re.sub(rf" · \[original post\]\(\S*?/{tid}\)", " (that post is removed)", text or "")
+    text = re.sub(rf"\n-# \[Open the original post\]\(\S*?/{tid}\)", "", text)
+    for old in NO_TEXT_OLD:
+        text = text.replace(old, NO_TEXT)
+    return text
 
 
 def same(a, h) -> bool:
@@ -114,6 +127,27 @@ async def save_files(bot, th, places: list) -> tuple[int, str]:
     return len(missing), ""
 
 
+async def first_message(bot, b, tid: int) -> bool:
+    """The first message of the QA post is the bot's own and named the old post: reword it. A closed post is opened
+    for the edit and closed again. -> did it change."""
+    th = await _post(bot, b["thread_id"])
+    if th is None:
+        raise LookupError("the QA post is not reachable")
+    first = await th.fetch_message(th.id)
+    new = reword(first.content, tid)
+    if new == first.content:
+        return False
+    shut = bool(getattr(th, "archived", False))
+    if shut:
+        await th.edit(archived=False)
+    try:
+        await first.edit(content=new, allowed_mentions=NONE)     # only the words: its pictures stay
+    finally:
+        if shut:
+            await th.edit(archived=True)
+    return True
+
+
 async def run(bot, plan: dict) -> list[str]:
     g = bot.get_guild(bot.guild_id)
     forum = channel(g, "feedback") if g else None
@@ -154,8 +188,8 @@ async def run(bot, plan: dict) -> list[str]:
             continue
         db.kv_set(KV + str(tid), 1)
         # the post is gone: its link comes off the cards. A card that can't be redrawn now is only named.
-        if b is not None and (b["link"] or NO_TEXT[0] in (b["body"] or "")):
-            db.run("UPDATE qa_bugs SET link=NULL, body=? WHERE id=?", (b["body"] or "").replace(*NO_TEXT), b["id"])
+        if b is not None and (b["link"] or reword(b["body"], tid) != (b["body"] or "")):
+            db.run("UPDATE qa_bugs SET link=NULL, body=? WHERE id=?", reword(b["body"], tid), b["id"])
             try:
                 if qc is not None:
                     await qc.refresh(b["id"])
@@ -170,6 +204,22 @@ async def run(bot, plan: dict) -> list[str]:
             except Exception as e:  # noqa: BLE001
                 notes.append(f"{dv.code(r['id'])}: the card was not redrawn ({type(e).__name__}); it follows at its next change.")
         await asyncio.sleep(PAUSE)
+    for tid in POSTS:                                        # the QA post's own first message still named the post
+        if not db.kv_get(KV + str(tid)) or db.kv_get(KV + f"first:{tid}"):
+            continue
+        b = qa.by_origin(tid)
+        if b is not None and b["thread_id"]:
+            if reword(b["body"], tid) != (b["body"] or ""):
+                db.run("UPDATE qa_bugs SET body=? WHERE id=?", reword(b["body"], tid), b["id"])
+            try:
+                n["reworded"] += await first_message(bot, b, tid)
+            except Exception as e:  # noqa: BLE001 - the link stays for now, the rest goes on
+                log.exception("ideas cleanup: first message of %s", qa.code(b["id"]))
+                notes.append(f"{qa.code(b['id'])}: its first message still links to the old post "
+                             f"({type(e).__name__}). The next run tries again.")
+                continue
+            await asyncio.sleep(PAUSE)
+        db.kv_set(KV + f"first:{tid}", 1)
     keep = [t for t in forum.available_tags if t.name not in DROP_TAGS]
     tag = ""
     if len(keep) != len(forum.available_tags):
@@ -178,15 +228,21 @@ async def run(bot, plan: dict) -> list[str]:
             tag = " The tag **Bug** is gone from the forum."
         except discord.HTTPException as e:
             notes.append(f"The tag Bug could not be removed ({e.status}).")
-    if not (n["deleted"] or n["gone"] or n["copied"] or notes or tag):
+    if not (n["deleted"] or n["gone"] or n["copied"] or n["reworded"] or notes or tag):
         return [f"#ideas clean-up: nothing left to do ({n['before']} posts were done before)."]
-    one = n["deleted"] == 1
-    out = [f"#ideas clean-up: **{n['deleted']}** old bug report{' is' if one else 's are'} removed from #ideas (the "
-           f"bugs are on the dev board).{tag}"]
+    out = []
+    if n["deleted"] or n["gone"] or tag or not n["reworded"]:
+        one = n["deleted"] == 1
+        out.append(f"#ideas clean-up: **{n['deleted']}** old bug report{' is' if one else 's are'} removed from #ideas "
+                   f"(the bugs are on the dev board).{tag}")
     if n["gone"]:
         out.append(f"{n['gone']} {'was' if n['gone'] == 1 else 'were'} gone already.")
     if n["copied"]:
         out.append(f"{n['copied']} file{' was' if n['copied'] == 1 else 's were'} copied to Staff HQ first.")
+    if n["reworded"]:
+        one = n["reworded"] == 1
+        out.append(f"{'' if out else '#ideas clean-up: '}**{n['reworded']}** QA post{'' if one else 's'} in Staff HQ no "
+                   f"longer link{'s' if one else ''} to a removed post.")
     if n["before"]:
         out.append(f"{n['before']} post{' was' if n['before'] == 1 else 's were'} done by an earlier run.")
     return out + [f"- {x}" for x in notes[:12]]
