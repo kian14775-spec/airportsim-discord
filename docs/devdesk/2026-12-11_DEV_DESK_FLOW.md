@@ -115,6 +115,10 @@ Rules the job keeps:
 3. `devdesk-rebuild-2`: `devdesk_rebuild` again (second pass).
 4. `devdesk-rebuild-3`: `devdesk_rebuild` with the longer list (the closed tickets), then `bug_export_cleanup`
    (the export's private thread is deleted: it is read).
+5. `devdesk-rebuild-4`: `devdesk_rebuild` with one more `add` entry (a ticket that got new words and a new
+   picture after the export; `files_after` copies only what came later).
+6. `ideas-cleanup-1`: `ideas_cleanup` (the old bug reports leave #ideas, see section 8).
+7. `ideas-cleanup-2`: `ideas_cleanup` again (the QA posts of those reports lose their dead link).
 
 Plans in the past run one after the other at the first start after a deploy. Each result lands in
 #staff-actions ("Plan **id** ran by itself").
@@ -133,7 +137,18 @@ Second pass over the closed tickets (plan 4, 11 entries: `_local/rebuild/06_clos
 - 6 new entries: 4 bugs that are still in the code, 1 that looks fixed (test board), 1 idea.
 - 5 `add` entries: older tickets about bugs that are on the board already.
 
-Later tidy-up: the sealed file and the rebuild plans can go once plan 4 has run and is checked.
+Plan 4 ran at 17:01 UTC: 5 more items on the dev board in New (DEV-88 to DEV-92), 1 more old report on the test
+board (DEV-87), 5 items got their older tickets ("Also reported: ..."), 11 files copied, the export thread
+deleted. Plan 5 ran at 17:05 UTC: 1 item got a ticket's newer words and its second screenshot.
+
+After all of it, checked by reading Discord: **69 items on the dev board, all New (54 bugs, 15 ideas), 19 fixes
+to check on #test-board**, 101 entries on the list, none failed. Nobody was pinged.
+
+Plans 6 and 7 ran at 17:16 and 17:25 UTC (section 8): 18 old bug reports left #ideas, the forum's tag Bug is
+gone, 16 QA posts no longer link to a removed post.
+
+Later tidy-up: the sealed file, the rebuild plans and the two finished jobs (`devdesk_rebuild`,
+`ideas_cleanup`) can go; everything ran and is checked.
 
 ## 7. Files
 
@@ -189,11 +204,14 @@ no cost).
 Checked against all 78 posts that were in #ideas on 11 Dec: every bug report was found, no idea was flagged
 or asked. `tests/test_ideasgate.py` holds made-up posts of each kind (the real ones are members' words).
 
-**The old posts** (one-off job `ideas_cleanup`, runs from a plan after Kian's yes): the 18 old bug reports in
-#ideas (16 tagged Bug, 2 posted as Suggestion) are removed. Each one's bug is on the dev board or its QA card was
-closed as not a bug. Before a post goes, the job copies any picture Staff HQ does not hold yet and takes the dead
-link off the QA card and the dev item. Then the forum's tag **Bug** is removed. A private copy of all 18 posts
-(text and file names) is in `_local/2026-12-11_ideas_bug_posts.json`.
+**The old posts** (one-off job `ideas_cleanup`; Kian said yes to the exact list, it ran on 2026-12-11 at 17:16
+UTC): the 18 old bug reports in #ideas (16 tagged Bug, 2 posted as Suggestion) are removed. Each one's bug is on
+the dev board or the test board, or its QA card was closed as not a bug. Before a post goes, the job copies any
+file Staff HQ does not hold yet (a copy = the same name and the same picture size in pixels; all 15 pictures
+were there already, so nothing had to be copied). After it: the link comes off the QA bug and the dev item, and
+the QA post's own first message says "that post is removed" where it linked to it (second run, 17:25 UTC, 16
+posts). The forum's tag **Bug** is removed. #ideas now holds 60 posts, all ideas. A private copy of all 18 posts
+(every message, file names) is in `_local/2026-12-11_ideas_bug_posts.json`.
 
 The old Bug -> fix loop in #ideas (`asbot/cogs/bugs.py`) sleeps: it only acted on posts tagged Bug. It can be
 deleted in a later tidy-up, with the tags Confirmed and Fixed that only it used.
