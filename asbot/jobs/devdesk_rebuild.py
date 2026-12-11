@@ -11,6 +11,11 @@ game's code by hand. The result is a list of entries; this job puts each one whe
           item with a fix check on the QA test board, and its QA bugs go to "Fixed". A tester says "It works"
           (done) or "Still broken" (the item lands on the dev board as New, with the tester's words).
   close   not a bug (works as built): the QA card closes with the reason.
+  add     more reports of something that is on the board already (older, closed tickets; a ticket that came after
+          the list was written): the item gets their tickets, their people, their pictures and one line in its
+          report. Its title, state and owner stay as they are. These run last, after the item they belong to.
+
+A closed ticket has no post any more, so its pictures come from the bot's own store (asbot/transcripts.py).
 
 The list holds players' reports and notes on the game's code, and this repository is public, so it is stored
 encrypted (asbot/jobs/data/devdesk_rebuild.bin) with a key made from the bot's own token: only the running bot and
@@ -45,10 +50,11 @@ SALT = b"asbot/jobs/devdesk_rebuild/2026-12-11"
 KV = "rebuild1:"
 NONE = discord.AllowedMentions.none()
 FILES_PER_ITEM = 6             # pictures / clips copied under one dev item
+BODY = 3000                    # characters of a report the dev board keeps (devboard.edit)
 PAUSE = 0.4                    # seconds between entries
 OLD_WORK = 900                 # Miles for a vote are booked 15 min back: an award for fresh work signs a tester on duty
 RETRY = 60                     # seconds before the entries that failed get their second try
-MODES = ("open", "verify", "close")
+MODES = ("open", "verify", "close", "add")
 LISTS = ("merge_dev", "qa", "also", "see_qa", "tickets", "see_tickets", "links", "files")
 MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".webm")
 
@@ -84,7 +90,8 @@ def entry(e: dict) -> dict:
     out = {"key": str(e["key"]), "mode": e.get("mode", "open"), "kind": e.get("kind") or "bug",
            "title": e.get("title") or "", "area": e.get("area") or "", "device": e.get("device") or "",
            "priority": int(e.get("priority") or 3), "public": bool(e.get("public")), "body": e.get("body") or "",
-           "test": e.get("test") or "", "dev": e.get("dev"), "reports": e.get("reports"), "why": e.get("why") or ""}
+           "test": e.get("test") or "", "dev": e.get("dev"), "reports": e.get("reports"), "why": e.get("why") or "",
+           "adds_to": str(e.get("adds_to") or ""), "note": " ".join(str(e.get("note") or "").split())}
     for k in LISTS:
         out[k] = list(e.get(k) or [])
     return out
@@ -101,6 +108,17 @@ def _ticket(tid: int):
 def _state(key: str) -> dict:
     st = db.kv_get(KV + key)
     return st if isinstance(st, dict) else {}
+
+
+def with_line(body: str, line: str) -> str:
+    """One more line in a report, as the last thing testers read: before the developers' part (devboard.DEV_FROM),
+    else at the end. Unchanged when the line is there already or would not fit."""
+    if not line or line in body:
+        return body
+    rows = body.split("\n")
+    at = next((i for i, row in enumerate(rows) if row.startswith(dv.DEV_FROM)), len(rows))
+    out = "\n".join(rows[:at] + [f"**Also reported:** {line}"] + rows[at:])
+    return out if len(out) <= BODY else body
 
 
 def _media(a) -> bool:
@@ -311,6 +329,42 @@ class Run:
         self.save(e, st)
 
     # ---------- the QA cards, the tickets, the pictures ----------
+    async def add(self, e: dict, st: dict) -> None:
+        """More reports of a bug or idea the board has already. Only what is new is added; a second run adds
+        nothing twice."""
+        src = _state(e["adds_to"]) if e["adds_to"] else {}
+        if e["adds_to"] and not src.get("ok"):                   # its entry failed: that one writes the report
+            raise RuntimeError(f"entry {e['adds_to']} is not done")   # again, so this line waits for it
+        r = dv.get(st.get("id") or e["dev"] or src.get("id") or 0)
+        for _ in range(5):                                       # merged since: the reports follow the bug
+            if r is None or not r["merged_into"]:
+                break
+            r = dv.get(r["merged_into"])
+        if r is None:
+            self.notes.append(f"The item for **{e['adds_to'] or dv.code(e['dev'] or 0)}** was closed or is gone: "
+                              "its older reports were not added.")
+            st["ok"] = True
+            return self.save(e, st)
+        iid = r["id"]
+        if st.get("id") != iid:                                  # how the item was before this entry touched it
+            st.update(id=iid, had=dv.jl(r["tickets"]), reports0=r["reports"])
+            self.save(e, st)
+        ticks = _union(dv.jl(r["tickets"]), e["tickets"])
+        more = e["reports"] or len([t for t in e["tickets"] if t not in st["had"]])
+        body = with_line(r["body"], e["note"])
+        if e["note"] and e["note"] not in body:
+            self.notes.append(f"{dv.code(iid)}: the line about its older reports did not fit in the report.")
+        db.run("UPDATE dev_items SET body=?, reporters=?, tickets=?, links=?, reports=?, updated=? WHERE id=?", body,
+               json.dumps(_union(dv.jl(r["reporters"]), self.people(e))), json.dumps(ticks),
+               json.dumps(_union(dv.jl(r["links"]), self.links(e))[:10]), st["reports0"] + more, db.now(), iid)
+        if r["thread_id"]:
+            await self.dd.refresh_item(iid)
+        await self.link_tickets({**e, "kind": r["kind"]}, iid, st)
+        await self.evidence(e, iid, st)
+        self.n["added"] += 1
+        st["ok"] = True
+        self.save(e, st)
+
     async def sort_qa(self, e: dict, iid: int, state: str, st: dict) -> None:
         """The first QA bug stands for the item; reports of the same bug join it; `also` are other reports the same
         item covers. No vote, no message: the cards just show where the bug is now."""
@@ -390,12 +444,15 @@ class Run:
         for tid in e["tickets"]:                                 # a ticket this item did not have before
             name = f"ticket:{tid}"
             t = _ticket(tid)
-            if name in done or left <= 0 or tid in st.get("had", []) or t is None or t["status"] == "closed":
+            if name in done or left <= 0 or tid in st.get("had", []) or t is None:
                 continue
             n = 0
             try:
-                _said, shots = await self.dd.ticket_story(t)
-                n = await self.send(r["thread_id"], f"Evidence from ticket {tid:04d}.", shots, left)
+                if t["status"] == "closed":                      # its post is gone: the bot kept the pictures
+                    n = await self.stored(r["thread_id"], tid, left)
+                else:
+                    _said, shots = await self.dd.ticket_story(t)
+                    n = await self.send(r["thread_id"], f"Evidence from ticket {tid:04d}.", shots, left)
             except Exception as err:  # noqa: BLE001 - pictures are extra: the entry itself is done
                 log.warning("rebuild: ticket %s files: %s", tid, err)
             left -= n
@@ -431,12 +488,30 @@ class Run:
         self.n["files"] += len(files)
         return len(files)
 
+    async def stored(self, dst: int, tid: int, cap: int) -> int:
+        """The pictures and clips of a closed ticket, from the bot's own store, under the dev item."""
+        from .. import transcripts
+        from ..cogs.devdesk import SHOT_BYTES, SHOTS_TOTAL
+        files, total = [], 0
+        for p in transcripts.files_of(tid):
+            size = p.stat().st_size
+            if len(files) >= cap or p.suffix.lower() not in MEDIA or size > SHOT_BYTES or total + size > SHOTS_TOTAL:
+                continue
+            files.append(discord.File(p, p.name.split("_", 1)[-1]))
+            total += size
+        if files:
+            th = self.bot.get_channel(dst) or await self.bot.fetch_channel(dst)
+            await th.send(f"Evidence from ticket {tid:04d} (closed).", files=files, allowed_mentions=NONE)
+        self.n["files"] += len(files)
+        return len(files)
+
     # ---------- the run ----------
     async def all(self) -> None:
-        first = [e for e in self.items if e["mode"] != "open"]
+        first = [e for e in self.items if e["mode"] in ("verify", "close")]
         rest = [e for e in self.items if e["mode"] == "open"]
         rest.sort(key=lambda e: -e["priority"])                  # P1 last = on top of the forum
-        todo, again = first + rest, []
+        last = [e for e in self.items if e["mode"] == "add"]     # after the items they add to
+        todo, again = first + rest + last, []
         for attempt in (1, 2):                                   # a hiccup of Discord gets one more try, a minute later
             again = []
             for e in todo:
@@ -472,12 +547,15 @@ class Run:
 
     def lines(self) -> list[str]:
         n = self.n
-        if not (n["open"] or n["verify"] or n["closed"] or self.failed or self.notes):
+        if not (n["open"] or n["verify"] or n["closed"] or n["added"] or self.failed or self.notes):
             return [f"Dev Desk clean-up: nothing left to do ({n['before']} entries were done before)."]
-        out = [f"Dev Desk clean-up: **{n['open']}** items are on the dev board in New ({n['made']} new posts, "
-               f"{n['kept']} rewritten, {n['merged']} merged away). **{n['verify']}** old reports that look fixed wait "
-               f"on the test board. **{n['closed']}** QA cards closed as not a bug. QA cards sorted: {n['qa']}, "
-               f"merged as the same bug: {n['dups']}. Files copied: {n['files']}."]
+        more = "more " if n["before"] else ""                     # a later run: only what it added itself
+        out = [f"Dev Desk clean-up: **{n['open']}** {more}items are on the dev board in New ({n['made']} new posts, "
+               f"{n['kept']} rewritten, {n['merged']} merged away). **{n['verify']}** {more}old reports that look "
+               f"fixed wait on the test board. **{n['closed']}** QA cards closed as not a bug. QA cards sorted: "
+               f"{n['qa']}, merged as the same bug: {n['dups']}. Files copied: {n['files']}."]
+        if n["added"]:
+            out.append(f"**{n['added']}** items got the older reports about them (tickets, people, pictures).")
         if n["before"]:
             out.append(f"{n['before']} entries were already done by an earlier run.")
         if self.failed:

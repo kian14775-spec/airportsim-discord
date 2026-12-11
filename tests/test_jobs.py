@@ -2,6 +2,7 @@
 changes, and the rebuild puts every bug where it belongs without pinging anyone.
 Nothing connects to Discord: python tests/test_jobs.py"""
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -16,7 +17,7 @@ os.environ.setdefault("GUILD_ID", "1347984080842788914")
 
 import discord  # noqa: E402
 
-from asbot import crew, db, devboard as dv, jobs, points, qa, retest  # noqa: E402
+from asbot import crew, db, devboard as dv, jobs, points, qa, retest, transcripts  # noqa: E402
 from asbot.cogs import devdesk as ddmod, qa as qmod, retest as rmod  # noqa: E402
 from asbot.jobs import devdesk_rebuild as rb, layout_step as ls  # noqa: E402
 from asbot.layout.planner import Action, Plan  # noqa: E402
@@ -98,7 +99,8 @@ def world():
     retest.tables()
     crew.tables()
     points._db().run("DELETE FROM duty_points")
-    for t in ("dev_items", "fix_checks", "qa_bugs", "qa_log", "tickets", "kv", "crew", "hq_work", "hq_shifts"):
+    for t in ("dev_items", "fix_checks", "qa_bugs", "qa_log", "tickets", "ticket_messages", "kv", "crew", "hq_work",
+              "hq_shifts"):
         db.run(f"DELETE FROM {t}")
     db.run("DELETE FROM sqlite_sequence WHERE name IN ('dev_items', 'fix_checks', 'qa_bugs', 'tickets')")
     crew.save(crew.Seat(TESTER, "qa", "junior", 0, None, 0, 0, "active"))
@@ -143,13 +145,29 @@ def world():
     return NS(dd=dd, rt=rt, qc=qc, tk=tk, news=news, bot=bot, posts=posts, user=user, users=users)
 
 
+def keep(tid: int, *names: str) -> None:
+    """The files of a closed ticket, as the bot stores them when the ticket closes (asbot/transcripts.py)."""
+    folder = transcripts.FILES / f"{tid:04d}"
+    folder.mkdir(parents=True, exist_ok=True)
+    saved = [f"{900 + n}_{name}" for n, name in enumerate(names)]
+    for name in saved:
+        (folder / name).write_bytes(b"picture")
+    db.run("INSERT INTO ticket_messages(ticket_id, ts, who, kind, content, files) VALUES(?,?,?,?,?,?)", tid, db.now(),
+           "A member", "member", "see the pictures", json.dumps(saved))
+
+
 def seed(k) -> None:
-    """The server as it was on 11 Dec, as far as the clean-up relies on it: tickets 0049-0065, DEV-1..11 (1, 3 and
-    7 closed, DEV-2 Planned), QA-1..74 all New with a post each."""
-    for tid in range(49, 66):
+    """The server as it was on 11 Dec, as far as the clean-up relies on it: tickets 0049-0066 and the older,
+    closed ones the list names (their posts are gone, two left pictures), DEV-1..11 (1, 3 and 7 closed, DEV-2
+    Planned), QA-1..74 all New with a post each."""
+    old = (13, 14, 25, 27, 33, 34, 35, 36, 37, 45)
+    for tid in old + tuple(range(49, 67)):
         db.run("INSERT INTO tickets(id, user_id, thread_id, topic, status, created) VALUES(?,?,?,?,?,?)", tid,
-               9000 + tid, 7000 + tid, "bug", "closed" if tid in (49, 51, 56) else "open", db.now())
-        k.posts[7000 + tid] = Post(7000 + tid)
+               9000 + tid, 7000 + tid, "bug", "closed" if tid in old + (49, 51, 56) else "open", db.now())
+        if tid not in old:
+            k.posts[7000 + tid] = Post(7000 + tid)
+    keep(37, "roof.png", "roof2.png", "notes.txt")
+    keep(45, "mission.png")
     for n in range(1, 12):
         dv.add("idea" if n == 4 else "bug", f"old title {n}", "> old words", merge=False, by=KIAN)
     for n in (1, 3, 7):
@@ -287,7 +305,7 @@ def test_rebuild_twice_changes_nothing_and_a_cut_run_is_finished():
     n_items = db.one("SELECT COUNT(*) n FROM dev_items")["n"]
     down.clear()
     out = rebuild(k, LIST)                                     # the second plan, a few minutes later
-    assert "**1** items are on the dev board" in out[0] and "6 entries were already done" in out[1], out
+    assert "**1** more items are on the dev board" in out[0] and "6 entries were already done" in out[1], out
     assert db.one("SELECT COUNT(*) n FROM dev_items")["n"] == n_items, "no second item for the entry that failed"
     b = db.one("SELECT * FROM dev_items WHERE title='Passenger ends up outside the cabin'")
     assert qa.get(17)["dev_item"] == b["id"] and qa.get(26)["state"] == "devs"
@@ -335,6 +353,86 @@ def test_rebuild_leaves_what_people_decided():
     assert dv.get(other["id"])["merged_into"] == b["id"] and k.posts[4099].deleted, "no double on the board"
     assert (qa.get(50)["state"], qa.get(50)["dup_of"]) == ("dup", 17)
     assert b["body"] == "**What happens**\nOn the roof.", "a merge never rewrites the checked report"
+    quiet(k)
+
+
+MORE = [
+    {"key": "more_roof", "mode": "add", "adds_to": "roof", "tickets": [37, 34],
+     "note": "Tickets 0034 and 0037: the player sits on the roof."},
+    {"key": "more_phones", "mode": "add", "adds_to": "phones", "tickets": [65], "links": ["https://x.test/clip"],
+     "note": "Ticket 0065: the same on a tablet."},
+    {"key": "more_tug", "mode": "add", "adds_to": "tug", "tickets": [13], "note": "Ticket 0013: the tug never moved."},
+    {"key": "more_door", "mode": "add", "adds_to": "door", "tickets": [14]},
+]
+
+
+def test_older_reports_join_the_item_that_is_there():
+    k = world()
+    seed(k)
+    data = {**LIST, "items": MORE + LIST["items"]}             # wherever they stand in the list, they run last
+    out = rebuild(k, data)
+    assert "**4** items are on the dev board in New" in out[0] and "**3** items got the older reports" in out[1], out
+    assert "The item for **door** was closed or is gone" in out[2], out
+    quiet(k)
+    # closed tickets: their people and their pictures (from the bot's own store) come along, the report gets a line
+    b = db.one("SELECT * FROM dev_items WHERE title='Passenger ends up outside the cabin'")
+    assert dv.jl(b["tickets"]) == [37, 34] and b["reports"] == 5 and {9034, 9037} <= set(dv.jl(b["reporters"]))
+    assert b["body"] == ("**What happens**\nOn the roof.\n"
+                         "**Also reported:** Tickets 0034 and 0037: the player sits on the roof.")
+    text, kw = k.posts[b["thread_id"]].sent[-1]
+    assert text == "Evidence from ticket 0037 (closed)." and [f.filename for f in kw["files"]] == ["roof.png", "roof2.png"]
+    assert db.kv_get("ticket_dev:37") is None and b["status"] == "new"
+    # an open ticket that came later: linked like any other; the line sits above the developers' part
+    a = dv.get(10)
+    assert dv.jl(a["tickets"]) == [62, 64, 63, 65] and a["reports"] == 4 and db.kv_get("ticket_dev:65") == 10
+    assert a["body"] == ("**What happens**\nNothing.\n**Also reported:** Ticket 0065: the same on a tablet.\n"
+                         "**Code check (11 Dec):** Still there.")
+    assert "Also reported" in dv.tester_text(a) and "Code check" not in dv.tester_text(a)
+    assert dv.jl(a["links"])[-2:] == ["https://x.test/clip", "https://discord.com/channels/1515668090619428917/7065"]
+    assert a["title"].startswith("Phones: chocks") and a["priority"] == 1, "nothing else about the item changes"
+    assert k.posts[4010].sent[-1][0] == "Evidence from ticket 0065."
+    assert 65 in {c.args[0] for c in k.tk.refresh.await_args_list}
+    # an old report that waits on the test board has no post: it gets the ticket and the line, nothing is sent
+    t = db.one("SELECT * FROM dev_items WHERE title='Tug won''t move'")
+    assert dv.jl(t["tickets"]) == [13] and t["status"] == "shipped" and t["thread_id"] is None and t["reports"] == 4
+    assert t["body"] == "**What happens**\nStuck.\n**Also reported:** Ticket 0013: the tug never moved."
+    sent = {p.id: len(p.sent) for p in k.posts.values()}
+    assert rebuild(k, data) == ["Dev Desk clean-up: nothing left to do (11 entries were done before)."]
+    assert sent == {p.id: len(p.sent) for p in k.posts.values()} and dv.get(10)["reports"] == 4, "nothing twice"
+
+
+def test_older_reports_wait_for_their_item_and_follow_a_merge():
+    k = world()
+    seed(k)
+    down = [True]
+
+    async def refresh(bid):
+        if bid == 17 and down:
+            raise RuntimeError("Discord fell over")
+
+    k.qc.refresh = mock.AsyncMock(side_effect=refresh)
+    data = {**LIST, "items": LIST["items"] + MORE[:1]}
+    out = "\n".join(rebuild(k, data))
+    assert "Not done (the next run tries again): roof (RuntimeError), more_roof (RuntimeError)" in out, out
+    b = db.one("SELECT * FROM dev_items WHERE title='Passenger ends up outside the cabin'")
+    assert "Also reported" not in b["body"] and dv.jl(b["tickets"]) == [], "its own entry writes the report first"
+    down.clear()
+    out = rebuild(k, data)
+    assert "**1** items got the older reports" in out[1], out
+    b = dv.get(b["id"])
+    assert b["body"].endswith("**Also reported:** Tickets 0034 and 0037: the player sits on the roof.")
+    assert dv.jl(b["tickets"]) == [37, 34] and b["reports"] == 5
+    # someone merged the item into another one since: a later line about it lands where the bug lives now
+    assert dv.merge(b["id"], 10, KIAN) is None
+    late = {"key": "late", "mode": "add", "adds_to": "roof", "tickets": [33], "note": "Ticket 0033: once more."}
+    n = dv.get(10)["reports"]
+    out = rebuild(k, {**data, "items": data["items"] + [late]})
+    a = dv.get(10)
+    assert "**1** items got the older reports" in out[1] and 33 in dv.jl(a["tickets"]) and a["reports"] == n + 1, out
+    assert "**Also reported:** Ticket 0033: once more." in a["body"] and "once more" not in dv.get(b["id"])["body"]
+    long = {"key": "long", "mode": "add", "adds_to": "phones", "note": "x" * 3000}
+    out = "\n".join(rebuild(k, {**data, "items": data["items"] + [late, long]}))
+    assert "DEV-10: the line about its older reports did not fit in the report." in out and len(dv.get(10)["body"]) < 400
     quiet(k)
 
 

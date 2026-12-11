@@ -1090,7 +1090,7 @@ class DevDesk(commands.Cog):
             return f"{dv.DOT[r['priority']]} **{dv.code(r['id'])}** {r['title'][:60]}{who}{th}"
 
         def some(rows, n, what):
-            more = f"\n-# + {len(rows) - n} more {what} in the dev board" if len(rows) > n else ""
+            more = "\n-# " + " ".join(f"+ {len(rows) - n} more {what} in the dev board".split()) if len(rows) > n else ""
             return "\n".join(line(r) for r in rows[:n]) + more
 
         g = self.hq()

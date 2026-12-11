@@ -73,6 +73,11 @@ plans:
     reason: Dev Desk clean-up, second pass
     jobs: [devdesk_rebuild]
 
+  - id: devdesk-rebuild-3             # the closed tickets (read from the export): what was not on the board yet, and
+    at: "2026-12-11T17:00:00Z"        # the older tickets about bugs that are. Entries that ran before are skipped.
+    reason: "Dev Desk clean-up: the closed tickets"
+    jobs: [devdesk_rebuild, bug_export_cleanup]    # then the export's private thread goes: it is read
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

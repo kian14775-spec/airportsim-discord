@@ -13,6 +13,7 @@ from the environment on Railway; it is never printed).
 One entry (YAML):
     key      unique name of the entry (progress is kept per key, so never rename one that already ran)
     mode     open (dev board, New) | verify (looks fixed: QA test board) | close (not a bug: QA card closes)
+             | add (more reports of an entry that is on the board: needs `adds_to`, and tickets, links or a note)
     kind     bug (default) | idea
     title, area, device, priority (1-4), public (shown to players as a known issue)
     what, steps, expect, more        what testers and developers read
@@ -24,6 +25,8 @@ One entry (YAML):
     tickets / see_tickets            tickets about this bug / tickets only named in the text
     links, files, reports            extra links, posts to copy pictures from, how often it was asked
     why                              (close) the reason shown on the QA card
+    adds_to / note                   (add) the key of the entry it adds to / one line for that item's report
+                                     (never call a field `on`: YAML reads that word as true)
 """
 from __future__ import annotations
 
@@ -44,7 +47,7 @@ SRC = ROOT / "_local" / "rebuild"
 QA_BUGS = range(1, 75)             # QA-1 .. QA-74 existed when the list was written: each needs a place
 TEXT = ("what", "steps", "expect", "more", "check", "where", "fix")
 KNOWN = {"key", "mode", "kind", "title", "area", "device", "priority", "public", "test", "dev", "merge_dev", "qa",
-         "also", "see_qa", "tickets", "see_tickets", "links", "files", "reports", "why", *TEXT}
+         "also", "see_qa", "tickets", "see_tickets", "links", "files", "reports", "why", "adds_to", "note", *TEXT}
 
 
 def read() -> dict:
@@ -89,9 +92,9 @@ def build(raw: dict) -> dict:
     for e in raw["items"]:
         row = {k: e[k] for k in ("key", "mode", "kind", "title", "area", "device", "priority", "public", "dev",
                                  "merge_dev", "qa", "also", "see_qa", "tickets", "see_tickets", "links", "files",
-                                 "reports", "why") if e.get(k) not in (None, "", [])}
+                                 "reports", "why", "adds_to", "note") if e.get(k) not in (None, "", [])}
         row["mode"] = e.get("mode") or "open"
-        if row["mode"] != "close":
+        if row["mode"] not in ("close", "add"):
             row["body"] = body_of(e)
             row["test"] = str(e.get("test") or "").strip()
         out.append(row)
@@ -103,6 +106,7 @@ def check(raw: dict, data: dict) -> tuple[list[str], list[str]]:
     from asbot.jobs import devdesk_rebuild as job
     bad, warn = [], []
     keys, qa_seen, devs = set(), {}, {}
+    modes = {e.get("key"): e.get("mode") or "open" for e in raw["items"]}
     for e, row in zip(raw["items"], data["items"]):
         k = f"{e.get('_file')}:{e.get('key')}"
         for name in set(e) - KNOWN - {"_file"}:
@@ -117,6 +121,16 @@ def check(raw: dict, data: dict) -> tuple[list[str], list[str]]:
             if n in qa_seen:
                 bad.append(f"{k}: QA-{n} is also in {qa_seen[n]}")
             qa_seen[n] = k
+        if mode == "add":                # more reports of an entry: no title, no report of its own
+            if modes.get(e.get("adds_to")) not in ("open", "verify"):
+                bad.append(f"{k}: adds_to {e.get('adds_to')!r} is not the key of an open or verify entry")
+            if not (e.get("tickets") or e.get("links") or str(e.get("note") or "").strip()):
+                bad.append(f"{k}: an add entry needs tickets, links or a note")
+            if len(str(e.get("note") or "")) > 300:
+                warn.append(f"{k}: the note has {len(e['note'])} characters (one line reads well)")
+            for name in set(e) - {"key", "mode", "adds_to", "note", "tickets", "links", "files", "reports", "_file"}:
+                bad.append(f"{k}: an add entry has no {name}")
+            continue
         for n in [e.get("dev")] + (e.get("merge_dev") or []):
             if n and n in devs:
                 bad.append(f"{k}: DEV-{n} is also in {devs[n]}")
@@ -165,12 +179,12 @@ def check(raw: dict, data: dict) -> tuple[list[str], list[str]]:
 def summary(data: dict) -> str:
     rows = data["items"]
     out = [f"{len(rows)} entries. Place for the checks: {data['place']!r}"]
-    for mode in ("open", "verify", "close"):
+    for mode in ("open", "verify", "close", "add"):
         part = [r for r in rows if r["mode"] == mode]
         ideas = sum(1 for r in part if r.get("kind") == "idea")
         by_p = {p: sum(1 for r in part if r.get("priority") == p and r.get("kind") != "idea") for p in (1, 2, 3, 4)}
         line = f"  {mode:6} {len(part):3}"
-        if mode != "close":
+        if mode in ("open", "verify"):
             line += f"   bugs P1 {by_p[1]}, P2 {by_p[2]}, P3 {by_p[3]}, P4 {by_p[4]}; ideas {ideas}"
         out.append(line)
     longest = sorted((r for r in rows if r.get("body")), key=lambda r: -len(r["body"]))[:3]

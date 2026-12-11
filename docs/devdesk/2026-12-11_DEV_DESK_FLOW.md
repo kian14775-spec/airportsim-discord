@@ -74,6 +74,7 @@ game's code in Studio, read-only. The result is one list. Each entry has a mode:
 | open | still a bug, or can't be told from the code; or an idea | one DEV item in New: real title, the report, the code check, test steps. Its QA bugs go to With devs, same-bug reports are merged, tickets are linked, pictures and clips are sent again under the item |
 | verify | an old report that already looks fixed in the code | no dev board post. A Shipped item with a fix check on the test board; its QA bugs go to Fixed. It works = done. Still broken = it lands on the dev board as New |
 | close | not a bug (works as built) | the QA card closes with the reason |
+| add | more reports of something that is on the board already (older, closed tickets; a ticket that came later) | the item gets their tickets, their people, their pictures and one line in its report ("Also reported: ..."). Title, state and owner stay. Runs last, after the entry it adds to (`adds_to: <key>`); follows the item if it was merged since |
 
 Rules the job keeps:
 
@@ -87,6 +88,8 @@ Rules the job keeps:
 - An item without a dev board post counts as not done.
 - Miles for testers whose "I can reproduce it" was right are booked 15 minutes back, so the bot doesn't sign
   them on duty for old work.
+- A closed ticket has no post any more. Its pictures come from the bot's own store (`asbot/transcripts.py`),
+  its chat from the read-only export (`bug_export`).
 
 ### The sealed list
 
@@ -98,6 +101,7 @@ Rules the job keeps:
   Discord and prints what the boards would hold. No flag = check, then seal.
 - To add entries later: add them to a YAML file under new keys, seal again, add a plan with a new id that
   runs `devdesk_rebuild`. Entries that are done are skipped.
+- Never name a YAML field `on`, `off`, `yes` or `no`: YAML reads those words as true or false.
 
 ### The plans (config/planner.yaml)
 
@@ -106,19 +110,27 @@ Rules the job keeps:
 2. `devdesk-rebuild-1`: `layout_step` (#test-board and the dev board's new tags, only if nothing else waits in
    the layout), then `devdesk_rebuild`.
 3. `devdesk-rebuild-2`: `devdesk_rebuild` again (second pass).
+4. `devdesk-rebuild-3`: `devdesk_rebuild` with the longer list (the closed tickets), then `bug_export_cleanup`
+   (the export's private thread is deleted: it is read).
 
-All three are in the past, so they run one after the other at the first start after the deploy. Each result
-lands in #staff-actions ("Plan **id** ran by itself").
+Plans in the past run one after the other at the first start after a deploy. Each result lands in
+#staff-actions ("Plan **id** ran by itself").
 
-## 6. After the deploy
+## 6. What ran, and what is left
 
-1. Read the plan results in #staff-actions. "Not done" names entries to look at.
-2. Look at #dev-board (everything New, P1 on top), the Dev Desk card, #test-board, a few QA cards.
-3. `python tools/selftest.py`.
-4. Download the export, go through the closed tickets for bugs and ideas that are not on the board yet,
-   add them to the list (new keys), seal, add `devdesk-rebuild-3`.
-5. Add a plan with `bug_export_cleanup` to delete the export thread.
-6. Later tidy-up: the sealed file and the plans can go once everything is verified.
+Ran live on 2026-12-11, 15:55 to 16:01 UTC (plans 1 to 3), checked afterwards by reading Discord:
+
+- 64 items on the dev board, all New (57 new posts, 7 rewritten, DEV-11 merged into DEV-10), 40 files copied.
+- 18 old reports that look fixed wait on the new #test-board (DEV-12 to DEV-29, no dev board post).
+- 7 QA cards closed as not a bug; 58 QA cards sorted (40 With devs, 18 Fixed), 9 merged as the same bug.
+- The second pass found nothing left to do. Nobody was pinged.
+
+Second pass over the closed tickets (plan 4, 11 entries: `_local/rebuild/06_closed_tickets.yaml`):
+
+- 6 new entries: 4 bugs that are still in the code, 1 that looks fixed (test board), 1 idea.
+- 5 `add` entries: older tickets about bugs that are on the board already.
+
+Later tidy-up: the sealed file and the rebuild plans can go once plan 4 has run and is checked.
 
 ## 7. Files
 
