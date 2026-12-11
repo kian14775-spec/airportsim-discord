@@ -143,6 +143,8 @@ categories:
         topic: "One post per dev item, made by the bot (Add item on #dev-desk). Reply inside a post to add info; the buttons on it change its status."
         # the area tags, Mobile and Tested are also added by the bot at start (DevDesk.ensure_tags), in this order
         tags: [Bug, Question, Idea, Note, P1, New, Planned, Doing, Ready, Shipped, Won't fix, Aircraft, Ground crew, Passengers, Airport, Performance, UI, Mobile, Tested]
+      # 2026-12-11: the log of every fix, line by line (cogs/fixlog.py). Bot cards only; the developers read.
+      - {key: fix_log, name: fix-log, perms: dev_log, topic: "Every fix, step by step: doing, fixed, sent to QA, stuck. Written while the work happens. Read-only."}
       # livery-review comes back with step 9 (needs the Roblox Open Cloud key)
 
 presets:
@@ -209,6 +211,10 @@ presets:
   dev:
     "@everyone": {deny: [view_channel]}
     devs:        {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
+  dev_log:        # bot cards only: the developers read
+    "@everyone": {deny: [view_channel]}
+    devs:        {allow: [view_channel, read_message_history],
+                  deny: [send_messages, create_public_threads, create_private_threads, add_reactions]}
   tower:
     "@everyone": {deny: [view_channel]}
     support:     {allow: [view_channel, read_message_history, send_messages_in_threads],

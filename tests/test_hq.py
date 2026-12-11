@@ -127,7 +127,7 @@ def test_raise_routing():
 
 def test_layout_files_per_server():
     hq = model.load(ROOT / "layout" / "hq.yaml")
-    assert len(hq.roles) == 13 and sum(len(c.channels) for c in hq.categories) == 22   # + #test-board (2026-12-11)
+    assert len(hq.roles) == 13 and sum(len(c.channels) for c in hq.categories) == 23   # + #test-board, #fix-log (2026-12-11)
     names = {ch.name for c in hq.categories for ch in c.channels}
     assert {"staff-news", "qa-supervisors", "support-supervisors", "content-supervisors", "dev-desk",
             "handbook", "staff-actions"} <= names

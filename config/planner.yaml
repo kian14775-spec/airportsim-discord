@@ -93,6 +93,11 @@ plans:
     reason: "#ideas is for ideas only: no dead links in the QA posts"
     jobs: [ideas_cleanup]
 
+  - id: fix-log-1                     # Kian, 2026-12-11: a log of every fix, step by step. The private channel
+    at: "2026-12-11T17:30:00Z"        # #fix-log in DEVELOPERS (layout/hq.yaml), made by the layout job: it changes
+    reason: "#fix-log: the log of every fix"     # nothing when the layout plan holds anything but its own changes
+    jobs: [layout_step]
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

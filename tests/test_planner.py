@@ -64,7 +64,7 @@ def test_the_real_file_is_clean():
     ids = [p["id"] for p in plans]
     assert ids == ["tw1-cast", "tw-geo-training", "tw-geo-training-2", "tw-uhxylor-reset", "tw-uhxylor-apply", "dev7-back",
                    "bug-export-1", "devdesk-rebuild-1", "devdesk-rebuild-2", "devdesk-rebuild-3", "devdesk-rebuild-4",
-                   "ideas-cleanup-1", "ideas-cleanup-2", "tw2-cast"]
+                   "ideas-cleanup-1", "ideas-cleanup-2", "fix-log-1", "tw2-cast"]
     order = [p["id"] for p in planner.due(planner.when(plans[-1]), plans)]
     assert order.index("bug-export-1") < order.index("devdesk-rebuild-1") < order.index("devdesk-rebuild-2") \
         < order.index("devdesk-rebuild-3") < order.index("devdesk-rebuild-4") < order.index("ideas-cleanup-1") \

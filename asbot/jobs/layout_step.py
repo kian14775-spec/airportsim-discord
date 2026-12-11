@@ -14,7 +14,7 @@ from ..layout import sync
 from ..layout.discord_backend import DiscordBackend
 
 log = logging.getLogger("asbot")
-NEW_CHANNELS = {"test_board"}                    # channels this job may make
+NEW_CHANNELS = {"test_board", "fix_log"}                   # channels this job may make
 EDITS = {"dev_board": {"tags", "_type"}}         # channel key -> the only fields this job may change
 
 
@@ -37,6 +37,9 @@ async def _boards(bot) -> None:
     dd = bot.get_cog("DevDesk")
     if dd is not None:
         dd.mark()                                # its guide links to #test-board
+    fl = bot.get_cog("FixLog")
+    if fl is not None:
+        await fl.post_score()                    # the pinned score card of #fix-log
 
 
 async def run(bot, plan: dict) -> list[str]:
