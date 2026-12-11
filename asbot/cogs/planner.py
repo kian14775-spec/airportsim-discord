@@ -10,7 +10,7 @@ import re
 import discord
 from discord.ext import commands, tasks
 
-from .. import db, planner
+from .. import db, jobs, planner
 from ..core import guarded
 from . import hq as hqmod
 
@@ -82,6 +82,12 @@ class Planner(commands.Cog):
             except Exception as e:  # noqa: BLE001
                 log.exception("plan %s dev_back %s", plan["id"], iid)
                 out.append(f"Step dev_back {iid} failed: {type(e).__name__}")
+        for name in plan.get("jobs") or []:     # one-off jobs (asbot/jobs/): each keeps its own progress
+            try:
+                out += await jobs.run(self.bot, str(name), plan)
+            except Exception as e:  # noqa: BLE001
+                log.exception("plan %s job %s", plan["id"], name)
+                out.append(f"Job {name} failed: {type(e).__name__}: {str(e)[:150]}")
         sent = []
         for p in plan.get("posts") or []:
             ch = g.get_channel(int(p["channel"]))

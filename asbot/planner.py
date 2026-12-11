@@ -12,6 +12,7 @@ has nothing to type. A plan:
         - {set: 456, team: support, rank: supervisor}
       posts:
         - {channel: 789, pin: true, text: "..."}  # people mentioned in the text are pinged
+      jobs: [bug_export]                          # one-off jobs (asbot/jobs/): read or tidy live data, once
 
 Done ids live in kv (`plan:<id>`), so a restart or a redeploy never repeats a plan.
 """
@@ -96,6 +97,10 @@ def check(plans: list[dict]) -> list[str]:
         for iid in p.get("dev_back") or []:
             if not str(iid).isdigit():
                 bad.append(f"{pid}: dev_back needs dev item numbers (7 for DEV-7)")
+        for name in p.get("jobs") or []:
+            from . import jobs
+            if not jobs.known(name):
+                bad.append(f"{pid}: unknown job {name!r} (asbot/jobs/__init__.py lists them)")
         for post in p.get("posts") or []:
             text = str(post.get("text") or "")
             if not post.get("channel") or not text.strip():

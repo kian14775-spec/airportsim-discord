@@ -58,6 +58,11 @@ plans:
     reason: "DEV-7 is a question, not a game bug"
     dev_back: [7]
 
+  - id: bug-export-1                  # Kian, 2026-12-11: every bug report onto the Dev Desk. Closed tickets live only
+    at: "2026-12-11T12:00:00Z"        # in the bot's database, so the bot hands them over once. Read-only (asbot/jobs/).
+    reason: "Dev Desk clean-up: read-only export of tickets, dev items and QA bugs"
+    jobs: [bug_export]
+
   - id: tw2-cast
     at: "2026-12-13T08:00:00Z"        # Sunday 10:00 in South Africa
     reason: Test week cast (part 2)

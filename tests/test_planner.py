@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("ASBOT_DATA", tempfile.mkdtemp())
 os.environ.setdefault("GUILD_ID", "1347984080842788914")
 
-from asbot import crew, db, planner  # noqa: E402
+from asbot import crew, db, jobs, planner  # noqa: E402
 from asbot.cogs import planner as pmod  # noqa: E402
 
 T0 = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc).timestamp()
@@ -62,7 +62,8 @@ def test_the_real_file_is_clean():
     plans = planner.load()
     assert planner.check(plans) == [], planner.check(plans)
     ids = [p["id"] for p in plans]
-    assert ids == ["tw1-cast", "tw-geo-training", "tw-geo-training-2", "tw-uhxylor-reset", "tw-uhxylor-apply", "dev7-back", "tw2-cast"]
+    assert ids == ["tw1-cast", "tw-geo-training", "tw-geo-training-2", "tw-uhxylor-reset", "tw-uhxylor-apply", "dev7-back",
+                   "bug-export-1", "tw2-cast"]
     one = plans[0]["seats"]
     earl = [i for i, s in enumerate(one) if 714333948817309702 in (s.get("set"), s.get("remove"))]
     jinx = next(i for i, s in enumerate(one) if s.get("set") == 883771364408954880)
@@ -70,7 +71,9 @@ def test_the_real_file_is_clean():
         "Earl leaves the Head seat before Jinx takes it (one Head per team)"
     assert all(s.get("why", "mistake") != "fired" for p in plans for s in p.get("seats") or []), \
         "nobody is fired by a plan: fired means a 180-day wait"
-    assert all(str(p["channel"]) == "1580496155060604950" for p in plans[-1]["posts"])
+    tw2 = next(p for p in plans if p["id"] == "tw2-cast")
+    assert all(str(p["channel"]) == "1580496155060604950" for p in tw2["posts"])
+    assert all(jobs.known(j) for p in plans for j in p.get("jobs") or []), "every job a plan names exists"
 
 
 def make(plan_results=None):
@@ -204,6 +207,71 @@ def test_training_step_starts_it_and_does_the_buddy_part():
     assert "sign-off not yet" in asyncio.run(cog.train({"user": GEO, "sign": True}, KIAN)), "never signed off early"
     assert "isn't a Trainee" in asyncio.run(cog.train({"user": VELAR, "checks": True}, KIAN))
     assert planner.check([{"id": "x", "at": "2026-12-10T08:00:00Z", "training": [{"usr": 1}]}])
+
+
+def test_jobs_step_runs_once_and_a_crash_does_not_stop_the_rest():
+    """`jobs:` in a plan: one-off jobs (asbot/jobs/). An unknown name is caught by check(), a crash is reported."""
+    fresh()
+    assert planner.check([{"id": "x", "at": "2026-12-10T08:00:00Z", "jobs": ["bug_export"]}]) == []
+    assert "unknown job" in planner.check([{"id": "x", "at": "2026-12-10T08:00:00Z", "jobs": ["nope"]}])[0]
+    cog, hq, g, seen = make()
+    ran = []
+
+    async def fake(bot, name, plan):
+        ran.append(name)
+        if name == "boom":
+            raise RuntimeError("no")
+        return [f"{name} done"]
+
+    with mock.patch.object(pmod.hqmod, "director", return_value=[KIAN]), mock.patch.object(pmod.jobs, "run", fake):
+        out = asyncio.run(cog.run({"id": "j", "at": "2026-12-10T08:00:00Z", "jobs": ["boom", "bug_export"]}, hq, g))
+    assert ran == ["boom", "bug_export"] and out == ["Job boom failed: RuntimeError: no", "bug_export done"], out
+
+
+def test_bug_export_is_read_only_and_cleans_up():
+    """The export job: every bug table + the ticket cards in one file, in a private thread; nothing is changed."""
+    from asbot import devboard as dv, qa
+    from asbot.jobs import bug_export as be
+    fresh()
+    dv.tables()
+    qa.tables()
+    db.run("DELETE FROM dev_items")
+    db.run("DELETE FROM tickets")
+    dv.add("bug", "Cargo door won't close")
+    db.run("INSERT INTO tickets(user_id, topic, created) VALUES(?,?,?)", 5, "bug", T0)
+    db.kv_set("tcard:1", {"problem": "the door"})
+    before = db.q("SELECT COUNT(*) n FROM dev_items")[0]["n"]
+    data = be.collect()
+    assert len(data["tables"]["dev_items"]) == 1 and len(data["tables"]["tickets"]) == 1
+    assert data["kv"]["tcard:1"] == {"problem": "the door"} and "plan:x" not in data["kv"]
+    raw, name = be.pack(data)
+    assert name == "bug_export.json" and b"Cargo door" in raw
+    assert be.pack({"x": "y" * (be.BIG + 10)})[1] == "bug_export.json.gz", "a huge file is zipped"
+    made, sent, gone = [], [], []
+
+    async def create_thread(name, type=None, invitable=None):
+        async def send(text, file=None, allowed_mentions=None):
+            sent.append((text, file.filename))
+
+        async def delete():
+            gone.append(77)
+        th = NS(id=77, send=send, delete=delete)
+        made.append((name, type, th))
+        return th
+
+    desk = NS(create_thread=create_thread)
+    bot = NS(get_cog=lambda n: NS(hq=lambda: NS(id=1)) if n == "HQ" else None,
+             get_channel=lambda cid: made[0][2] if made and cid == 77 else None)
+    with mock.patch.object(be, "channel", lambda g, key: desk if key == "dev_desk" else None):
+        out = asyncio.run(jobs.run(bot, "bug_export", {}))
+        assert "1 tickets" in out[0] and "<#77>" in out[0] and sent[0][1] == "bug_export.json", out
+        assert made[0][1] is be.discord.ChannelType.private_thread and db.kv_get(be.KEY) == 77
+        assert db.q("SELECT COUNT(*) n FROM dev_items")[0]["n"] == before, "read-only"
+        assert "deleted" in asyncio.run(jobs.run(bot, "bug_export_cleanup", {}))[0] and gone == [77]
+        assert db.kv_get(be.KEY) is None
+        assert "no export thread" in asyncio.run(jobs.run(bot, "bug_export_cleanup", {}))[0]
+    with mock.patch.object(be, "channel", lambda g, key: None):
+        assert "nothing exported" in asyncio.run(jobs.run(bot, "bug_export", {}))[0]
 
 
 def test_wired_up():
