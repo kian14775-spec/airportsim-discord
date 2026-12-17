@@ -1,6 +1,12 @@
 # Airport Simulator Discord bot - HANDOFF
 
-## RESUME HERE (2026-12-17, s39 = DEV DESK AUDIT; Kian AFK, then bug fixing on Fable 5.2 max)
+## RESUME HERE (2026-12-17, s40 = BUG FIXING on Opus 5.5 high; Kian AFK)
+**s40 result (2026-12-17):** fixed in Studio, tested in play, AI_CHANNEL posts, `_local/fixes/DEV-n/README.md`, #fix-log "fixed" lines: **DEV-92**, **DEV-97**, **DEV-56**, **DEV-57**, **DEV-71** (what changed and why: the private READMEs + AI_CHANNEL). Backups in the place under the dated fix-backup folder. **ALL UNSAVED in Studio: Kian must save the place.** Not tested anywhere: two players, a real phone.
+**Waiting for a stronger setting (notes in #fix-log):** DEV-93 (Fable 5.2 max), DEV-83 + DEV-84 (Fable 5.2 max), DEV-95 (Fable 5.2 high), DEV-72 (Fable 5.2 high, and its kiosk half needs Kian: where kiosks go at Palanga). Still unjudged: reverse thrust, A320 EASY thrust, autopilot altitude (Fable 5.2 high by the model check).
+**Next on Opus 5.5 high:** the next ground-crew / airport items in audit order that sit in one or two scripts (DEV-70, 75, 76, 81, 82, 99, 48-55, DEV-73, 52, 53, 58...): judge each first.
+**Test tricks that worked (s40):** private, `_local/fixes/TEST_TRICKS.md`.
+
+**Older s39 state (audit):**
 **Kian's order (2026-12-17):** a full audit: every bug from Studio, both servers, all tickets + transcripts, the dev board and every chat where members talk about bugs; check each one fresh in Studio (Dalz fixes and adds things in between), find holes and regressions, then organise the Dev Desk so a Claude account can work it from #fix-log (fix one, send to QA, log). "do not break anything in studio". He allowed redoing the dev board. "dont ask me questions ... js continue". Model plan he chose: audit on Opus 5.5 high, the fixing itself on Fable 5.2 max.
 
 **State (2026-12-17):**
@@ -332,3 +338,4 @@ left alone; encode hand-made perms with `external: true` roles + per-channel `pe
 - 2026-12-17 s39: Dev Desk audit. Every open item re-checked in Studio (read + play test, nothing changed), all chats, tickets and the boards read. Result in `_local/sweep_2026-12-17/DEV_DESK_AUDIT_2026-12-17.md` (78 bugs, 23 new). Plans bug-export-2 + devdesk-rebuild-5 (round 2 of the sealed list) committed on test-week-plan; push waits for Kian.
 - 2026-12-17 s39b: pushed; bug-export-2 + devdesk-rebuild-5 ran clean (79 in New: 55 rewritten, 24 new, 3 merged). Closed tickets read from the export: 4 new bugs + a DEV-98 note in plan devdesk-rebuild-6 (also removes the export thread).
 - 2026-12-17 s39c: devdesk-rebuild-6 ran clean (4 new posts). Audit complete on the board; next chat = bug fixing on Fable 5.2 max, DEV-93 first.
+- 2026-12-17 s40: bug fixing on Opus 5.5 high (Kian AFK). Fixed + tested in Studio play: DEV-92, DEV-97, DEV-56, DEV-57, DEV-71 (all unsaved, Kian saves). Notes for a stronger setting: DEV-93, DEV-83, DEV-84 (Fable max), DEV-95, DEV-72 (Fable high; DEV-72 kiosks need Kian).
