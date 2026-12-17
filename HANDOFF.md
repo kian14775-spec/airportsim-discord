@@ -10,7 +10,7 @@
 - **Fixed in Studio 11 Dec, tag Shipped, waiting for QA:** DEV-10, 77, 78, 88, 90, 91 (still in the code 17 Dec). Players still reported phone chocks 12-15 Dec: confirm the update is live. Test board DEV-12..29, 87: no QA run yet.
 
 **Next, in this order:**
-1. Done 17 Dec: export read, plan devdesk-rebuild-6 adds its 4 new bugs. Check its result line in #staff-actions.
+1. Done 17 Dec: export read; plan devdesk-rebuild-6 ran clean (4 new posts, DEV-98 note, export thread deleted). The board holds all 82 bugs.
 2. Bug fixing (Fable 5.2 max), from the audit doc top down: DEV-93 first (ask Dalz in the AI channel what the FMC rewrite meant before touching it), then DEV-95, DEV-97, DEV-92, DEV-83/84 (fix designed in `_local/fixes/DEV-83/README.md`), seat 1A (ticket 0086), reverse thrust.
 3. The per-bug way below, with #fix-log lines.
 
@@ -325,3 +325,4 @@ left alone; encode hand-made perms with `external: true` roles + per-channel `pe
 - 2026-12-11 s38: bug fixing alone in Studio. #fix-log built and live (master 9c2bce7). Fixed, self-tested and sent to QA (Ready for update): DEV-10, DEV-91, DEV-88, DEV-90, DEV-77, DEV-78. DEV-83 + DEV-84 reproduced, cause found, fix designed, not built (private notes). The other AI changed 13 scripts the same day, one on top of DEV-10: that touch test runs again first next time. Kian stopped for the night.
 - 2026-12-17 s39: Dev Desk audit. Every open item re-checked in Studio (read + play test, nothing changed), all chats, tickets and the boards read. Result in `_local/sweep_2026-12-17/DEV_DESK_AUDIT_2026-12-17.md` (78 bugs, 23 new). Plans bug-export-2 + devdesk-rebuild-5 (round 2 of the sealed list) committed on test-week-plan; push waits for Kian.
 - 2026-12-17 s39b: pushed; bug-export-2 + devdesk-rebuild-5 ran clean (79 in New: 55 rewritten, 24 new, 3 merged). Closed tickets read from the export: 4 new bugs + a DEV-98 note in plan devdesk-rebuild-6 (also removes the export thread).
+- 2026-12-17 s39c: devdesk-rebuild-6 ran clean (4 new posts). Audit complete on the board; next chat = bug fixing on Fable 5.2 max, DEV-93 first.
