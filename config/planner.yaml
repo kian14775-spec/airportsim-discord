@@ -227,6 +227,6 @@ plans:
     jobs: [devdesk_rebuild]           # chat and tickets get items. The sealed list's round 2; round 1 entries are skipped.
 
   - id: devdesk-rebuild-6             # the closed tickets of the 17 Dec export, read: 4 new bugs (livery refund, stairs,
-    at: "2026-12-17T09:00:00Z"        # 737 LNAV, shop suitcases) and a note on DEV-98. Entries that ran before are skipped.
+    at: "2026-12-17T07:30:00Z"        # 737 LNAV, shop suitcases) and a note on DEV-98. Entries that ran before are skipped.
     reason: "Dev Desk audit 17 Dec: the closed tickets"
     jobs: [devdesk_rebuild, bug_export_cleanup]    # then the export's private thread goes: it is read
