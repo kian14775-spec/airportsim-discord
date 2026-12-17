@@ -215,3 +215,8 @@ plans:
           6. Resign for real, with today as your last day. What happens? What can you still see?
           7. Then ask to come back. Who decides? Is everything back afterwards?
           8. In the main server: /staffcheck yourself before and after.
+
+  - id: bug-export-2                  # Kian, 2026-12-17: the full bug audit again. Tickets closed since 11 Dec live only
+    at: "2026-12-17T07:00:00Z"        # in the bot's database: the bot hands them over once more. Read-only.
+    reason: "Dev Desk audit 17 Dec: read-only export of tickets, dev items and QA bugs"
+    jobs: [bug_export]
