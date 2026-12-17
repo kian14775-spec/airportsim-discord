@@ -25,7 +25,8 @@ One entry (YAML):
     tickets / see_tickets            tickets about this bug / tickets only named in the text
     links, files, reports            extra links, posts to copy pictures from, how often it was asked
     why                              (close) the reason shown on the QA card
-    adds_to / note                   (add) the key of the entry it adds to / one line for that item's report
+    adds_to / note                   (add) the key of the entry it adds to (or `dev`: the item) / one line for that item's report
+    round (top of a file)            a later audit (2 = 17 Dec): it may rewrite an item an earlier round wrote
     files_after                      (add) a message id: only the pictures sent after it are copied from `files`
                                      (a report that is on the item already and got more pictures later)
                                      (never call a field `on`: YAML reads that word as true)
@@ -60,6 +61,7 @@ def read() -> dict:
         place = place or str(doc.get("place") or "")
         for e in doc.get("items") or []:
             e["_file"] = f.name
+            e["_round"] = int(doc.get("round") or 1)    # a later audit may rewrite an item again
             items.append(e)
     return {"place": place, "items": items}
 
@@ -112,7 +114,7 @@ def check(raw: dict, data: dict) -> tuple[list[str], list[str]]:
     modes = {e.get("key"): e.get("mode") or "open" for e in raw["items"]}
     for e, row in zip(raw["items"], data["items"]):
         k = f"{e.get('_file')}:{e.get('key')}"
-        for name in set(e) - KNOWN - {"_file"}:
+        for name in set(e) - KNOWN - {"_file", "_round"}:
             bad.append(f"{k}: unknown field {name}")
         if not e.get("key") or e["key"] in keys:
             bad.append(f"{k}: the key is missing or used twice")
@@ -125,21 +127,22 @@ def check(raw: dict, data: dict) -> tuple[list[str], list[str]]:
                 bad.append(f"{k}: QA-{n} is also in {qa_seen[n]}")
             qa_seen[n] = k
         if mode == "add":                # more reports of an entry: no title, no report of its own
-            if modes.get(e.get("adds_to")) not in ("open", "verify"):
-                bad.append(f"{k}: adds_to {e.get('adds_to')!r} is not the key of an open or verify entry")
+            if not e.get("dev") and modes.get(e.get("adds_to")) not in ("open", "verify"):
+                bad.append(f"{k}: adds_to {e.get('adds_to')!r} is not the key of an open or verify entry (or give dev)")
             if not (e.get("tickets") or e.get("links") or str(e.get("note") or "").strip()):
                 bad.append(f"{k}: an add entry needs tickets, links or a note")
             if len(str(e.get("note") or "")) > 300:
                 warn.append(f"{k}: the note has {len(e['note'])} characters (one line reads well)")
-            for name in set(e) - {"key", "mode", "adds_to", "note", "tickets", "links", "files", "files_after",
-                                  "reports", "_file"}:
+            for name in set(e) - {"key", "mode", "adds_to", "dev", "note", "tickets", "links", "files", "files_after",
+                                  "reports", "_file", "_round"}:
                 bad.append(f"{k}: an add entry has no {name}")
             continue
         for n in [e.get("dev")] + (e.get("merge_dev") or []):
-            if n and n in devs:
-                bad.append(f"{k}: DEV-{n} is also in {devs[n]}")
+            r = (e.get("_round") or 1, n)               # once per round: a later round rewrites it again
+            if n and r in devs:
+                bad.append(f"{k}: DEV-{n} is also in {devs[r]}")
             if n:
-                devs[n] = k
+                devs[r] = k
         if mode == "close":
             if not e.get("qa") or not str(e.get("why") or "").strip():
                 bad.append(f"{k}: a close entry needs qa and why")
