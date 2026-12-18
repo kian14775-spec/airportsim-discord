@@ -2,7 +2,7 @@
 
 ## RESUME HERE (2026-12-18, s41 on top; s40 below)
 **s41 (2026-12-18), KIAN'S DEADLINE: temporary QA testers test EVERYTHING from 2026-12-19 ~07:45 UTC.** Every fix done properly (real cause + own real-flow test) and on the QA test board by then. For QA to test in the live game Kian ships an update before that.
-- **Last full sweep done (18 Dec):** all 3 servers read (16,786 messages), AS2 reports only (AS2 public playtest from 20 Oct). 7 bugs no item covered -> plan devdesk-rebuild-7 (committed on test-week-plan, push = Kian's yes); 36 notes in #fix-log with new details. Every open QA post links to a DEV item. Private detail: `_local/sweep_2026-12-18/` (NOTES.md first: the other AI fixed parts of some items on 17 Dec, re-test those first; it works one airport now, stay out of it).
+- **Last full sweep done (18 Dec):** all 3 servers read (16,786 messages), AS2 reports only (AS2 public playtest from 20 Oct). 7 bugs no item covered -> plan devdesk-rebuild-7, pushed with Kian's yes (master cd5b6c9), ran 08:23 UTC: DEV-131..137 in New (131 AI pushback wings/engines, 132 AP off on ILS pitch up, 133 AI cart one bag, 134 PC FPS, 135 737 cockpit blank, 136 A320 autoland overspeed P2, 137 AI bag crew softlock P2); 36 notes in #fix-log with new details. Every open QA post links to a DEV item. Private detail: `_local/sweep_2026-12-18/` (NOTES.md first: the other AI fixed parts of some items on 17 Dec, re-test those first; it works one airport now, stay out of it).
 - **Fixing needs Opus 5.5 high or more** (this chat ran at low effort: no fixes made in s41).
 
 ### s40 (2026-12-17, s40 = BUG FIXING on Opus 5.5 high; Kian AFK)
