@@ -235,3 +235,8 @@ plans:
     at: "2026-12-18T08:20:00Z"        # no item covered. Details for items already on the board went to #fix-log as notes.
     reason: "Last full sweep 18 Dec: 7 bugs not on the board yet"
     jobs: [devdesk_rebuild]           # entries that ran before are skipped
+
+  - id: devdesk-rebuild-8             # Kian 18 Dec: reports with no proof go on the board too, so they get checked when
+    at: "2026-12-18T08:30:00Z"        # the fixing reaches them. 9 items whose title starts with Check: (not confirmed yet).
+    reason: "Last full sweep 18 Dec: 9 unconfirmed reports to check"
+    jobs: [devdesk_rebuild]
