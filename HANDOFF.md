@@ -1,6 +1,11 @@
 # Airport Simulator Discord bot - HANDOFF
 
-## RESUME HERE (2026-12-17, s40 = BUG FIXING on Opus 5.5 high; Kian AFK)
+## RESUME HERE (2026-12-18, s41 on top; s40 below)
+**s41 (2026-12-18), KIAN'S DEADLINE: temporary QA testers test EVERYTHING from 2026-12-19 ~07:45 UTC.** Every fix done properly (real cause + own real-flow test) and on the QA test board by then. For QA to test in the live game Kian ships an update before that.
+- **Last full sweep done (18 Dec):** all 3 servers read (16,786 messages), AS2 reports only (AS2 public playtest from 20 Oct). 7 bugs no item covered -> plan devdesk-rebuild-7 (committed on test-week-plan, push = Kian's yes); 36 notes in #fix-log with new details. Every open QA post links to a DEV item. Private detail: `_local/sweep_2026-12-18/` (NOTES.md first: the other AI fixed parts of some items on 17 Dec, re-test those first; it works one airport now, stay out of it).
+- **Fixing needs Opus 5.5 high or more** (this chat ran at low effort: no fixes made in s41).
+
+### s40 (2026-12-17, s40 = BUG FIXING on Opus 5.5 high; Kian AFK)
 **s40 result (2026-12-17):** fixed in Studio, tested in play, AI_CHANNEL posts, `_local/fixes/DEV-n/README.md`, #fix-log "fixed" lines: **DEV-92**, **DEV-97**, **DEV-56**, **DEV-57**, **DEV-71** (what changed and why: the private READMEs + AI_CHANNEL). Backups in the place under the dated fix-backup folder. **ALL UNSAVED in Studio: Kian must save the place.** Not tested anywhere: two players, a real phone.
 **Waiting for a stronger setting (notes in #fix-log):** DEV-93 (Fable 5.2 max), DEV-83 + DEV-84 (Fable 5.2 max), DEV-95 (Fable 5.2 high), DEV-72 (Fable 5.2 high, and its kiosk half needs Kian: where kiosks go at Palanga). Still unjudged: reverse thrust, A320 EASY thrust, autopilot altitude (Fable 5.2 high by the model check).
 **Next on Opus 5.5 high:** the next ground-crew / airport items in audit order that sit in one or two scripts (DEV-70, 75, 76, 81, 82, 99, 48-55, DEV-73, 52, 53, 58...): judge each first.
@@ -339,3 +344,4 @@ left alone; encode hand-made perms with `external: true` roles + per-channel `pe
 - 2026-12-17 s39b: pushed; bug-export-2 + devdesk-rebuild-5 ran clean (79 in New: 55 rewritten, 24 new, 3 merged). Closed tickets read from the export: 4 new bugs + a DEV-98 note in plan devdesk-rebuild-6 (also removes the export thread).
 - 2026-12-17 s39c: devdesk-rebuild-6 ran clean (4 new posts). Audit complete on the board; next chat = bug fixing on Fable 5.2 max, DEV-93 first.
 - 2026-12-17 s40: bug fixing on Opus 5.5 high (Kian AFK). Fixed + tested in Studio play: DEV-92, DEV-97, DEV-56, DEV-57, DEV-71 (all unsaved, Kian saves). Notes for a stronger setting: DEV-93, DEV-83, DEV-84 (Fable max), DEV-95, DEV-72 (Fable high; DEV-72 kiosks need Kian).
+- 2026-12-18 s41: sweeps (new reports since 17 Dec, then every channel of all 3 servers); 7 new items in plan devdesk-rebuild-7, 36 notes in #fix-log; Kian's QA deadline 2026-12-19 ~07:45 UTC. No fixes made (low effort chat).
