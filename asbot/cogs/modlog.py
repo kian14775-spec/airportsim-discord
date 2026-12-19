@@ -175,7 +175,8 @@ class ModLog(commands.Cog):
             return
         db.run("INSERT OR REPLACE INTO msglog VALUES(?, ?, ?, ?, ?, ?, ?)", m.id, m.channel.id, m.author.id,
                m.content, "\n".join(a.filename for a in m.attachments), mention_ids(m), m.created_at.timestamp())
-        if m.attachments and settings()["keep_images_mb"] > 0:
+        s = settings()
+        if m.attachments and s["keep_images_mb"] > 0 and s["keep_images_hours"] > 0:     # 0 hours = never copy a picture
             asyncio.create_task(self.keep(m))
 
     async def keep(self, m: discord.Message):

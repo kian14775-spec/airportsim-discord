@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS incidents (id INTEGER PRIMARY KEY AUTOINCREMENT, key 
     message_id INTEGER, issue TEXT, by_id INTEGER);
 """)
 
-IGNORED_TOPICS = {"report", "appeal"}   # about a person, not about the game
+IGNORED_TOPICS = {"report", "appeal", "staff", "danger"}   # about a person, not about the game
 NOISE = {"game", "play", "playing", "played", "work", "working", "works", "issue", "issues", "problem", "problems",
          "ticket", "help", "roblox", "airport", "simulator", "plane", "please", "thanks", "sorry", "hello", "someone",
          "something", "anything", "keeps", "still", "today", "really", "been", "same", "time", "after", "before",

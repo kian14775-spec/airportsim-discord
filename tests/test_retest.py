@@ -1,6 +1,6 @@
 """Offline tests for the road from the developers to QA (asbot/retest.py + cogs/retest.py): Ready for update makes
-one check, who may test, It works / Still broken and everything that follows (the dev item, its QA bugs, the session),
-rounds, sessions that take fixes on their list, the board and the task card, the QA bug card's buttons.
+one check, a tester takes up to 5 that belong together, hands in what they saw, and nothing counts until a Senior
+signs. Then everything follows (the dev item, its QA bugs, the session). Also: sent back, rounds, sessions, the board.
 Nothing connects to Discord: python tests/test_retest.py"""
 import asyncio
 import os
@@ -17,7 +17,7 @@ os.environ.setdefault("GUILD_ID", "1347984080842788914")
 
 import discord  # noqa: E402
 
-from asbot import crew, db, devboard as dv, qa, qasessions as qs, retest  # noqa: E402
+from asbot import crew, db, devboard as dv, qa, qasessions as qs, retest, signoff  # noqa: E402
 from asbot.cogs import devdesk as ddmod, qa as qmod, qasessions as smod, retest as rmod  # noqa: E402
 
 KIAN, DALZ = 1324764902451314698, 1085493941853503539
@@ -31,7 +31,8 @@ def fresh():
     qs.tables()
     crew.tables()
     retest.tables()
-    for t in ("dev_items", "fix_checks", "qa_bugs", "qa_log", "qa_sessions", "crew", "kv", "hq_work"):
+    signoff.tables()
+    for t in ("dev_items", "fix_checks", "qa_bugs", "qa_log", "qa_sessions", "crew", "kv", "hq_work", "signoffs"):
         db.run(f"DELETE FROM {t}")
     db.run("DELETE FROM sqlite_sequence WHERE name IN ('dev_items', 'fix_checks', 'qa_bugs', 'qa_sessions')")
     for uid, rank in ((SENIOR, "senior"), (A, "junior"), (B, "trainee")):
@@ -57,6 +58,12 @@ def words(view) -> str:
     return "\n".join(getattr(c, "content", "") or "" for c in view.walk_children())
 
 
+def tested(i, uid, passed, note="", device="", session_id=None, signer=SENIOR):
+    """Tested by one person, signed by another."""
+    c = retest.record(i, uid, passed, note, device, session_id)
+    return retest.finish(c["id"], signer)
+
+
 # ---------- the rules ----------
 def test_ready_makes_one_check_and_back_drops_it():
     fresh()
@@ -75,7 +82,7 @@ def test_ready_makes_one_check_and_back_drops_it():
     retest.on_status(i)
     dv.set_status(i, "shipped", None)
     assert retest.on_status(i) is None and retest.waiting_for(i), "shipped: it is tested in the live game"
-    assert retest.where(dv.get(i)) == "live in the game"
+    assert retest.where(dv.get(i)) == "live game"
 
 
 def test_only_bugs_and_ideas_are_tested():
@@ -102,12 +109,17 @@ def test_who_may_test():
     assert retest.block(None, A, 1)
 
 
-def test_pass_and_fail_and_rounds():
+def test_two_names_on_every_fix():
     fresh()
     i = bug()
     c = retest.record(i, A, True, "  closes   every time ", "Mobile")
-    assert c["state"] == "pass" and c["note"] == "closes every time" and c["device"] == "Mobile"
-    assert retest.tested(i) and "it works" in retest.line(i) and f"<@{A}>" in retest.line(i)
+    assert c["state"] == "tested" and c["result"] == "pass" and c["note"] == "closes every time" and c["device"] == "Mobile"
+    assert not retest.tested(i) and "Waiting for a Senior's signature" in retest.line(i), "one name is not enough"
+    assert retest.waiting_for(i) is None and "Somebody tested this one already" in retest.block(dv.get(i), B, 1)
+    assert retest.on_status(i) is None and retest.ready_split() == (0, 0) and retest.to_sign() == 1
+    c = retest.finish(c["id"], SENIOR)
+    assert c["state"] == "pass" and retest.tested(i) and f"Signed by <@{SENIOR}>" in retest.line(i)
+    assert "it works" in retest.line(i) and f"<@{A}>" in retest.line(i)
     assert retest.on_status(i) is None, "an edit after the test never asks for a second test"
     assert retest.ready_split() == (1, 0)
     dv.set_status(i, "doing", KIAN)
@@ -116,13 +128,16 @@ def test_pass_and_fail_and_rounds():
         dv.set_status(i, "ready", KIAN)
         assert retest.on_status(i) == "new", "Ready again = tested again"
     assert retest.waiting_for(i)["round"] == 2 and not retest.tested(i)
-    c = retest.record(i, B, False, "opens again after 2 seconds", "Xbox")
+    c = tested(i, B, False, "opens again after 2 seconds", "Xbox")
     assert c["state"] == "fail" and c["device"] == "", "an unknown device is left out"
     assert "Still broken" in retest.line(i) and retest.last_fail(i)["note"] == "opens again after 2 seconds"
-    assert retest.counts() == {"wait": 0, "pass": 1, "fail": 1}
+    assert retest.counts() == {"wait": 0, "tested": 0, "pass": 1, "fail": 1}
     j = bug(title="Tug won't move", ready=False)
     dv.set_status(j, "ready", KIAN)
     assert retest.record(j, A, True)["round"] == 1, "tested from a QA card before it had a check: it gets one"
+    retest.on_status(j)
+    dv.set_status(j, "doing", KIAN)
+    assert retest.on_status(j) == "dropped" and retest.to_sign() == 0, "back with the devs: nothing left to sign"
 
 
 def test_sessions_take_fixes_and_give_them_back():
@@ -133,10 +148,12 @@ def test_sessions_take_fixes_and_give_them_back():
     assert retest.ids_in(lines + ["Free flying", "- dev 99 thing", f"DEV-{a} again"]) == [c, a, b, 99]
     assert retest.take([a, b, 99], 5) == [a, b] and retest.take([a], 6) == [], "another session has it"
     bd = retest.board()
-    assert [p[1]["id"] for p in bd["wait"]] == [c] and [p[1]["id"] for p in bd["session"]] == [a, b]
+    assert [p[1]["id"] for p in bd["wait"]] == [c, a, b] and [p[1]["id"] for p in bd["session"]] == [a, b]
+    assert [p[1]["id"] for p in retest.take_pack(B, 1, session_id=5)] == [a, b], "in that session: its own list first"
+    retest.let_go(B)
     assert retest.checklist() == [f"DEV-{c} Lights stay on"], "only what no session has yet"
     assert retest.line(a) == "On the checklist of test session #5."
-    retest.record(a, A, True, session_id=5)
+    tested(a, A, True, session_id=5)
     assert retest.mark_line(lines[1], 5) == f"~~DEV-{a} Cargo door won't close~~ **works**"
     assert retest.mark_line(lines[2], 5) == lines[2] and retest.mark_line("Free flying", 5) == "Free flying"
     assert retest.testers(5) == [A] and [(x["state"], i["id"]) for x, i in retest.of_session(5)] == [("pass", a),
@@ -144,19 +161,45 @@ def test_sessions_take_fixes_and_give_them_back():
     assert retest.release(5) == 1 and [p[1]["id"] for p in retest.board()["wait"]] == [c, b]
 
 
-def test_next_fix_for_a_tester():
+def test_a_pack_is_up_to_five_that_belong_together():
     fresh()
     a, b, c = bug(priority=3), bug(title="Tug won't move", priority=1), bug(title="Lights stay on", owner=DALZ)
-    assert retest.next_for(A, 1)[1]["id"] == b, "the most urgent first"
-    assert retest.next_for(A, 1, after=b)[1]["id"] == a and retest.next_for(A, 1, after=c)[1]["id"] == b
-    assert [p[1]["id"] for p in retest.queue_for(DALZ, 99)] == [b, a], "never your own fix"
-    retest.take([a], 9)
-    assert [p[1]["id"] for p in retest.queue_for(A, 1)] == [b, c, a], "a session's list is a plan, not a lock"
-    assert [p[1]["id"] for p in retest.queue_for(A, 1, 9)] == [a, b, c], "in that session: its own list first"
-    assert retest.next_for(OUTSIDER, 0) is None
-    for i in (a, b, c):
-        retest.record(i, A, True)
-    assert retest.next_for(A, 1) is None
+    for i, area in ((a, "Ground crew"), (b, "Ground crew"), (c, "Airport")):
+        dv.set_area(i, area, KIAN)
+    got = [p[1]["id"] for p in retest.take_pack(A, 1)]
+    assert sorted(got) == [a, b], "the worst one decides, the rest is about the same part of the game"
+    assert [p[1]["id"] for p in retest.take_pack(A, 1)] == got, "what they hold comes first"
+    assert [p[1]["id"] for p in retest.take_pack(B, 1)] == [c], "nobody gets a fix somebody else holds"
+    assert retest.take_pack(DALZ, 99) == [] and len(retest.board()["now"]) == 3
+    pack = retest.held(A)[0][0]["pack"]
+    retest.record(a, A, True, "fine twice")
+    assert not retest.pack_done(A, pack) and len(retest.pack_of(A, pack)) == 2
+    retest.cant(b, A)
+    assert retest.pack_done(A, pack) and retest.held(A) == [], "could not test the last one: the pack is done"
+    assert retest.take_pack(A, 1) == [], "and that one is not shown to them again"
+    retest.let_go(B)
+    assert sorted(p[1]["id"] for p in retest.free_for(B, 1)) == [b, c]
+    assert [p[1]["id"] for p in retest.take_pack(B, 1, only=c)] == [c], "one certain fix from the menu"
+    with mock.patch.object(db, "now", return_value=db.now() + 49 * 3600):
+        retest.waiting()
+        assert retest.held(B) == [], "two days without a result: back on the board"
+    dv.set_priority(b, 3, KIAN)
+    for n in range(7):
+        i = bug(title=f"Seat number {n} clips")
+        dv.set_area(i, "Aircraft", KIAN)
+        dv.set_priority(i, 1, KIAN)
+    dv.set_status(i, "shipped", None)
+    assert len(retest.take_pack(B, 1)) == 5, "never more than 5"
+    retest.let_go(B)
+    assert i not in [p[1]["id"] for p in retest.take_pack(B, 1)], "live and test game are never in one pack"
+
+
+def test_only_couldnt_test_is_no_task():
+    fresh()
+    bug()
+    c, item = retest.take_pack(A, 1)[0]
+    retest.cant(item["id"], A)
+    assert not retest.pack_done(A, c["pack"]), "nothing was tested, so nothing counts"
 
 
 def test_sweep_and_old_reports():
@@ -198,7 +241,7 @@ def cogs(thread=None):
         c.hq = lambda: None
     dd.refresh_item, dd.post_item, dd.mark = mock.AsyncMock(), mock.AsyncMock(), mock.Mock()
     qc.refresh, rt.mark = mock.AsyncMock(), mock.Mock()
-    return NS(dd=dd, rt=rt, qc=qc, sess=sess, user=user, bot=bot)
+    return NS(dd=dd, rt=rt, qc=qc, sess=sess, user=user, bot=bot, table=table)
 
 
 def qa_bug(item_id, state="fixed", repro=()):
@@ -208,6 +251,15 @@ def qa_bug(item_id, state="fixed", repro=()):
     return r["id"]
 
 
+def sign(k, uid=SENIOR, n=1):
+    """The Senior signs what waits (the way cogs/signoff.py does it)."""
+    rows = signoff.queue(uid)
+    assert len(rows) == n, [r["title"] for r in rows]
+    for r in rows:
+        assert signoff.sign(r["id"], uid) is None
+        asyncio.run(k.rt.signed_fix(signoff.get(r["id"]), uid))
+
+
 def test_it_works_reaches_the_dev_card_and_the_qa_bug():
     fresh()
     th = NS(send=mock.AsyncMock())
@@ -215,15 +267,20 @@ def test_it_works_reaches_the_dev_card_and_the_qa_bug():
     i = bug()
     dv.set_thread(i, 4242)
     b1, b2 = qa_bug(i), qa_bug(i, "devs")
+    assert asyncio.run(k.rt.verdict(i, k.user(A), True, "closes every time", "Mobile")) is None
+    assert qa.get(b1)["state"] == "fixed" and not retest.tested(i) and not th.send.called, "nothing moves without a Senior"
+    assert len(crew.active_days(A, crew.this_week())) == 1, "the day counts when it is handed in"
+    assert signoff.queue(A) == [] and signoff.queue(B) == []
+    row = signoff.queue(SENIOR)[0]
+    assert "It works" in row["body"] and "Mobile" in row["body"] and "closes every time" in row["body"]
     with mock.patch.object(qmod.points, "award") as award:
-        assert asyncio.run(k.rt.verdict(i, k.user(A), True, "closes every time", "Mobile")) is None
+        sign(k)
     assert retest.tested(i) and dv.get(i)["status"] == "ready", "it stays Ready until the update"
     assert qa.get(b1)["state"] == "verified" and qa.get(b1)["verified_by"] == A
     assert qa.get(b2)["state"] == "fixed", "a bug that joined later now waits for its own re-test"
-    assert db.one("SELECT kind FROM hq_work WHERE ref='retest:1'")["kind"] == "qa"
     assert k.dd.refresh_item.await_count >= 1 and k.qc.refresh.await_count >= 1 and k.rt.mark.called
     text = th.send.call_args.args[0]
-    assert "it works" in text and f"<@{A}>" in text and "on Mobile" in text and "closes every time" in text
+    assert "it works" in text and f"<@{A}>" in text and "on Mobile" in text and f"Signed by <@{SENIOR}>" in text
     assert not k.user(KIAN).send.called and not award.called, "no DM for good news; nobody had reproduced it"
     forum = NS(available_tags=[NS(name=n, id=n) for n in ("Bug", "Ready", "Ground crew", "Tested", "P1", "Mobile")])
     assert [t.name for t in k.dd.tags_for(forum, dv.get(i))] == ["Bug", "Ready", "Ground crew", "Tested"]
@@ -239,10 +296,13 @@ def test_still_broken_goes_back_with_the_testers_words():
     b1 = qa_bug(i)
     files = [object()]
     assert asyncio.run(k.rt.verdict(i, k.user(A), False, "it opens again after 2 seconds", "PC", files)) is None
+    assert th.send.call_args.kwargs["files"] == files, "the clip is in the dev post at once"
+    assert dv.get(i)["status"] == "ready"
+    sign(k)
     item = dv.get(i)
     assert item["status"] == "doing" and "it opens again after 2 seconds" in item["reason"]
     assert qa.get(b1)["state"] == "devs" and retest.waiting_for(i) is None and retest.last_fail(i)["by_id"] == A
-    assert "still broken" in th.send.call_args.args[0] and th.send.call_args.kwargs["files"] == files
+    assert "still broken" in th.send.call_args.args[0]
     dm = k.user(KIAN).send.call_args.kwargs["embed"]
     assert "Still broken" in dm.title and "opens again" in dm.description and "Doing" in dm.description
     assert "Still broken" in retest.line(i) and "Still broken" in words(ddmod.item_view(item))
@@ -252,8 +312,47 @@ def test_still_broken_goes_back_with_the_testers_words():
     retest.open_check(old["id"], "the test build")
     k.dd.post_item.reset_mock()
     assert asyncio.run(k.rt.verdict(old["id"], k.user(A), False, "still clips on the ATR", "PC")) is None
+    sign(k)
     assert dv.get(old["id"])["status"] == "new" and k.dd.post_item.await_args.args == (old["id"],)
     assert [r["id"] for r in dv.queue()] == [i, old["id"]], "both are bugs to fix again"
+
+
+def test_a_senior_sends_a_test_back():
+    fresh()
+    k = cogs(NS(send=mock.AsyncMock()))
+    i = bug()
+    retest.take_pack(A, 1)
+    asyncio.run(k.rt.verdict(i, k.user(A), True, "works fine for me", "PC"))
+    assert crew.finished(A) == 1
+    r = signoff.queue(SENIOR)[0]
+    assert signoff.send_back(r["id"], SENIOR, "Which gate? Try it twice.") is None
+    asyncio.run(k.rt.back_fix(signoff.get(r["id"]), SENIOR, "Which gate? Try it twice."))
+    assert [p[1]["id"] for p in retest.held(A)] == [i] and retest.take_pack(B, 1) == [], "the same tester does it again"
+    card = words(rmod.pack_view(A, retest.held(A)))
+    assert "Sent back: Which gate? Try it twice." in card
+    asyncio.run(k.rt.verdict(i, k.user(A), True, "gate 4, twice, works", "PC"))
+    r = signoff.queue(SENIOR)[0]
+    assert signoff.send_back(r["id"], SENIOR, "empty", void=True) is None
+    asyncio.run(k.rt.back_fix(signoff.get(r["id"]), SENIOR, "empty"))
+    assert crew.active_days(A, crew.this_week()) == [] and crew.finished(A) == 0, "empty or fake: the day is gone"
+    assert retest.held(A) == [] and [p[1]["id"] for p in retest.take_pack(B, 1)] == [i], "somebody else tests it"
+    assert retest.free_for(A, 1) == []
+
+
+def test_a_wrong_signature_is_noticed():
+    fresh()
+    k = cogs(NS(send=mock.AsyncMock()))
+    i = bug()
+    asyncio.run(k.rt.verdict(i, k.user(A), True, "works fine for me", "PC"))
+    sign(k)
+    first = signoff.last("fix", "check:1")
+    with mock.patch.object(db, "now", return_value=db.now() + 3600):
+        dv.set_status(i, "doing", KIAN)
+        dv.set_status(i, "ready", KIAN)
+        retest.on_status(i)
+        asyncio.run(k.rt.verdict(i, k.user(B), False, "it still opens again", "PC"))
+        sign(k)
+    assert signoff.get(first["id"])["wrong"] == 1, "signed as working, and it came back broken"
 
 
 def test_a_session_sees_its_results():
@@ -268,6 +367,7 @@ def test_a_session_sees_its_results():
     qs.due(qs.get(s)["start"] + 1)
     assert qs.here(s, A) is None
     asyncio.run(k.rt.verdict(a, k.user(A), True, session_id=s))
+    sign(k)
     assert k.sess.refresh.await_args.args == (s,), "the session's card shows the result"
     assert "**works**" in smod.checklist_text(qs.get(s))
     d = qs.debrief(s)
@@ -278,71 +378,91 @@ def test_a_session_sees_its_results():
     assert "Fixes tested (1 of 2)" in text and "**works**" in text and "**not tested**" in text
 
 
-def test_the_board_and_the_task_card():
+def test_the_board_and_the_pack_card():
     fresh()
     body = ("**What the player said**\n> The cargo door stays open\n**Player:** someone (`123`)\n"
             "**Code check (11 Dec):** still there\n**Where in the code:** Air.Doors")
     i = bug(body=body, test="1. Open the cargo door.\n2. Press Close.", device="Mobile")
     with mock.patch.object(rmod.cards, "art", return_value="board_qa_test"):
         v = rmod.board_view()
-    assert ids(v) == ["asbot:rtb:next:0", "asbot:qss:plan", "asbot:help:testboard", "asbot:rtp"]
-    assert f"**DEV-{i}** Cargo door won't close" in words(v) and "To test: 1" in words(v)
-    opt = rmod.pick_options()[0]
-    assert opt.value == str(i) and "Ground crew · Mobile · in the next update" in opt.description
-    t = rmod.task_view(retest.waiting_for(i), dv.get(i))
-    assert ids(t) == [f"asbot:rtk:{a}:{i}:0" for a in ("pass", "fail", "skip")]
+    assert ids(v) == ["asbot:rtb:next:0"], "one button, nothing else to understand"
+    assert "**1** fix waits for a test" in words(v)
+    t = rmod.pack_view(A, retest.take_pack(A, 1))
+    assert ids(t) == [f"asbot:rtk:do:{i}:0", "asbot:rtk:stop:0:0"]
     w = words(t)
-    assert "The cargo door stays open" in w and "2. Press Close." in w and "Area: **Ground crew · Mobile**" in w
+    assert "The cargo door stays open" in w and "2. Press Close." in w and "test game" in w
     assert "Code check" not in w and "Air.Doors" not in w and "someone" not in w, "testers never see the code notes"
-    retest.record(i, A, True)
+    tested(i, A, True)
     with mock.patch.object(rmod.cards, "art", return_value="board_qa_test"):
         v = rmod.board_view()
-    assert "asbot:rtp" not in ids(v) and "Nothing waits for a test" in words(v) and "1 passed" in words(v)
+    assert "Nothing waits for a test" in words(v)
 
 
-def inter(uid, k):
+def inter(uid, k, private=False):
+    """A press. private=True: pressed on a private card, so that card changes in place."""
+    done = {"v": False}
+
+    async def defer(**kw):
+        done["v"] = True
     return NS(user=k.user(uid), client=k.bot, guild_id=1,
-              response=NS(send_message=mock.AsyncMock(), send_modal=mock.AsyncMock(), defer=mock.AsyncMock(),
-                          edit_message=mock.AsyncMock()),
+              message=NS(flags=NS(components_v2=True, ephemeral=True)) if private else None,
+              response=NS(send_message=mock.AsyncMock(), send_modal=mock.AsyncMock(), defer=defer,
+                          edit_message=mock.AsyncMock(), is_done=lambda: done["v"]),
               followup=NS(send=mock.AsyncMock()), edit_original_response=mock.AsyncMock())
 
 
-def test_buttons_and_the_result_form():
+def fill(m, what, note, device="PC"):
+    if m.pick is not None:
+        m.pick._value = what
+    m.note._value = note
+    m.device._values = [device]
+    return m
+
+
+def test_one_card_from_start_to_hand_in():
     fresh()
     k = cogs(NS(send=mock.AsyncMock()))
-    a, b = bug(), bug(title="Tug won't move")
+    a, b = bug(), bug(title="Cargo door flickers")
+    for i in (a, b):
+        dv.set_area(i, "Ground crew", KIAN)
     it = inter(OUTSIDER, k)
     asyncio.run(rmod.TestButton(0).callback(it))
-    assert "QA team" in it.response.send_message.call_args.args[0]
+    assert "Quality Assurance" in it.response.send_message.call_args.args[0]
     it = inter(A, k)
     asyncio.run(rmod.TestButton(0).callback(it))
-    assert f"asbot:rtk:pass:{a}:0" in ids(it.response.send_message.call_args.kwargs["view"])
-    it = inter(A, k)
-    asyncio.run(rmod.TaskButton("skip", a, 0).callback(it))
-    assert f"asbot:rtk:pass:{b}:0" in ids(it.response.edit_message.call_args.kwargs["view"]), "Another one"
-    it = inter(KIAN, k)
-    asyncio.run(rmod.TaskButton("pass", a, 0).callback(it))
-    assert "You fixed this one" in it.response.send_message.call_args.args[0] and not it.response.send_modal.called
-    it = inter(A, k)
-    asyncio.run(rmod.TaskButton("fail", a, 0).callback(it))
+    v = it.response.send_message.call_args.kwargs["view"]
+    assert ids(v) == [f"asbot:rtk:do:{a}:0", f"asbot:rtk:do:{b}:0", "asbot:rtk:stop:0:0"] and "these 2 fixes" in words(v)
+    it = inter(KIAN, k, private=True)
+    asyncio.run(rmod.TaskButton("do", a, 0).callback(it))
+    assert not it.response.send_modal.called, "never your own fix"
+    it = inter(A, k, private=True)
+    asyncio.run(rmod.TaskButton("do", a, 0).callback(it))
     m = it.response.send_modal.call_args.args[0]
-    assert isinstance(m, rmod.ResultModal) and m.proof is not None and m.note.min_length == 10 and not m.passed
-    m.note._value = "the door opens again"
-    it = inter(A, k)
-    asyncio.run(m.on_submit(it))
-    assert dv.get(a)["status"] == "doing" and retest.last_fail(a)["note"] == "the door opens again"
-    done = it.edit_original_response.call_args.kwargs["view"]
-    assert "Saved: still broken" in words(done) and ids(done) == [f"asbot:rtk:skip:{a}:0"], "one more waits"
-    ok = rmod.ResultModal(k.rt, dv.get(b), True)
-    assert ok.proof is None and ok.note.required is False
-    ok.note._value = ""
-    it = inter(A, k)
-    asyncio.run(ok.on_submit(it))
-    done = it.edit_original_response.call_args.kwargs["view"]
-    assert retest.tested(b) and "Saved: it works" in words(done) and ids(done) == [], "nothing else to test"
-    it = inter(A, k)
+    assert isinstance(m, rmod.ResultModal) and m.note.min_length == 10
+    assert [o.value for o in m.pick.options] == ["pass", "fail", "cant"]
+    it = inter(A, k, private=True)
+    asyncio.run(fill(m, "fail", "the door opens again").on_submit(it))
+    v = it.edit_original_response.call_args.kwargs["view"]
+    assert "Saved. A Senior signs it." in words(v) and ids(v) == [f"asbot:rtk:do:{b}:0", "asbot:rtk:stop:0:0"]
+    assert "Handed in: still broken" in words(v) and retest.to_sign() == 1
+    assert crew.active_days(A, crew.this_week()) == [], "half a pack is no finished task yet"
+    desk = NS(open=mock.AsyncMock())
+    k.table["Desk"] = desk
+    it = inter(A, k, private=True)
+    asyncio.run(fill(rmod.ResultModal(k.rt, dv.get(b), None, uid=A), "pass", "closes every time").on_submit(it))
+    assert desk.open.await_args.args[1].startswith("Handed in."), "the pack is done: back to My Desk"
+    assert len(crew.active_days(A, crew.this_week())) == 1 and crew.finished(A) == 1
+    it = inter(B, k, private=True)
     asyncio.run(rmod.TestButton(0).callback(it))
-    assert "Nothing to test" in words(it.response.send_message.call_args.kwargs["view"])
+    assert desk.open.await_args.args[1] == "No fix waits for you right now."
+    c = bug(title="Lights stay on")
+    it = inter(B, k, private=True)
+    asyncio.run(rmod.TestButton(0).callback(it))
+    asyncio.run(fill(rmod.ResultModal(k.rt, dv.get(c), None, uid=B), "cant", "I have no phone").on_submit(inter(B, k, True)))
+    assert retest.free_for(B, 1) == [] and crew.finished(B) == 0 and [p[1]["id"] for p in retest.free_for(A, 1)] == [c]
+    retest.take_pack(A, 1)
+    asyncio.run(rmod.TaskButton("stop", 0, 0).callback(inter(A, k, True)))
+    assert retest.held(A) == [] and desk.open.await_args.args[1] == "The rest is back on the board."
 
 
 def test_the_qa_bug_card_takes_the_same_road():
@@ -354,12 +474,12 @@ def test_the_qa_bug_card_takes_the_same_road():
     it = inter(A, k)
     asyncio.run(qmod.QAButton("works", b1).callback(it))
     m = it.response.send_modal.call_args.args[0]
-    assert isinstance(m, rmod.ResultModal) and m.passed and m.card is False
-    m.note._value = ""
+    assert isinstance(m, rmod.ResultModal) and m.passed and m.card is False and m.pick is None
     it = inter(A, k)
-    asyncio.run(m.on_submit(it))
+    asyncio.run(fill(m, None, "closes every time").on_submit(it))
+    assert it.followup.send.call_args.args[0] == "Saved. A Senior signs it now." and qa.get(b1)["state"] == "fixed"
+    sign(k)
     assert qa.get(b1)["state"] == "verified" and retest.tested(i) and retest.latest(i)["by_id"] == A
-    assert it.followup.send.call_args.args[0] == "Thanks for re-testing!"
     # the developer who fixed it can't, and without the test board the old road still works
     j = bug(title="Tug won't move")
     b2 = qa_bug(j)

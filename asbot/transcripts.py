@@ -13,14 +13,13 @@ import shutil
 import discord
 
 from . import db
-from .core import disk_ok, embed, is_staff, log
+from .core import disk_ok, embed, log
 from .paths import DATA
 
 FILES = DATA / "data" / "attachments"
 FILE_BUDGET = 25_000_000            # per ticket
 FILES_TOTAL = 200_000_000           # all tickets; + 80 MB log image copies (modlog) leaves room on the 500 MB volume
 PAGE_CHARS = 3600
-KIND_ICON = {"member": "👤", "staff": "🛠️", "note": "🔒", "bot": "🤖"}
 
 db.conn().executescript("""
 CREATE TABLE IF NOT EXISTS ticket_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL,
@@ -108,10 +107,9 @@ def pages(tid: int) -> list[str]:
     out, cur = [], ""
     for m in messages(tid):
         files = json.loads(m["files"])
-        line = (f"{KIND_ICON.get(m['kind'], '•')} **{m['who']}** · <t:{int(m['ts'])}:t>"
-                + (" · staff note" if m["kind"] == "note" else "") + "\n"
+        line = (f"**{m['who']}** <t:{int(m['ts'])}:t>" + (" (only staff saw this)" if m["kind"] == "note" else "") + "\n"
                 + (m["content"].replace("\n", "\n> ").join(["> ", ""]) if m["content"] else "")
-                + (f"\n📎 {len(files)} file(s)" if files else "") + "\n")
+                + (f"\n-# {len(files)} picture{'s' if len(files) != 1 else ''}" if files else "") + "\n")
         if len(cur) + len(line) > PAGE_CHARS and cur:
             out.append(cur)
             cur = ""
@@ -166,7 +164,7 @@ class Viewer(discord.ui.View):
     def body(self) -> list[discord.Embed]:
         return [self.header, embed(description=self.pages[self.page], colour=discord.Colour(0x2B2D31))]
 
-    @discord.ui.button(label="◀", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Back", style=discord.ButtonStyle.secondary)
     async def prev(self, interaction: discord.Interaction, _):
         self.page -= 1
         self._sync()
@@ -176,13 +174,13 @@ class Viewer(discord.ui.View):
     async def counter(self, interaction: discord.Interaction, _):
         pass
 
-    @discord.ui.button(label="▶", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary)
     async def next(self, interaction: discord.Interaction, _):
         self.page += 1
         self._sync()
         await interaction.response.edit_message(embeds=self.body(), view=self)
 
-    @discord.ui.button(label="Screenshots", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Pictures", style=discord.ButtonStyle.primary)
     async def files(self, interaction: discord.Interaction, _):
         paths = files_of(self.tid)[:10]
         await interaction.response.send_message(
@@ -191,19 +189,19 @@ class Viewer(discord.ui.View):
 
 
 async def open_viewer(interaction: discord.Interaction, tid: int):
-    if not is_staff(interaction.user):
-        return await interaction.response.send_message("Staff only.", ephemeral=True)
-    from .cogs.tickets import summary_card, ticket   # avoid an import loop
+    from .cogs.tickets import may_read, summary_card, ticket   # avoid an import loop
     t = ticket(tid)
     if not t or t["status"] != "closed":
         return await interaction.response.send_message("No closed ticket with that number.", ephemeral=True)
+    if not may_read(interaction.user, t):
+        return await interaction.response.send_message("You can't read this one.", ephemeral=True)
     v = Viewer(tid, summary_card(t))
     await interaction.response.send_message(embeds=v.body(), view=v, ephemeral=True)
 
 
 class ViewButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:tv:(?P<id>\d+)"):
     def __init__(self, tid: int):
-        super().__init__(discord.ui.Button(label="View transcript", style=discord.ButtonStyle.secondary,
+        super().__init__(discord.ui.Button(label="Read it", style=discord.ButtonStyle.secondary,
                                            custom_id=f"asbot:tv:{tid}"))
         self.tid = tid
 
@@ -215,12 +213,13 @@ class ViewButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:tv:
         await open_viewer(interaction, self.tid)
 
 
-def pick_list(rows, placeholder: str = "Open a past ticket") -> discord.ui.View:
+def pick_list(rows, placeholder: str = "Pick one to read") -> discord.ui.View:
     """Dropdown of tickets; picking one opens the viewer."""
+    from .cogs.tickets import topic_label
     v = discord.ui.View(timeout=600)
     sel = discord.ui.Select(placeholder=placeholder, options=[
-        discord.SelectOption(label=f"{r['id']:04d} · {r['topic']}"[:100], value=str(r["id"]),
-                             description=("★" * r["rating"] if r["rating"] else "not rated"))
+        discord.SelectOption(label=f"{r['id']:04d} {topic_label(r['topic'])}"[:100], value=str(r["id"]),
+                             description=f"{r['rating']} of 5 stars" if r["rating"] else None)
         for r in rows[:25]])
 
     async def chosen(interaction: discord.Interaction):
@@ -230,9 +229,22 @@ def pick_list(rows, placeholder: str = "Open a past ticket") -> discord.ui.View:
     return v
 
 
+async def send_history(interaction: discord.Interaction, uid: int) -> None:
+    """Everything this player asked before, in one private menu."""
+    from .cogs.tickets import helps, may_read
+    if not helps(interaction.user):
+        return await interaction.response.send_message("This is for Player Support.", ephemeral=True)
+    rows = [r for r in db.q("SELECT * FROM tickets WHERE user_id=? AND status='closed' ORDER BY id DESC", uid)
+            if may_read(interaction.user, r)]
+    if not rows:
+        return await interaction.response.send_message("No older tickets.", ephemeral=True)
+    await interaction.response.send_message(f"{len(rows)} older ticket{'s' if len(rows) != 1 else ''} of <@{uid}>",
+                                            view=pick_list(rows), ephemeral=True)
+
+
 class HistoryButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:th:(?P<uid>\d+)"):
     def __init__(self, uid: int, count: int = 0):
-        super().__init__(discord.ui.Button(label=f"Past tickets ({count})" if count else "Past tickets",
+        super().__init__(discord.ui.Button(label=f"Older tickets ({count})" if count else "Older tickets",
                                            style=discord.ButtonStyle.secondary, custom_id=f"asbot:th:{uid}"))
         self.uid = uid
 
@@ -241,10 +253,4 @@ class HistoryButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:
         return cls(int(match["uid"]))
 
     async def callback(self, interaction: discord.Interaction):
-        if not is_staff(interaction.user):
-            return await interaction.response.send_message("Staff only.", ephemeral=True)
-        rows = db.q("SELECT * FROM tickets WHERE user_id=? AND status='closed' ORDER BY id DESC", self.uid)
-        if not rows:
-            return await interaction.response.send_message("No past tickets.", ephemeral=True)
-        await interaction.response.send_message(f"{len(rows)} past ticket(s) from <@{self.uid}>:",
-                                                view=pick_list(rows), ephemeral=True)
+        await send_history(interaction, self.uid)

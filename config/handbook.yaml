@@ -1,153 +1,308 @@
-# Staff HQ handbook: ONE card in #handbook with a Chapters menu + Search (asbot/handbook.py, cogs/hqguide.py).
-# {#key} = a clickable link to that HQ channel (layout/hq.yaml key). Edit here; the card updates by itself.
-# v4 text diet (Exile: "50% yap"): short bullets, one idea per line, ~60-90 words a chapter. No emojis.
-# Describe only what the bot really does. Never promise rewards.
+# The staff handbook (asbot/handbook.py reads it, cogs/hqguide.py shows it). Edit here, the bot updates by itself.
+# `book` = who a page is for. People only see their own books, a Trainee reads the pages of their department.
+# {#key} = a link to that Staff HQ channel (layout/hq.yaml).
+# Style: words a 12-year-old knows, one fact per line, at most 5 steps, no emojis, nothing Kian or Dalz must hand out.
+# A page only says what the bot really does.
+
+books:
+  everyone: {title: For everyone}
+  qa: {title: Quality Assurance}
+  support: {title: Player Support}
+  media: {title: Media & Communications}
+  senior: {title: For Seniors}
+  head: {title: For Heads}
+  livery: {title: Liveries}
 
 chapters:
+  # ---------------------------------------------------------------- for everyone
   - key: welcome
-    title: Welcome
-    what: What Staff HQ is and your first day.
+    book: everyone
+    title: How it works
+    what: One button, one thing to do.
     sections:
-      - ["What this is", "- The private server where Airport Simulator staff work.\n- Players never come here."]
-      - ["The teams", "- **Support:** helps players in tickets. Handles reports and appeals.\n- **QA** (Quality Assurance): the testers. They find bugs and check that fixes work.\n- **Content:** makes clips, pictures and posts.\n- **Developers:** Kian and Dalz. They fix the game."]
-      - ["Your first day", "- The mentor bot DMs you a setup, one step at a time (about 5 minutes).\n- It covers your profile, the Crew Agreement and your job.\n- DMs closed? It opens a private thread in {#start_here}."]
-      - ["Who to ask", "- Quick question: {#crew_room}.\n- Anything else: **Raise it** on My Desk in {#duty_board}. A real person answers."]
+      - ["Press Start", "**Start** is in {#start_here} and {#duty_board}. The bot shows you one thing to do. You do it, and it shows you the next."]
+      - ["Not now?", "Press **Something else**. There is always more than one thing."]
+      - ["Three departments", "- **Quality Assurance:** does it really work?\n- **Player Support:** did the player get an answer?\n- **Media & Communications:** does everyone know?"]
+      - ["Who makes the game", "Kian and Dalz. You never need to code."]
 
-  - key: map
-    title: Channels
-    what: Every channel in one line.
+  - key: two_names
+    book: everyone
+    title: Two names
+    what: The one rule behind everything.
     sections:
-      - ["Start", "- {#start_here}: your setup\n- {#handbook}: this handbook\n- {#crew_notices}: news"]
-      - ["Crew", "- {#crew_room}: the staff room\n- {#duty_board}: the Ops Center and My Desk"]
-      - ["QA", "- {#qa_bugs}: bugs\n- {#test_board}: fixes to test\n- {#test_sessions}: test sessions\n- {#qa_leads}: QA leaders"]
-      - ["Support", "- {#help_desk}: tickets\n- {#reports}: reports\n- {#appeals}: appeals\n- {#support_leads}: Support leaders"]
-      - ["Content", "- {#media_desk}: what you send in\n- {#media_leads}: Content leaders"]
-      - ["Control Tower", "- {#control_tower}: incidents\n- {#ops_log}: staff actions\n- {#member_log}: deleted messages"]
-      - ["Missing one?", "You only see your own team and rank. Less noise."]
+      - ["The rule", "One person does the work. Another one checks it and signs. Never the same person."]
+      - ["Why", "- Mistakes get caught before players see them.\n- Nobody carries a big decision alone."]
+      - ["What needs a second name", "- What players see, lose or get punished for.\n- A Trainee's first 3 tasks.\n- Small things don't: an answer, a question, an idea."]
+      - ["It came back?", "That's normal. Read the line, fix it, hand it in again."]
+      - ["Nobody there to sign?", "After 24 hours it goes to the Head, after 3 days to Kian and Dalz. It never passes by itself."]
 
   - key: ranks
-    title: Ranks
-    what: The ladder and who you report to.
+    book: everyone
+    title: Ranks and moving up
+    what: Four steps, the same in every department.
     sections:
-      - ["The ladder", "**Trainee → Junior → Senior → Supervisor → Head**, in every team.\nAbove them: Operations Manager, Kian, the Founders."]
-      - ["Each step", "- **Trainee:** learns with a buddy.\n- **Junior:** everyday work, alone.\n- **Senior:** hard cases, buddies Trainees.\n- **Supervisor:** leads a crew of 3-6.\n- **Head:** runs the team and its settings."]
-      - ["Your manager", "- One person, shown on My Desk.\n- A seat = your place on staff: your team and your rank.\n- Nobody in the seat above you? The next person up is your manager.\n- `/org` shows all seats."]
+      - ["The steps", "1. **Trainee** learns.\n2. **Tester, Agent or Editor** does the work.\n3. **Senior** checks it and signs.\n4. **Head** runs the department."]
+      - ["From Trainee to Staff", "- 14 days, a few tasks and a short quiz.\n- Your buddy says you're ready, your Head signs."]
+      - ["From Staff to Senior", "- 30 days and 20 finished tasks.\n- 60 days without a warning.\n- A test: find the mistakes in 5 old cases. Then Kian or Dalz signs."]
+      - ["Good to know", "Your desk shows how far you are. No rank has powers in the game."]
 
   - key: week
+    book: everyone
     title: Your week
-    what: Your goals and what counts.
+    what: Two small goals, the same for everyone.
     sections:
-      - ["Your goals", "- Set by your Head in Team Settings, the same for the whole team.\n- Usually: **3 active days** + **15 chats** in the main server + some team work.\n- My Desk ticks them off. Changes start next Monday."]
-      - ["What counts", "- **Active day:** one real piece of work (a ticket, a bug, a clip, an incident).\n- **Chat:** public channels in the main server. 1 counts per 2 minutes; deleted ones don't."]
-      - ["Green, amber, red", "- All goals = green.\n- One short = amber. No trouble.\n- A quiet week (little work came in) asks less by itself."]
-      - ["Signing on", "- Real work signs you on by itself.\n- Being signed on earns nothing: no Miles, no hours. Only work counts."]
+      - ["The goals", "- **3 days** with one finished task. 10 to 20 minutes each.\n- **15 messages** in the main server. The bot counts one every 2 minutes."]
+      - ["What counts as a task", "Everything you hand in. Signing and helping a Trainee count too."]
+      - ["What we never count", "How many bans or tickets you had. You can't make players have problems."]
+      - ["Missed it?", "- 2 weeks in a row: somebody asks how you are.\n- 4 of the last 8 weeks: your seat can end. That takes two names, never only the bot."]
+      - ["When does a day start?", "At 00:00 UTC. A week starts on Monday."]
 
-  - key: leave
-    title: Leave
-    what: School, exams, holidays. Life first.
+  - key: rules
+    book: everyone
+    title: Rules
+    what: What we always do, and never do.
     sections:
-      - ["How", "Open My Desk in {#duty_board}. Press **Take leave** and pick the days.\n- Up to 14 days: approved at once (14 days per 60).\n- 15-30 days: your Supervisor.\n- Over 30: Kian."]
-      - ["While away", "- Nothing is expected. Goals and streaks pause.\n- Back early? **I'm back** on My Desk."]
+      - ["Always", "- Be kind, also to people who aren't.\n- Be honest about your work.\n- It's yours or a friend's? Someone else signs."]
+      - ["Never", "- Share anything from Staff HQ, tickets or the test game.\n- Write to players in private for staff work.\n- Ask for passwords, ages, addresses or pictures of people.\n- Take Robux, items or favours."]
+      - ["You broke a rule?", "1. A talk.\n2. A warning. It needs two names.\n3. You're out. It needs two names.\nYou always write your side first."]
+      - ["Really bad?", "Leaks, hate, sexual messages, fake work or taking Robux: your Head pauses you at once. Then Kian or Dalz decides."]
+      - ["Not fair?", "Press **Ask for help** and pick Kian or Dalz."]
 
-  - key: training
-    title: Training
-    what: Your first weeks as a Trainee.
+  - key: safety
+    book: everyone
+    title: Emergency
+    what: When something is really wrong.
     sections:
-      - ["Your buddy", "A Senior on your team. They show you real tasks and check yours."]
-      - ["The checks", "- ID set up (time zone + Roblox)\n- Your team chapter read\n- Tasks shadowed, then tasks alone\n- Your Head's own steps and quiz, if your team has them\n- A 10-minute sign-off chat"]
-      - ["After", "All checks + 2 green weeks = Junior."]
+      - ["The red button", "**Emergency** on your desk calls Kian, Dalz and the Heads."]
+      - ["Press it for", "- danger, a threat, or anything sexual\n- a bad picture in the game: write the player's name\n- a way to cheat, or a leak"]
+      - ["And then", "Never ask for proof. Never save or send the picture. Can you see the message? Report it to Discord."]
+      - ["Somebody wants to hurt themselves", "- Write: *I'm glad you told me. Go to an adult near you now, or call your emergency number.*\n- Share findahelpline.com.\n- You're not alone in this. Tell an adult at home too."]
+      - ["Somebody is under 13", "Discord doesn't allow that. Don't say it in public. Press **Ask for help** and pick Kian or Dalz."]
 
-  - key: promotions
-    title: Promotions
-    what: How you move up.
+  - key: stay_safe
+    book: everyone
+    title: Stay safe
+    what: The rules that protect you.
     sections:
-      - ["Junior → Senior", "- Green weeks (your Head sets 4-8, usually 6 of 8)\n- Top half of your team's Miles in 3 of them\n- No warning in 60 days"]
-      - ["Supervisor, Head", "Picked from the record when a team needs one."]
-      - ["Miles", "- Real work earns Miles. They pick **Staff of the Week** (2+ kinds of work needed).\n- Miles are never prizes: no Robux, no items, no early builds."]
+      - ["Staff work is never private", "It happens in Staff HQ, in writing. Only the bot sends you DMs about it. Nobody on staff may ask you for a call, a private chat or a picture of yourself. Not your buddy, not your Head."]
+      - ["Somebody does it anyway?", "Press **Ask for help** and pick Kian or Dalz. Only that one sees it. You did nothing wrong."]
+      - ["With players", "No private talks or calls. Never share your real name, age, school or address."]
+      - ["At home", "You may always tell your parents what you do here."]
+      - ["The chat", "The bot stops spam, scams, bad words and raids by itself. You don't have to look for them."]
 
-  - key: raise
-    title: Raise it
-    what: Problems and ideas go one step up.
+  - key: stuck
+    book: everyone
+    title: Help, time off, leaving
+    what: All of it is on your desk.
     sections:
-      - ["How", "Open My Desk in {#duty_board}. Press **Raise it**.\nThe answer comes by DM."]
-      - ["Never stuck", "- No answer in 48 hours: it moves up by itself.\n- About your manager? It skips them, privately."]
+      - ["A quick question?", "Ask in {#crew_room}. Everyone helps there."]
+      - ["A problem?", "Press **Ask for help** and pick a person. No answer after a day? The bot asks if the next person may see it too."]
+      - ["Time off", "Press **More**, then **I'm away**. A holiday, an exam or just a break: you don't have to say why. Up to 14 days in 2 months: yes at once. Longer: your Head says yes first."]
+      - ["Leaving", "Press **More**, then **Leave the team**. No hard feelings. You can come back within 90 days."]
+      - ["Is somebody really staff?", "Use `/staffcheck` in the main server. The staff card shows it."]
 
-  - key: conduct
-    title: Conduct
-    what: The standard, warnings, appeals.
-    sections:
-      - ["The standard", "The 5 promises of the Crew Agreement."]
-      - ["Steps", "**Note → Warning → Final warning → Removal.** A serious case can skip steps. You hear it first."]
-      - ["Appeals", "Raise it with the person above whoever gave it."]
-      - ["Privacy", "We only ask time zone, usual hours, languages, devices. Never names, ages or countries."]
+  - key: promises
+    book: everyone
+    title: Our promises
+    what: What you said yes to.
+    from: agreement          # the Staff Agreement itself (config/hq_guide.yaml)
 
-  - key: leaving
-    title: Quiet, leaving, coming back
-    what: When life gets busy.
-    sections:
-      - ["Quiet", "- Day 5 with no work: an **All good?** DM.\n- Day 8: your Supervisor checks in.\n- Day 14: your Head decides. The bot never removes anyone by itself."]
-      - ["Resigning", "Open My Desk in {#duty_board}. Press **Resign**.\nYou can cancel any time before your last day."]
-      - ["Coming back", "- Within 90 days: `/rejoin`, no new application.\n- Only **Fired** staff wait 180 days to apply. A Head or Kian can lift it."]
-
-  - key: hiring
-    title: Hiring
-    what: How new staff join.
-    sections:
-      - ["Rounds", "A Head or Kian opens one with `/hiring open`. It shows in #now-hiring in the main server."]
-      - ["Steps", "Form (Roblox linked) → blind review → shortlist → short interview → hired → the mentor bot sets you up."]
-
+  # ---------------------------------------------------------------- Quality Assurance
   - key: qa
-    title: QA Team
-    what: Bugs, reports, severity, sessions.
+    book: qa
+    title: Your job in QA
+    what: Does it really work?
     sections:
-      - ["The job", "- QA = Quality Assurance: the testers.\n- Find bugs before players do.\n- Prove them.\n- Check the fixes."]
-      - ["A bug's life", "New → Reproduced (2 testers) → Confirmed (Senior sets severity) → With devs → Fixed → Verified."]
-      - ["Repro checks", "- Say your device and what you did.\n- Miles only when your vote matches the result."]
-      - ["Severity", "How bad a bug is:\n- **S1:** the game breaks, or an exploit.\n- **S2:** a big feature is broken.\n- **S3:** a small problem.\n- **S4:** it only looks wrong."]
-      - ["Testing fixes", "- {#test_board} shows every fix that waits.\n- **Test a fix**, try it in the game.\n- **It works** or **Still broken**. Still broken goes back to the developers with your words."]
-      - ["Sessions", "Join in {#test_sessions}, press **I'm here** while it's live, test, log bugs."]
+      - ["What you do", "- Test every fix before it counts as fixed.\n- Make bugs happen again, so the developers can fix them.\n- Try new things before players get them."]
+      - ["Who may do what", "- **Trainee:** tests with a buddy.\n- **Tester:** tests and hands in the result.\n- **Senior:** signs that a fix works and that a bug is real.\n- **Head:** runs the department."]
+      - ["Never", "- Sign your own test.\n- Say *it works* when you didn't try it.\n- Say yes to a livery. Only Kian and Dalz do that."]
 
+  - key: qa_fix
+    book: qa
+    title: Test a fix
+    what: The developers say it's fixed. Is it?
+    sections:
+      - ["Steps", "1. Read what was broken and where to test it.\n2. Do the steps twice. Then try another plane or airport.\n3. Press **It works** or **Still broken**.\n4. Write your device and what you saw. A Senior signs it."]
+      - ["Can't test it?", "Press **Couldn't test**. That's fine, someone else gets it."]
+      - ["It was on a phone?", "Then somebody has to try it on a phone."]
+      - ["A good note", "- **Bad:** works\n- **Good:** iPhone. Landed at La Palma and put the stairs at the front door. The task was done right away. Did it twice."]
+
+  - key: qa_bug
+    book: qa
+    title: Prove a bug
+    what: Make it happen again, so it can be fixed.
+    sections:
+      - ["Steps", "1. Use the same plane, airport and device.\n2. Do the steps and count: 3 of 3 tries, or 1 of 5.\n3. It happens? Press **It happens for me too**. A picture or clip helps a lot.\n4. It doesn't? Press **Not for me** and write what you tried."]
+      - ["How bad is it?", "- **1:** the game breaks.\n- **2:** a big thing doesn't work.\n- **3:** a small problem.\n- **4:** it only looks wrong.\nYou say what you think, a Senior signs it."]
+      - ["Found a new one?", "Press **Report a bug** in {#qa_bugs}. Say where, the steps, and what you saw."]
+      - ["A way to cheat?", "Never post it. Press **Emergency**."]
+
+  - key: qa_round
+    book: qa
+    title: Full test round
+    what: One whole flight, so nothing breaks without us knowing.
+    sections:
+      - ["How", "The bot picks the plane and the airport nobody tried for the longest time."]
+      - ["Look at each one", "1. Boarding and bags\n2. Fuel and pushback\n3. Engines and taxi\n4. Take-off and landing\n5. Parking and unloading"]
+      - ["Something is wrong?", "Pick that on the form. The bot makes a bug report of it."]
+
+  # ---------------------------------------------------------------- Player Support
   - key: support
-    title: Support Team
-    what: Tickets, reports, appeals, incidents.
+    book: support
+    title: Your job in Support
+    what: Did the player get an answer?
     sections:
-      - ["The job", "- Help players in tickets.\n- Handle reports and appeals.\n- Keep the server safe."]
-      - ["Tickets", "- **Take next** in {#help_desk}. Type in the post; the bot sends it.\n- Start with `//` for a staff-only note."]
-      - ["Good replies", "- Under 2 hours, friendly, short.\n- A fast reply only earns Miles when the ticket closes well."]
-      - ["Bugs", "- A game bug in a ticket: press **Send to devs**. The bot writes the report.\n- #ideas is for ideas only. The bot sends a bug report there to a ticket.\n- The bot missed one? Right-click a message in the post > **Apps** > **Not an idea: bug report**."]
-      - ["Reports + appeals", "{#reports}: proof, act, close. {#appeals}: Senior and up, never your own punishment."]
-      - ["Incidents", "{#control_tower}: **Claim**, act, **Resolve** with one line."]
+      - ["What you do", "- Answer tickets.\n- Answer questions in the main chat.\n- Write back to people with an idea.\n- Keep the Help Center right."]
+      - ["Who may do what", "- **Trainee:** answers with a buddy.\n- **Agent:** answers and closes tickets.\n- **Senior:** signs long time-outs and new answers, and asks for a ban.\n- **Head:** signs bans."]
+      - ["Never", "- Promise a date, a refund or a new plane.\n- Decide about a friend, or somebody you argue with.\n- Look for trouble in the chat. The bot does that."]
 
-  - key: content
-    title: Content Team
-    what: What we make and how to submit.
+  - key: support_ticket
+    book: support
+    title: Answer a ticket
+    what: From "help" to "it works, thanks".
     sections:
-      - ["The job", "Clips, shorts and posts that bring in new players."]
-      - ["Submitting", "Post it, then **Submit content** in {#media_desk}. A Supervisor approves; it goes to #socials."]
-      - ["Rules", "Only released things. No test builds, no Staff HQ, no private info."]
+      - ["Steps", "1. Say hi, and say their problem in your own words.\n2. Look in the Help Center.\n3. Help them, or ask one clear question.\n4. It works? Close it."]
+      - ["Careful", "All you type in a ticket goes to the player. Start with `//` and only staff see it."]
+      - ["Trainee?", "Your buddy looks at your first answers. Then the bot sends them."]
+      - ["It's a bug", "Ask which plane, airport and device. Then press **Send to QA**. The bot tells the player when it's fixed."]
+      - ["They're angry", "Answer the problem, not the anger. A good first line: *So your stairs don't count, that's annoying. Which airport was it?*"]
 
-  - key: leaders
-    title: Leading
-    what: For Supervisors, Heads and Ops.
+  - key: support_money
+    book: support
+    title: A purchase didn't arrive
+    what: You ask, Kian or Dalz fixes it.
     sections:
-      - ["Supervisors", "- Your crew: leave (15-30 days), training, a weekly check-in.\n- Cards land in your team's supervisors channel.\n- `/seat warn` for a Note or Warning."]
-      - ["Heads: Team Settings", "- `/team-settings`: weekly goals, training, quiz, promotion, hiring questions, your words.\n- Inside Kian's limits. Week changes start next Monday."]
-      - ["Records + Undo", "- `/records`: agreements, seats, warnings, incidents, hiring, settings.\n- `/undo`: removals and promotions (7 days), warnings (30), leave decisions (15 min).\n- `/lift`: let someone apply again early."]
-      - ["Removing someone", "`/seat remove` asks why. Only **Fired** starts the 180-day wait."]
+      - ["Steps", "1. Say sorry for the trouble.\n2. Ask for their Roblox name, what they bought and when.\n3. Ask them to rejoin once.\n4. Still missing? Ask for a picture of it in **My Transactions** on Roblox.\n5. Press **Hand in**. It goes to Kian and Dalz."]
+      - ["No mails", "A mail shows real names and cards, often from a parent. They sent one? Ask them to delete it."]
+      - ["Never", "- Promise a refund. Only Roblox can give Robux back.\n- Ask for a password.\n- Give them something yourself."]
 
-# The grey "?" buttons. 1-2 short lines each.
+  - key: support_report
+    book: support
+    title: A report about a player
+    what: You ask, a Senior decides, the Head bans.
+    sections:
+      - ["First look", "Sexual, a threat or somebody in danger? Ask for nothing. Press **Emergency**."]
+      - ["Steps", "1. Ask who, where and what happened.\n2. It was in Discord? Hold the message (PC: right click), **Apps**, **Warn**.\n3. It was in the game? Press **Ask for help** and pick Kian or Dalz."]
+      - ["What a warning does", "It goes up by itself: a warning, 1 hour, 1 day, 7 days. From 1 day a Senior signs first."]
+      - ["It happens right now?", "Pick **1 hour now** on that form."]
+      - ["About somebody on staff?", "Press **Only Kian and Dalz**. Then only they see it."]
+
+  - key: support_ideas
+    book: support
+    title: Ideas and questions
+    what: Everyone gets one line back.
+    sections:
+      - ["An idea", "1. Read it.\n2. Write one friendly line under it.\n3. Never promise it."]
+      - ["A question in the chat", "Press **Reply** on it and answer right there. The bot counts it."]
+      - ["The same question again and again?", "Write a Help Center answer. A Senior signs it."]
+      - ["You don't know?", "Say: *Good question, I'll find out.* Then ask in {#crew_room}."]
+      - ["They want a date?", "*I can't say a date. Every update is posted in #announcements, so you'll see it there first.*"]
+
+  # ---------------------------------------------------------------- Media & Communications
+  - key: media
+    book: media
+    title: Your job in Media
+    what: Does everyone know?
+    sections:
+      - ["What you do", "- Write the patch notes for every update.\n- Make clips and pictures.\n- Find good creators."]
+      - ["Who may do what", "- **Trainee:** makes things with a buddy.\n- **Editor:** makes things and hands them in.\n- **Senior:** signs them. Then they go out.\n- **Head:** signs pings, creators and partners."]
+      - ["Never", "- Show something players don't have yet.\n- Say a date.\n- Offer Robux, items or early access."]
+
+  - key: media_news
+    book: media
+    title: Write patch notes
+    what: So players know what got better.
+    sections:
+      - ["Steps", "1. Only write what is really in the game now.\n2. Use three parts: **New**, **Better**, **Fixed**.\n3. One short line each, in words players use.\n4. Hand it in. A Senior signs, then the bot posts it."]
+      - ["A good line", "- **Bad:** fixed item 128\n- **Good:** Stairs now count when you park them a little off."]
+
+  - key: media_clip
+    book: media
+    title: Clips and pictures
+    what: Short, clear, no clutter.
+    sections:
+      - ["A clip", "1. The best part comes in the first second.\n2. 10 to 25 seconds, one idea.\n3. Few big words, easy to read on a phone.\n4. Music from the app's own library."]
+      - ["A picture", "Hide the buttons. Morning and evening light look best."]
+      - ["A player's livery", "Ask the maker first. Always write their name."]
+      - ["Something leaked?", "Don't share it, don't write about it. Press **Emergency**."]
+
+  - key: media_creator
+    book: media
+    title: Creators
+    what: Who we work with.
+    sections:
+      - ["Steps", "1. Look at their last 10 posts. Are the comments real?\n2. Is it safe for young players?\n3. Write down what you found and hand it in.\n4. The Head signs."]
+      - ["They want Robux for a video?", "Say no, and say it kindly. No items and no early access either."]
+      - ["Somebody writes *this update is trash*", "- **Good:** Thanks for telling us. What annoys you most?\n- Hate gets no answer."]
+
+  # ---------------------------------------------------------------- Seniors
+  - key: senior_sign
+    book: senior
+    title: Signing
+    what: Your name says it's right.
+    sections:
+      - ["Where", "On your desk. What players wait for comes first. Try to do it within a day."]
+      - ["Before you sign", "1. Is it clear what they did and what they saw?\n2. Not sure? Try it yourself.\n3. Press **Sign**, or **Send back** with one kind line."]
+      - ["A friend's work?", "Press **Someone else**. Your own work never comes to you."]
+      - ["Sent back twice?", "Then somebody else decides."]
+      - ["You signed something wrong?", "It happens. More than 1 in 10? Then your Head signs for 2 weeks."]
+
+  - key: senior_buddy
+    book: senior
+    title: Being a buddy
+    what: Help a Trainee get started.
+    sections:
+      - ["How", "1. Show them 2 real tasks.\n2. They do 3. You read each one.\n3. Say what was good first, then one thing to do better."]
+      - ["Where", "In writing, in Staff HQ. No calls, no private talks."]
+      - ["At the end", "The bot asks you: **Ready**, or **Needs more time**? Then the Head signs."]
+
+  # ---------------------------------------------------------------- Heads
+  - key: head_week
+    book: head
+    title: Your week as a Head
+    what: Keep things moving.
+    sections:
+      - ["Every day", "Press **Start**. What waits for your name comes first."]
+      - ["Every Monday", "The bot picks 5 finished tasks of last week. Look at them: was it done well?"]
+      - ["Your people", "Press **More**, then **My people**. You see who is here, who is away and everyone's week."]
+      - ["An emergency", "Press **I have it**, so the others know. Nobody did? It calls again after 15 minutes."]
+      - ["Away yourself?", "Press **I'm away**. Another Head signs for you."]
+
+  - key: head_update
+    book: head
+    title: The next update
+    what: Three departments, three names.
+    sections:
+      - ["The card in {#next_update}", "- **Quality Assurance:** it's tested.\n- **Player Support:** the answers are ready.\n- **Media:** the patch notes are ready."]
+      - ["Not ready?", "Press **Not yet** and say why in one line. It becomes a task."]
+      - ["Kian decides", "The card never stops an update."]
+
+  - key: head_people
+    book: head
+    title: Hiring, moving up, warnings
+    what: People decisions always have two names.
+    sections:
+      - ["New people", "1. Press **More**, then **New people**. The form opens in the main server.\n2. Two people read each form, without the name.\n3. The best ones get a try-out: up to 3 small tasks.\n4. You read the answers and hire. Everyone hears from us within 7 days."]
+      - ["Moving up", "- Trainee to Staff: the buddy says ready, you sign.\n- Staff to Senior: they pass the test, Kian or Dalz signs."]
+      - ["A warning", "You write what happened. They write their side. Another Head signs it."]
+      - ["Somebody has to go?", "You ask, Kian or Dalz signs. Really bad? Press **Pause**: their channels close at once."]
+      - ["Your own training and quiz", "Press **More**, then **My department**."]
+
+  # ---------------------------------------------------------------- Kian, Dalz and the people they pick
+  - key: livery
+    book: livery
+    title: Saying yes to a livery
+    what: Only Kian and Dalz do this.
+    sections:
+      - ["Look", "1. Does it fit the template?\n2. Can you see it clearly?\n3. Did they make it themselves?\n4. Is it clean?"]
+      - ["Always no", "- Real people\n- Politics, war or hate\n- Blood or sexual things\n- Alcohol, drugs or gambling\n- Bad words, in any language\n- Links, QR codes or other apps"]
+      - ["Not sure?", "Don't press. The other one looks at it too."]
+      - ["Something bad got through?", "Take it off at once. It's gone from every plane."]
+
+# The grey "?" on a few cards. 1 or 2 short lines each.
 help:
-  start: "Your setup comes by DM from the mentor bot. This card has the same things if you need them again."
-  agreement: "5 promises every staff member makes. **I agree** opens your team's channels."
-  profile: "When you're usually around. It fills the Ops Center forecast. Only you, your managers and Kian see it."
-  handbook: "Pick a chapter or press **Search** and ask, like *how do I take leave*."
-  board: "Updates by itself. Solid = someone was on, outline = usually on, red = nobody. **View** opens more, privately."
-  desk: "Private to you: your week's goals, what's waiting, leave, training, your ID card."
-  signon: "Real work signs you on by itself. Being signed on earns nothing; work does."
-  leave: "Up to 14 days: approved at once. 15-30: your Supervisor. Over 30: Kian."
-  id: "Drawn by the bot, always up to date. Members check real staff with `/staffcheck`."
-  raise: "Goes one step up. No answer in 48 hours = it moves up by itself."
-  view: "**My file**: your card. **Coverage**: when the team is on. Leaders: **Roster** and **Staff file**."
-  tower: "Live safety problems. **Claim**, act, **Resolve**. A solved card tidies itself away; the record stays in `/records`."
-  devdesk: "**Next bug** hands you one with its brief. **Work list** = every open item as one file. **Mark fixed** takes a pasted list of fixed items. P1 = a DM at once."
-  testboard: "Fixes the developers marked Ready. **Test a fix** gives you one: try it in the game, then **It works** or **Still broken**. Still broken goes back to the developers with your words."
+  board: "It updates by itself: who is here, what waits, and what still needs a second name."
+  tower: "Things the bot is not sure about. **Claim**, act, **Resolve**."
+  devdesk: "**Next bug** hands you one with everything about it. **Mark fixed** takes a list. A very bad one comes by DM."
+  testboard: "Every fix that waits for a test. **Test fixes** gives you up to 5 that belong together. Then a Senior signs."
+  update: "What is in the next update. Each department signs its part. It never stops an update."

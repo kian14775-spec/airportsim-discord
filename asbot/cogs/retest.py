@@ -1,128 +1,103 @@
-"""Staff HQ #test-board: every fix that waits for a QA test, on one live board. Rules + table: asbot/retest.py.
+"""Staff HQ #test-board: every fix that waits for a QA test. Rules + table: asbot/retest.py.
 
-The road (Kian, 2026-12-11: "like a proposal that goes through the ranks"):
-    Dev Desk: a developer marks an item **Ready for update**  ->  it shows here by itself (To test).
-    - **Test a fix** hands a tester the next one: what was wrong, how to test it, then **It works** / **Still broken**.
-    - The menu under it picks a certain fix.
-    - **Plan a session** (Senior QA and up): the session's checklist starts filled with what waits here, and its
-      roll-call thread has **Test a fix** too.
-    It works      -> the dev card says who tested it (tag Tested), the item's QA bugs go Verified.
-    Still broken  -> the item goes back to the developers with the tester's words (and their clip), and whoever
-                     fixed it gets one DM.
+The road (two names on every fix):
+    A developer marks an item **Ready for update**  ->  it shows on the board by itself.
+    **Test fixes** hands a tester up to 5 that belong together, on one private card. Each has its own **Hand in**:
+    It works, Still broken, or I couldn't test it, plus one line about what they did and saw.
+    A Senior signs (asbot/cogs/signoff.py). Only then something happens:
+    It works      -> the dev card says who tested and who signed (tag Tested), the item's QA bugs go Verified.
+    Still broken  -> the item goes back to the developers with the tester's words, and whoever fixed it gets one DM.
 The buttons on a QA bug card (Fixed for me / Still broken) take the same road, so there is one record of every test.
-Testers can't open the dev board: a test task carries its own text (devboard.tester_text, never the code notes).
+Testers can't open the dev board: a card carries its own text (devboard.tester_text, never the code notes).
 """
 from __future__ import annotations
 
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, devboard as dv, hqguide, opsart, qa, qasessions as qs, retest, ui
+from .. import cards, crew, db, devboard as dv, names, opsart, qa, qasessions as qs, retest, signoff, staffprofile, ui
 from ..core import channel, guarded, log
 from .qa import hq_id, level
 
 NONE = discord.AllowedMentions.none()
 BOARD, ART = "qa_test_board", "board_qa_test"
-SHOW = 8                      # lines of "To test" on the card (the menu under it holds 25)
 FILE_BYTES = 8_000_000
 
 
-def _help(topic: str):
-    from .desk import HelpButton
-    return HelpButton(topic)
-
-
-def _plan():
-    from .qasessions import PlanButton
-    return PlanButton()
-
-
-def fix_line(item, extra: str = "") -> str:
-    return f"{dv.DOT[item['priority']]} **{dv.code(item['id'])}** {item['title'][:70]}{extra}"
-
-
-def pick_options() -> list[discord.SelectOption]:
-    out = []
-    for c, i in retest.waiting()[:25]:
-        bits = [dv.area_of(i)] + ([i["device"]] if i["device"] else []) + [retest.where(i, c)]
-        out.append(discord.SelectOption(label=f"{dv.code(i['id'])} · {i['title']}"[:100], value=str(i["id"]),
-                                        description=" · ".join(bits)[:100]))
-    return out
+RESULTS = {"pass": "It works", "fail": "Still broken", "cant": "I couldn't test it"}
 
 
 def board_view() -> cards.CardView:
+    """#test-board: the picture says it all, one button starts a pack."""
     b = retest.board()
 
     def col(pairs):
         return [opsart.DevCard(dv.code(i["id"]), i["title"], i["priority"]) for _c, i in pairs]
 
-    n = len(b["wait"]) + len(b["session"])
-    art = cards.art(ART, opsart.dev_board({"To test": col(b["wait"]), "In a session": col(b["session"]),
-                                           "Passed": col(b["pass"]), "Still broken": col(b["fail"])},
+    n = len(b["wait"]) + len(b["now"])
+    art = cards.art(ART, opsart.dev_board({"To test": col(b["wait"]), "Testing now": col(b["now"]),
+                                           "To sign": col(b["sign"]), "Done this week": col(b["pass"] + b["fail"])},
                                           title="TEST BOARD", right=f"{n} to test"))
-    parts = []
-    if b["wait"]:
-        rows = [fix_line(i, f" · {dv.area_of(i)}" + (" · live" if i["status"] == "shipped" and not c["place"] else ""))
-                for c, i in b["wait"][:SHOW]]
-        more = f"\n-# + {len(b['wait']) - SHOW} more in the menu below" if len(b["wait"]) > SHOW else ""
-        parts.append(cards.section(f"To test: {len(b['wait'])}", "\n".join(rows) + more))
-    if b["session"]:
-        by: dict[int, list] = {}
-        for c, i in b["session"]:
-            by.setdefault(c["session_id"], []).append(i)
-        lines = []
-        for sid, items in by.items():
-            s = qs.get(sid)
-            name = f"**{s['title']}** (<t:{int(s['start'])}:R>)" if s else f"Session {sid}"
-            lines.append(f"{name}: " + ", ".join(dv.code(i["id"]) for i in items[:12]))
-        parts.append(cards.section(f"In a session: {len(b['session'])}", "\n".join(lines)))
-    if not n:
-        parts.append(cards.text("Nothing waits for a test.\nA fix shows here by itself when a developer marks it "
-                                "**Ready for update**."))
-    if b["pass"] or b["fail"]:
-        parts.append(cards.small(f"Last 7 days: {len(b['pass'])} passed, {len(b['fail'])} still broken."))
-    parts.append(cards.row(TestButton(0), _plan(), _help("testboard")))
-    opts = pick_options()
-    if opts:
-        parts.append(cards.row(PickSelect(opts)))
-    parts += [cards.divider(), *hqguide.guide_section("test_board", hq_id()),
-              cards.small(f"Live. Last change <t:{int(db.now())}:R>.")]
-    return cards.CardView(cards.container(*parts, banner_name=art))
+    if n:
+        text = (f"**{n}** fix{' waits' if n == 1 else 'es wait'} for a test.\nPress **Test fixes**: you get up to "
+                f"{retest.PACK}, with what to try.")
+    else:
+        text = "Nothing waits for a test. A new fix shows up here by itself."
+    return cards.CardView(cards.container(cards.title("Does it really work?", text), cards.row(TestButton(0)),
+                                          cards.small(f"Live. Last change <t:{int(db.now())}:R>."), banner_name=art))
 
 
-def task_view(c, item, sid: int = 0) -> cards.CardView:
-    """One fix to test, for one tester (private). Carries its own text: testers can't open the dev board."""
-    area = dv.area_of(item) + (f" · {item['device']}" if item["device"] else "")
-    head = [f"Area: **{area}**", f"Where: **{retest.where(item, c)}**"]
-    posts = [f"<#{b['thread_id']}>" for b in qa.by_dev_item(item["id"]) if b["thread_id"]][:2]
-    if posts:
-        head.append("The first report: " + " ".join(posts))
-    parts = [cards.title(f"{dv.code(item['id'])} · {item['title']}", "\n".join(head))]
-    what = dv.tester_text(item)
+def task_text(c, item, n: int = 0) -> str:
+    """One fix on a tester's card: what was wrong and what to try, in a few lines."""
+    num = f"{n}. " if n else ""
+    lines = [f"**{num}{item['title'][:90]}**"]
+    if c["state"] != "wait":
+        return f"~~{num}{item['title'][:90]}~~\nHanded in: {RESULTS[c['result'] or 'pass'].lower()}."
+    what = dv.tester_text(item, 180)
     if what:
-        parts.append(cards.section("What was wrong", what))
-    parts.append(cards.section("How to test", item["test"] or retest.DEFAULT_TEST))
+        lines.append("Was: " + " ".join(what.split()))
+    lines.append("Try: " + " ".join((item["test"] or "do what the report says, and see if it still goes wrong.").split())[:260])
     bad = retest.last_fail(item["id"])
     if bad is not None and bad["note"]:
-        on = f" on {bad['device']}" if bad["device"] else ""
-        parts.append(cards.section("The last test", f"Still broken{on}: “{bad['note']}”"))
-    parts += [cards.row(TaskButton("pass", item["id"], sid), TaskButton("fail", item["id"], sid),
-                        TaskButton("skip", item["id"], sid)),
-              cards.small("Try it in the game first. Your result goes to the developers.")]
-    return cards.CardView(cards.container(*parts, accent=ui.SLATE))
+        lines.append(f"-# Last time it was still broken: {bad['note'][:120]}")
+    back = signoff.last("fix", f"check:{c['id']}")
+    if back is not None and back["state"] == "back" and back["reason"]:
+        lines.append(f"-# Sent back: {back['reason'][:160]}")
+    posts = [f"<#{b['thread_id']}>" for b in qa.by_dev_item(item["id"]) if b["thread_id"]][:1]
+    if posts:
+        lines.append("-# The first report: " + posts[0])
+    return "\n".join(lines)
 
 
-def empty_view(done: str = "") -> cards.CardView:
-    return cards.CardView(cards.container(cards.title(
-        done or "Nothing to test", "No fix waits for a test right now. New ones show on the test board by themselves.")))
+def pack_view(uid: int, rows: list, notice: str = "", sid: int = 0) -> cards.CardView:
+    """The pack a tester holds: up to 5 fixes, each with its own Hand in button."""
+    if not rows:
+        return cards.CardView(cards.container(cards.title(
+            "Nothing to test", "No fix waits for you right now. New ones show up by themselves.")))
+    c0, i0 = rows[0]
+    left = sum(1 for c, _ in rows if c["state"] == "wait")
+    where = retest.where(i0, c0)
+    intro = [f"All about **{dv.area_of(i0)}**." if len(rows) > 1 else f"About **{dv.area_of(i0)}**.",
+             f"Play the **{where}**" + (" (Kian or Dalz let you in)." if where == "test game" else "."),
+             "Try it twice, then press **Hand in**."]
+    parts = [cards.small(notice) if notice else None,
+             cards.title(f"Test {'this fix' if len(rows) == 1 else f'these {len(rows)} fixes'}", "\n".join(intro))]
+    for n, (c, item) in enumerate(rows, 1):
+        parts.append(cards.divider())
+        text = task_text(c, item, n if len(rows) > 1 else 0)
+        parts.append(discord.ui.Section(text, accessory=TaskButton("do", item["id"], sid)) if c["state"] == "wait"
+                     else cards.text(text))
+    parts += [cards.divider(), cards.row(TaskButton("stop", 0, sid)),
+              cards.small(f"{left} left. A Senior signs what you hand in.")]
+    return cards.CardView(cards.container(*parts))
 
 
 # ---------- buttons + form ----------
 class TestButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:rtb:next:(?P<sid>\d+)"):
-    """**Test a fix**: on the test board (sid 0) and in a live session's roll-call thread (that session's list first)."""
+    """**Test fixes**: on the test board (sid 0) and in a live session's roll-call thread."""
 
     def __init__(self, sid: int = 0):
-        super().__init__(discord.ui.Button(label="Test a fix", style=discord.ButtonStyle.primary,
+        super().__init__(discord.ui.Button(label="Test fixes", style=discord.ButtonStyle.primary,
                                            custom_id=f"asbot:rtb:next:{sid}"))
         self.sid = sid
 
@@ -132,16 +107,11 @@ class TestButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:rtb
 
     async def callback(self, interaction: discord.Interaction):
         cog: Retest = interaction.client.get_cog("Retest")
-        uid = interaction.user.id
-        if level(uid) < 1:
-            return await interaction.response.send_message("Testing fixes is for the QA team.", ephemeral=True)
-        s = qs.get(self.sid) if self.sid else None
-        sid = self.sid if s is not None and s["state"] == "live" else 0
-        await interaction.response.send_message(view=cog.next_view(uid, sid=sid), ephemeral=True)
+        await cog.start(interaction, self.sid)
 
 
 class PickSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:rtp"):
-    """The menu on the test board: pick which fix to test (one you can test on your device)."""
+    """The old menu on the test board (one certain fix). Only old cards still have it."""
 
     def __init__(self, options: list[discord.SelectOption] | None = None):
         super().__init__(discord.ui.Select(custom_id="asbot:rtp", placeholder="Or pick which fix to test",
@@ -152,22 +122,18 @@ class PickSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:rtp
         return cls()
 
     async def callback(self, interaction: discord.Interaction):
-        uid = interaction.user.id
-        iid = int((self.item.values or ["0"])[0])
-        item = dv.get(iid) if iid else None
-        no = retest.block(item, uid, level(uid))
-        if no:
-            return await interaction.response.send_message(no, ephemeral=True)
-        await interaction.response.send_message(view=task_view(retest.waiting_for(iid), item), ephemeral=True)
+        cog: Retest = interaction.client.get_cog("Retest")
+        await cog.start(interaction, 0, only=int((self.item.values or ["0"])[0]) or None)
 
 
 class TaskButton(discord.ui.DynamicItem[discord.ui.Button],
-                 template=r"asbot:rtk:(?P<act>pass|fail|skip):(?P<id>\d+):(?P<sid>\d+)"):
-    LABELS = {"pass": ("It works", discord.ButtonStyle.success), "fail": ("Still broken", discord.ButtonStyle.danger),
-              "skip": ("Another one", discord.ButtonStyle.secondary)}
+                 template=r"asbot:rtk:(?P<act>do|stop|pass|fail|skip):(?P<id>\d+):(?P<sid>\d+)"):
+    """**Hand in** next to each fix, **Stop here** under the pack. (pass, fail and skip are on old cards only.)"""
 
     def __init__(self, act: str, iid: int, sid: int = 0):
-        label, style = self.LABELS[act]
+        act = {"pass": "do", "fail": "do", "skip": "stop"}.get(act, act)
+        label, style = {"do": ("Hand in", discord.ButtonStyle.primary),
+                        "stop": ("Stop here", discord.ButtonStyle.secondary)}[act]
         super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:rtk:{act}:{iid}:{sid}"))
         self.act, self.iid, self.sid = act, iid, sid
 
@@ -178,54 +144,54 @@ class TaskButton(discord.ui.DynamicItem[discord.ui.Button],
     async def callback(self, interaction: discord.Interaction):
         cog: Retest = interaction.client.get_cog("Retest")
         uid = interaction.user.id
-        if self.act == "skip":
-            return await interaction.response.edit_message(view=cog.next_view(uid, after=self.iid, sid=self.sid))
+        if self.act == "stop":
+            return await cog.stop(interaction)
         item = dv.get(self.iid)
         no = retest.block(item, uid, level(uid))
         if no:
-            return await interaction.response.send_message(no, ephemeral=True)
-        await interaction.response.send_modal(ResultModal(cog, item, self.act == "pass", self.sid))
+            return await cog.show_pack(interaction, uid, no)
+        await interaction.response.send_modal(ResultModal(cog, item, None, self.sid, uid=uid))
 
 
 class ResultModal(discord.ui.Modal):
-    """The tester's result: the device, and for Still broken what still goes wrong (+ a clip if they have one)."""
+    """One result. `passed` is already known on a QA bug card (card=False); else the tester picks it here."""
 
-    def __init__(self, cog: "Retest", item, passed: bool, sid: int = 0, card: bool = True):
-        super().__init__(title=f"{'It works' if passed else 'Still broken'}: {dv.code(item['id'])}")
+    def __init__(self, cog: "Retest", item, passed: bool | None, sid: int = 0, card: bool = True, uid: int = 0):
+        super().__init__(title="Hand in" if passed is None else RESULTS["pass" if passed else "fail"], timeout=1800)
         self.cog, self.iid, self.passed, self.sid, self.card = cog, item["id"], passed, sid, card
-        self.device = discord.ui.Select(options=[discord.SelectOption(label=d) for d in retest.DEVICES])
-        self.add_item(discord.ui.Label(text="What did you test on?", component=self.device))
-        self.proof = None
-        if passed:
-            self.note = discord.ui.TextInput(label="Anything to add? (optional)", required=False, max_length=300,
-                                             style=discord.TextStyle.paragraph)
-            self.add_item(self.note)
-        else:
-            self.note = discord.ui.TextInput(label="What still goes wrong?", min_length=10, max_length=300,
-                                             style=discord.TextStyle.paragraph,
-                                             placeholder="The door closes, then opens again after 2 seconds.")
-            self.proof = discord.ui.FileUpload(required=False, max_values=2)
-            self.add_item(self.note)
-            self.add_item(discord.ui.Label(text="Screenshot or clip (optional)", component=self.proof))
+        self.pick = None
+        if passed is None:
+            self.pick = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=v, value=k)
+                                                       for k, v in RESULTS.items()])
+            self.add_item(discord.ui.Label(text="Does it work?", description=item["title"][:100], component=self.pick))
+        mine = [d for d in staffprofile.get(uid)["devices"] if d in retest.DEVICES] if uid else []
+        self.device = discord.ui.Select(options=[discord.SelectOption(label=d, default=len(mine) == 1 and d == mine[0])
+                                                 for d in retest.DEVICES])
+        self.add_item(discord.ui.Label(text="What did you play on?", component=self.device))
+        self.note = discord.ui.TextInput(min_length=10, max_length=300, style=discord.TextStyle.paragraph,
+                                         placeholder="Pushed back at gate 4 twice. The tug came loose both times.")
+        self.add_item(discord.ui.Label(text="What did you do, and what did you see?", component=self.note))
+        self.proof = discord.ui.FileUpload(required=False, max_values=2)
+        self.add_item(discord.ui.Label(text="Picture or clip (if you have one)", component=self.proof))
 
     async def on_submit(self, interaction: discord.Interaction):
+        what = self.pick.value if self.pick is not None else ("pass" if self.passed else "fail")
         await interaction.response.defer()
+        if what == "cant":
+            return await self.cog.cant(interaction, self.iid)
         files = []
-        for a in list(self.proof.values or [])[:2] if self.proof is not None else []:
+        for a in list(self.proof.values or [])[:2]:
             try:
                 if a.size <= FILE_BYTES:
                     files.append(await a.to_file())
             except (discord.HTTPException, AttributeError) as e:
                 log.warning("fix test file: %s", e)
         device = (self.device.values or [""])[0]
-        err = await self.cog.verdict(self.iid, interaction.user, self.passed, str(self.note), device, files,
+        err = await self.cog.verdict(self.iid, interaction.user, what == "pass", str(self.note), device, files,
                                      self.sid or None, strict=self.card)
-        if not self.card:           # pressed on a QA bug card: that card has been redrawn
-            return await interaction.followup.send(err or "Thanks for re-testing!", ephemeral=True)
-        if err:
-            return await interaction.followup.send(err, ephemeral=True)
-        await interaction.edit_original_response(view=self.cog.done_view(self.iid, self.passed, interaction.user.id,
-                                                                         self.sid))
+        if not self.card:           # pressed on a QA bug card
+            return await interaction.followup.send(err or "Saved. A Senior signs it now.", ephemeral=True)
+        await self.cog.after_hand_in(interaction, self.iid, err)
 
 
 # ---------- the cog ----------
@@ -253,50 +219,115 @@ class Retest(commands.Cog):
         g = self.hq()
         return (channel(g, "test_board") or channel(g, "test_sessions")) if g else None
 
-    # ---------- cards ----------
-    def next_view(self, uid: int, after: int = 0, sid: int = 0) -> cards.CardView:
-        p = retest.next_for(uid, level(uid), after, sid or None)
-        if p is None:
-            return empty_view("Nothing else to test" if after else "")
-        return task_view(p[0], p[1], sid)
+    # ---------- the private pack card ----------
+    async def start(self, it: discord.Interaction, sid: int = 0, only: int | None = None, notice: str = "") -> None:
+        """**Test fixes** (board, My Desk, a session): the pack they hold, else a new one."""
+        uid = it.user.id
+        if level(uid) < 1:
+            return await it.response.send_message("Testing fixes is for Quality Assurance.", ephemeral=True)
+        if not retest.take_pack(uid, level(uid), only, sid or None):
+            desk = self.bot.get_cog("Desk")
+            if desk is not None and cards.in_place(it):
+                return await desk.open(it, "No fix waits for you right now.")
+        self.mark()
+        await self.show_pack(it, uid, notice, sid)
 
-    def done_view(self, iid: int, passed: bool, uid: int, sid: int = 0) -> cards.CardView:
-        item = dv.get(iid)
-        name = dv.code(iid) + (f" · {item['title']}" if item else "")
-        text = ("The developers see that you tested it." if passed else
-                "It is back with the developers, with your words.")
-        parts = [cards.title("Saved: it works" if passed else "Saved: still broken", f"{name}\n{text}")]
-        left = len(retest.queue_for(uid, level(uid), sid or None))
-        if left:
-            parts += [cards.row(TaskButton("skip", iid, sid)),
-                      cards.small(f"{left} more fix{'es' if left != 1 else ''} to test.")]
-        return cards.CardView(cards.container(*parts, accent=ui.SLATE))
+    async def show_pack(self, it: discord.Interaction, uid: int, notice: str = "", sid: int = 0) -> None:
+        mine = retest.held(uid)
+        rows = [x for x in retest.pack_of(uid, mine[0][0]["pack"]) if x[0]["state"] in ("wait", "tested")] \
+            if mine and mine[0][0]["pack"] else mine
+        await cards.show(it, pack_view(uid, rows or mine, notice, sid))
+
+    async def after_hand_in(self, it: discord.Interaction, iid: int, err: str | None) -> None:
+        """Handed in: the same card with this one ticked, or My Desk when the pack is done."""
+        uid = it.user.id
+        if retest.held(uid):
+            return await self.show_pack(it, uid, err or "Saved. A Senior signs it.")
+        desk = self.bot.get_cog("Desk")
+        done = err or "Handed in. A Senior signs it now."
+        if desk is not None:
+            return await desk.open(it, done)
+        await cards.show(it, pack_view(uid, [], done))
+
+    async def cant(self, it: discord.Interaction, iid: int) -> None:
+        uid = it.user.id
+        c = retest.waiting_for(iid)
+        pack = c["pack"] if c is not None else None
+        retest.cant(iid, uid)
+        self.mark()
+        self.count(uid, pack)
+        await self.after_hand_in(it, iid, "OK, someone else tries that one.")
+
+    async def stop(self, it: discord.Interaction) -> None:
+        """**Stop here**: what is left goes back on the board, what they handed in counts."""
+        uid = it.user.id
+        mine = retest.held(uid)
+        pack = mine[0][0]["pack"] if mine else None
+        retest.let_go(uid)
+        self.mark()
+        self.count(uid, pack)
+        desk = self.bot.get_cog("Desk")
+        if desk is not None:
+            return await desk.open(it, "The rest is back on the board." if mine else "")
+        await cards.show(it, pack_view(uid, []))
+
+    @staticmethod
+    def count(uid: int, pack: str | None) -> bool:
+        """A finished pack is one finished task (and the day counts)."""
+        if pack and retest.pack_done(uid, pack):
+            crew.work(uid, "fix_pack", f"pack:{pack}")
+            return True
+        return False
 
     async def ask(self, interaction: discord.Interaction, item, passed: bool) -> None:
         """**Fixed for me** / **Still broken** on a QA bug card: the same result form as on the test board."""
         no = retest.block(item, interaction.user.id, level(interaction.user.id), strict=False)
         if no:
             return await interaction.response.send_message(no, ephemeral=True)
-        await interaction.response.send_modal(ResultModal(self, item, passed, card=False))
+        await interaction.response.send_modal(ResultModal(self, item, passed, card=False, uid=interaction.user.id))
 
     # ---------- a result ----------
     async def verdict(self, item_id: int, user: discord.abc.User, passed: bool, note: str = "", device: str = "",
                       files=(), session_id: int | None = None, strict: bool = True) -> str | None:
-        """A tester's result on a fix: saved, then everything that hangs on it follows (the dev card and board, the
-        item's QA bugs, the session's card, this board). Returns why not, or None when saved."""
+        """What a tester saw: saved, and it waits for a Senior's signature. Returns why not, or None when saved."""
         uid = user.id
         item = dv.get(item_id)
         no = retest.block(item, uid, level(uid), strict)
         if no:
             return no
-        fixer = retest.fixed_by(item)
         c = retest.record(item_id, uid, passed, note, device, session_id)
-        crew.work(uid, "qa", f"retest:{c['id']}")
+        crew.work(uid, "tested", f"retest:{c['id']}")
+        self.count(uid, c["pack"])
+        if files and item["thread_id"]:
+            await self.post_files(item, uid, files)
+        on = f" ({c['device']})" if c["device"] else ""
+        words = f"\n> {c['note']}" if c["note"] else ""
+        signoff.add("fix", f"check:{c['id']}", uid, item["title"], f"**{RESULTS[c['result']]}**{on}{words}", team="qa",
+                    extra={"check": c["id"], "item": item_id, "work": [f"retest:{c['id']}"],
+                           "task": f"pack:{c['pack']}" if c["pack"] else f"retest:{c['id']}"})
+        self.mark()
+        if session_id:
+            await self.session_card(session_id)
+        return None
+
+    async def signed_fix(self, row, by: int) -> str | None:
+        """A Senior signed (cogs/signoff.py): now everything that hangs on it follows."""
+        info = signoff.data(row)
+        item_id, uid = info["item"], row["maker"]
+        item = dv.get(item_id)
+        c = retest.finish(info["check"], by)
+        if item is None or c is None:
+            return None
+        passed = c["state"] == "pass"
+        fixer = retest.fixed_by(item)
         dd, qc = self.bot.get_cog("DevDesk"), self.bot.get_cog("QA")
         bugs = [b["id"] for b in qa.by_dev_item(item_id) if b["state"] == "fixed"]
         for bid in bugs:
             qa.verify(bid, uid, passed)
         if not passed:              # back to whoever works on it; nobody does = back to New
+            before = signoff.last_signed("fix", item_id, row["id"])
+            if before is not None and (retest.get(signoff.data(before)["check"]) or {"state": ""})["state"] == "pass":
+                signoff.mark_wrong("fix", before["ref"])     # it was signed as working, and it isn't
             dv.set_status(item_id, "doing" if item["owner"] else "new", uid, f"QA: still broken. {c['note']}"[:300])
             if dd is not None and not item["thread_id"]:
                 await dd.post_item(item_id)      # an old bug checked from the QA side gets its post now
@@ -305,40 +336,60 @@ class Retest(commands.Cog):
         for bid in bugs:
             if qc is not None:
                 await qc.after_verify(bid, uid, passed, relay=False)
-        item = dv.get(item_id)
-        await self.tell_devs(item, c, user, fixer, files)
+        await self.tell_devs(dv.get(item_id), c, fixer)
         if c["session_id"]:
-            sess = self.bot.get_cog("QASessions")
-            if sess is not None:
-                await sess.refresh(c["session_id"])
+            await self.session_card(c["session_id"])
         self.mark()
         return None
 
-    async def tell_devs(self, item, c, user: discord.abc.User, fixer: int | None, files=()) -> None:
-        """A line (and the tester's files) in the item's post. Still broken: one DM to whoever fixed it."""
+    async def back_fix(self, row, by: int, reason: str) -> str | None:
+        """Sent back: the same tester has it again. It was empty or fake: somebody else tests it."""
+        cid = signoff.data(row)["check"]
+        pack = (retest.get(cid) or {"pack": None})["pack"]
+        gone = not db.one("SELECT 1 FROM hq_work WHERE ref=?", f"retest:{cid}")
+        retest.again(cid, None if gone else row["maker"])
+        if gone and pack and not retest.pack_done(row["maker"], pack):
+            crew.unwork(f"pack:{pack}", gone=True)        # nothing real is left of that pack
+        self.mark()
+        return None
+
+    async def session_card(self, sid: int) -> None:
+        sess = self.bot.get_cog("QASessions")
+        if sess is not None:
+            await sess.refresh(sid)
+
+    async def post_files(self, item, uid: int, files) -> None:
+        try:
+            th = self.bot.get_channel(item["thread_id"]) or await self.bot.fetch_channel(item["thread_id"])
+            await th.send(f"From <@{uid}>, who is testing this fix:", files=list(files), allowed_mentions=NONE)
+        except discord.HTTPException as e:
+            log.warning("fix test files %s: %s", item["id"], e)
+
+    async def tell_devs(self, item, c, fixer: int | None) -> None:
+        """A line in the item's post. Still broken: one DM to whoever fixed it."""
         on = f" on {c['device']}" if c["device"] else ""
         quote = f"\n> {c['note']}" if c["note"] else ""
+        signed = f" Signed by <@{c['signed_by']}>." if c["signed_by"] else ""
         if c["state"] == "pass":
-            text = f"**QA test: it works.** Tested by <@{c['by_id']}>{on}.{quote}"
+            text = f"**It works.** <@{c['by_id']}> tested it{on}.{signed}{quote}"
         else:
-            text = (f"**QA test: still broken.** <@{c['by_id']}>{on}:{quote}\n"
-                    f"Back in **{dv.STATUSES[item['status']]}**.")
+            text = f"**Still broken.** <@{c['by_id']}> tested it{on}.{signed}{quote}\nBack in **{dv.STATUSES[item['status']]}**."
         if item["thread_id"]:
             try:
                 th = self.bot.get_channel(item["thread_id"]) or await self.bot.fetch_channel(item["thread_id"])
-                await th.send(text, files=list(files), allowed_mentions=NONE)
+                await th.send(text, allowed_mentions=NONE)
             except discord.HTTPException as e:
                 log.warning("fix test note %s: %s", item["id"], e)
         if c["state"] != "fail" or not fixer or fixer == c["by_id"]:
             return
         g = self.hq()
-        link = f"\n\nhttps://discord.com/channels/{g.id}/{item['thread_id']}" if g and item["thread_id"] else ""
+        link = f"https://discord.com/channels/{g.id}/{item['thread_id']}" if g and item["thread_id"] else ""
         try:
             dev = self.bot.get_user(fixer) or await self.bot.fetch_user(fixer)
-            await dev.send(embed=ui.card(f"Still broken · {dv.code(item['id'])} · {item['title']}"[:250],
-                                         f"{getattr(user, 'display_name', 'A tester')} tested the fix{on}:{quote}\n\n"
-                                         f"It is back in **{dv.STATUSES[item['status']]}** on the Dev Desk.{link}",
-                                         tone="bad"))
+            await dev.send(view=cards.note("Still broken", f"**{item['title'][:120]}**\n{names.who(c['by_id'])} tested it{on}:{quote}\n"
+                                                           f"It's back in **{dv.STATUSES[item['status']]}**.",
+                                           *([discord.ui.Button(label="Open it", url=link)] if link else []),
+                                           small_line=dv.code(item["id"])))
         except discord.HTTPException:
             pass
 

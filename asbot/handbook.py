@@ -1,5 +1,6 @@
-"""Staff HQ v3 handbook: chapters + the grey "?" texts, from config/handbook.yaml (re-read when it changes).
-Search = the Help Center's word matcher (stems + synonyms) scored per section, no AI, no API."""
+"""The staff handbook: short pages in books (config/handbook.yaml, re-read when it changes) and the grey "?" texts.
+A book is who a page is for: everyone, one department, Seniors, Heads, liveries. cogs/hqguide.py shows it.
+Search = the Help Center's word matcher (stems + synonyms) scored per part of a page, no AI, no API."""
 from __future__ import annotations
 
 import math
@@ -22,8 +23,25 @@ def data() -> dict:
     return _cache[1]
 
 
+def books() -> dict[str, dict]:
+    """key -> {title}, in reading order."""
+    return dict(data().get("books") or {})
+
+
 def chapters() -> list[dict]:
-    return list(data().get("chapters") or [])
+    """Every page. "Our promises" shows the Staff Agreement itself, so there is only one copy of it."""
+    out = []
+    for c in data().get("chapters") or []:
+        if c.get("from") == "agreement":
+            from . import hqguide
+            c = {**c, "sections": (hqguide.data().get("agreement") or {}).get("sections") or []}
+        out.append(c)
+    return out
+
+
+def of_book(book: str) -> list[int]:
+    """The pages of one book (their place in the handbook)."""
+    return [i for i, c in enumerate(chapters()) if c.get("book") == book]
 
 
 def index(key: str) -> int | None:
@@ -39,15 +57,17 @@ def help_text(topic: str) -> str | None:
     return (data().get("help") or {}).get(topic)
 
 
-# everyday words -> the words the handbook uses
-SAY = {"who is my": "report to", "quit": "resign", "stop being staff": "resign", "step down": "resign", "boss": "manager",
-       "holiday": "leave", "vacation": "leave", "exam": "leave", "break": "leave", "away": "leave",
-       "promoted": "promotion", "rank up": "promotion", "inactive": "quiet", "fired": "removal",
-       "clock in": "sign on", "clock out": "sign off", "shift": "sign on"}
+# what people type -> the word on the page
+SAY = {"stop being staff": "leaving", "quit": "leaving", "resign": "leaving", "step down": "leaving",
+       "holiday": "away", "vacation": "away", "leave": "away", "break": "away", "exam": "away", "time off": "away",
+       "promoted": "moving up", "promotion": "moving up", "rank up": "moving up", "boss": "head", "manager": "head",
+       "inactive": "missed", "fired": "out", "kicked": "out", "danger": "emergency", "hurt themselves": "emergency",
+       "rejected": "came back", "refused": "came back", "sent back": "came back", "password": "passwords",
+       "refund": "purchase", "robux": "robux", "gamepass": "purchase", "changelog": "patch notes"}
 
 
 def _q(text: str) -> set[str]:
-    low = f" {text.lower()} "
+    low = " " + "".join(ch if ch.isalnum() or ch == "'" else " " for ch in text.lower()) + " "
     for a, b in SAY.items():
         low = low.replace(f" {a} ", f" {b} ")
     return _words(low)
@@ -68,8 +88,8 @@ def _sections() -> list[tuple[str, int, set, set, set]]:
 
 
 def search(query: str, limit: int = 3) -> list[tuple[str, int, float]]:
-    """Best (chapter key, section index, score) for a question. Rare words weigh more (a word in every chapter,
-    like "staff", barely counts); words in a heading or chapter title count extra."""
+    """Best (page key, part, score) for a question. Rare words weigh more (a word on every page, like "staff", barely
+    counts); words in a heading or a page title count extra."""
     q = _q(query)
     if not q:
         return []

@@ -1,6 +1,6 @@
-"""Staff HQ texts: the start-here card, the Crew Agreement and one guide per channel (handbook: asbot/handbook.py).
-Words live in config/hq_guide.yaml; the Discord side is cogs/hqguide.py. `{#key}` in a text = a clickable
-link to that HQ channel (its layout key), so renames never break a text."""
+"""The other Staff HQ texts: the card in #start-here, the Staff Agreement, jobs and powers per rank, the few guide cards.
+Words live in config/hq_guide.yaml (the handbook: asbot/handbook.py); the Discord side is cogs/hqguide.py. `{#key}` in a
+text = a clickable link to that Staff HQ channel (its layout key), so renames never break a text."""
 from __future__ import annotations
 
 import re
@@ -14,6 +14,10 @@ from .paths import ROOT
 PATH = ROOT / "config" / "hq_guide.yaml"
 _cache: tuple[float, dict] | None = None
 LINK = re.compile(r"\{#(\w+)\}")
+# a channel that isn't there (yet): its real name, not its key
+NAMES = {"duty_board": "dashboard", "crew_room": "staff-chat", "crew_notices": "staff-news", "help_desk": "tickets",
+         "reports": "player-reports", "qa_bugs": "bug-reports", "management": "leadership", "control_tower": "safety-desk",
+         "ops_log": "staff-actions", "member_log": "chat-log", "feedback": "ideas"}
 
 
 def data() -> dict:
@@ -27,12 +31,12 @@ def data() -> dict:
 
 
 def links(text: str, guild_id: int | None, cmds: bool = True) -> str:
-    """{#key} -> <#channel id>; an unknown key becomes a plain #name so a text never shows braces.
+    """{#key} -> <#channel id>; a channel that isn't there becomes a plain #name so a text never shows braces.
     A backticked slash command becomes a command link when that server has the command (asbot/cmdlinks.py).
     `cmds=False` for a text that is read in a DM: a server's command can not be used there."""
     def one(m: re.Match) -> str:
         cid = sync.channel_id(guild_id, m[1]) if guild_id else None
-        return f"<#{cid}>" if cid else "#" + m[1].replace("_", "-")
+        return f"<#{cid}>" if cid else "#" + NAMES.get(m[1], m[1].replace("_", "-"))
     out = LINK.sub(one, text or "")
     return cmdlinks.link(out, guild_id) if cmds else out
 
@@ -41,40 +45,14 @@ def guide(key: str) -> dict | None:
     return (data().get("guides") or {}).get(key)
 
 
-# ---------- card parts ----------
-def guide_text(key: str, guild_id: int | None) -> str | None:
-    """The 3 short lines (v4 text diet): what it's for, then Who and You as bullets."""
+def guide_text(key: str, guild_id: int | None) -> str:
     g = guide(key)
-    if not g:
-        return None
-    return links(f"{g['what']}\n- **Who:** {g['who']}\n- **You:** {g['todo']}", guild_id)
-
-
-def guide_parts(key: str, guild_id: int | None) -> list:
-    g = guide(key)
-    if not g:
-        return []
-    return [cards.title(g.get("title", "About this channel")), cards.text(guide_text(key, guild_id)),
-            cards.small(links("The whole picture: {#handbook}", guild_id))]
+    return links(g.get("text", ""), guild_id) if g else ""
 
 
 def guide_section(key: str, guild_id: int | None) -> list:
-    """The guide as one headed section, for boards that carry their own guide (Control Tower, Dev Desk)."""
+    """The guide as one headed part, for a board that carries its own guide."""
     g = guide(key)
     return [cards.section(g.get("title", "About this channel"), guide_text(key, guild_id))] if g else []
 
 
-def agreement_parts(guild_id: int | None) -> list:
-    ag = data().get("agreement") or {}
-    parts = [cards.title(ag.get("title", "Crew Agreement"), ag.get("intro")), cards.divider()]
-    for head, body in ag.get("sections") or []:
-        parts.append(cards.section(head, links(body, guild_id)))
-    return parts
-
-
-def agreement_done(guild_id: int | None) -> str:
-    return links((data().get("agreement") or {}).get("done", "Thanks! Your channels are open."), guild_id)
-
-
-def thread_url(guild_id: int, thread_id: int) -> str:
-    return f"https://discord.com/channels/{guild_id}/{thread_id}"

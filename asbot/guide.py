@@ -1,0 +1,261 @@
+"""The next step for everybody on staff (the rules; cogs/desk.py shows it as one card with one button: **Start**).
+
+Nobody has to know how staff works. The bot looks at who you are and what waits, and shows one thing to do. You do it,
+and it shows the next. This is the order:
+    1  you are paused: write your side             6  something you started
+    2  your setup isn't finished                   7  other things that wait for your name
+    3  you are away: I'm back                      8  Trainee: the next step of your training
+    4  a player waits for your name                9  Senior and Head: your Trainee, forms to read, people
+    5  something of yours was sent back           10  the best task of your department, then the others
+Nothing left = "All good". `steps()` gives them all, the first one is the next step, the rest is under **Something else**.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+from . import crew, db, growth, missions, names, signoff, teamset, training
+
+
+@dataclass(frozen=True)
+class Step:
+    key: str                       # what sort of step: "sign", "fix", "watch"
+    title: str                     # an order in 2 to 5 words: "Test 5 fixes"
+    why: str = ""                  # one line
+    act: str = "task"              # what the button does (cogs/desk.py `go`)
+    arg: str = "-"
+    button: str = "Start"
+    minutes: int = 0
+
+
+def short(text: str, n: int = 90) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+
+def day(now: float) -> str:
+    return crew._day(now)
+
+
+def bosses() -> list[int]:
+    """Kian, and the Founders."""
+    from .core import cfg
+    hq = cfg().get("hq") or {}
+    return list(dict.fromkeys([int(x) for x in (hq.get("director") or []) + (hq.get("founders") or [])]))
+
+
+# ---------------------------------------------------------------- each part
+def _sign(uid: int, now: float, player: bool) -> list[Step]:
+    """What waits for this person's name. `player` = only what somebody outside staff waits for."""
+    rows = signoff.queue(uid, now=now)
+    waits = [r for r in rows if signoff.KINDS[r["kind"]].player]
+    mine = waits if player else [] if waits else rows
+    if not mine:
+        return []
+    first = signoff.group(mine)
+    k = signoff.KINDS[first[0]["kind"]]
+    n = len(rows)
+    title = f"Sign {n} things" if n > 1 else f"Sign: {k.what[:1].lower()}{k.what[1:]}" if k.yes == "Sign" else k.what
+    one = first[0]["title"] + (f", from {names.who(first[0]['maker'])}." if first[0]["maker"] else ".")
+    why = ("A player waits for this. " if waits else "") + (f"First: {short(one)}" if n > 1 else short(one))
+    return [Step("sign", title, why, "sign")]
+
+
+def _again(uid: int) -> list[Step]:
+    out = []
+    for r in signoff.came_back(uid):
+        why = f"{names.who(r['signer'])} says: {short(r['reason'], 140)}" if r["reason"] else "It came back to you."
+        out.append(Step("again", f"Do it again: {short(r['title'], 60)}", why, "again", str(r["id"])))
+    return out
+
+
+def _held(uid: int) -> list[Step]:
+    """Started and not handed in."""
+    out = []
+    s = crew.get(uid)
+    if s and s.team == "qa":
+        from . import retest
+        n = sum(1 for c, _ in retest.held(uid) if c["state"] == "wait")
+        if n:
+            out.append(Step("fix", f"Test {n} fixes" if n > 1 else "Test a fix", "You started this one.", "task", "fix|",
+                            "Go on"))
+    for r in missions.held(uid):
+        out.append(Step(r["kind"], r["title"], "You started this one.", "hold", str(r["id"]), "Go on"))
+    if s and s.team == "support":
+        for t in missions.my_tickets(uid)[:1]:
+            out.append(Step("ticket", f"Ticket {t['id']:04d}", "The player waits for your answer.", "ticket", str(t["id"]),
+                            "Go on"))
+    return out
+
+
+TRAIN = {"read": ("Read your pages", "A few short pages. Then you know how it works.", 5),
+         "watch": ("Watch your buddy do a task", "The easiest way to learn it.", 15),
+         "steps": ("", "One of the last steps of your training.", 20),
+         "quiz": ("Take the quiz", "A few questions about what you read. You can try again.", 5)}
+
+
+def _training(uid: int, now: float) -> list[Step]:
+    r = training.running(uid)
+    if r is None:
+        return []
+    nxt = training.next_part(r)
+    if nxt is None:
+        return []                                  # all handed in: a normal task keeps them busy
+    part, have, need = nxt
+    if part == "solo":
+        jobs = _jobs(uid, now)
+        why = f"Task {have + 1} of your first {need}. Your buddy looks at it."
+        return [replace(jobs[0], why=why)] if jobs else []
+    title, why, mins = TRAIN[part]
+    if part == "steps":
+        i = training.next_step(r)
+        title = short(training.steps_of(r)[i], 100) if i is not None else ""
+    if part == "watch" and need > 1:
+        title = f"Watch your buddy do a task ({have + 1} of {need})"
+    return [Step(part, title, why, "train", part, minutes=mins)]
+
+
+def _jobs(uid: int, now: float) -> list[Step]:
+    return [Step(j.task, j.title or j.t.name, j.t.why, "task", f"{j.task}|{j.ref}", minutes=j.t.minutes)
+            for j in missions.jobs(uid, now)]
+
+
+def _people(uid: int, now: float) -> list[Step]:
+    """Seniors and Heads: the people around them."""
+    out = []
+    s = crew.get(uid)
+    boss = uid in bosses()
+    if not boss and not (s and s.status == "active" and s.rank in ("senior", "supervisor", "head")):
+        return out
+    from . import hiring, quiet
+    n, rid = hiring.to_read(uid)
+    if n:
+        out.append(Step("forms", f"Read {n} form{'' if n == 1 else 's'}", "Someone wants to join. They hear from us within "
+                        "7 days.", "forms", str(rid), minutes=2 * n))
+    n, rid, what = hiring.to_decide(uid, now)
+    if n:
+        title, why = {"pick": ("Who gets the try-out?", "Every form is read. The best ones get 3 small tasks."),
+                      "answers": (f"Read {n} try-out{'' if n == 1 else 's'}", "Then press **Hire** or **Not this time**."),
+                      "rest": (f"Answer the other {n}" if n > 1 else "Answer the last one",
+                               "One press. They all get a kind message.")}[what]
+        out.append(Step("decide", title, why, "decide", str(rid), minutes=5 * n if what == "answers" else 1))
+    for who in quiet.to_ask(uid, now):
+        out.append(Step("ask", f"Ask {names.who(who, link=False)} how they are",
+                        "They missed 2 weeks. One kind message is enough.", "ask", str(who)))
+    for r in training.trainees_of(uid):
+        nxt = training.next_part(r)
+        if nxt and nxt[0] == "watch" and not db.kv_get(f"buddy_said:{uid}:{r['user_id']}:{nxt[1]}"):
+            out.append(Step("show", f"Show {names.who(r['user_id'], link=False)} a task",
+                            "You are their buddy. They watch you do one, so they can do it too.", "show", str(r["user_id"])))
+    return out
+
+
+def _senior(uid: int, now: float) -> list[Step]:
+    """Staff with enough days and tasks: the test to become Senior."""
+    if not growth.can_try(uid, now):
+        return []
+    return [Step("pen", "Become a Senior", "You have the days and the tasks. Find the mistakes in 5 old cases.", "pen",
+                 minutes=10)]
+
+
+def _devs(uid: int) -> list[Step]:
+    from .core import cfg
+    if uid not in [int(x) for x in (cfg().get("hq") or {}).get("devs") or []]:
+        return []
+    from . import devboard as dv
+    r = dv.next_up(uid)
+    if r is None or not r["thread_id"]:
+        return []
+    return [Step("dev", "Fix the next bug", short(f"{dv.code(r['id'])} {r['title']}"), "dev", str(r["id"]), "Show me")]
+
+
+# ---------------------------------------------------------------- all together
+def steps(uid: int, now: float | None = None) -> list[Step]:
+    """Everything this person can do now. The first one is the next step."""
+    from . import mentor
+    now = now or db.now()
+    s = crew.get(uid)
+    active = bool(s and s.status == "active")
+    boss = uid in bosses() or uid in signoff.bosses()
+    if s and s.status == "paused":
+        return [Step("side", "Write your side", "You are paused. Kian and Dalz read both sides, then they decide.", "side",
+                     button="Write it")]
+    if not (active or boss):
+        return []
+    about = next((r for r in signoff.waiting() if r["about"] == uid and r["kind"] in ("warning", "removal")
+                  and not signoff.data(r).get("side")), None)
+    if about is not None:
+        return [Step("side", "Write your side", "Somebody asked for a decision about you. Your words are read first.", "side",
+                     button="Write it")]
+    if active and not crew.agreed(uid):
+        return [Step("setup", "Finish your setup", "It takes 2 minutes. Then everything opens.", "setup")]
+    if active and (mentor.open_flow(uid) or mentor.needs_agreement(uid)):
+        return [Step("setup", "Our promises are new", "Read them and press **I agree**. It takes a minute.", "setup")]
+    if active and crew.on_leave_now(uid, day(now)):
+        return [Step("back", "Enjoy your time off", "Nothing waits for you. Back early? Press **I'm back**.", "back",
+                     button="I'm back")]
+    out = _sign(uid, now, True)
+    if active:
+        out += _again(uid) + _held(uid)
+    out += _sign(uid, now, False) if not out or out[0].key != "sign" else []
+    if active:
+        out += _training(uid, now)
+    out += _people(uid, now)
+    if active:
+        out += _senior(uid, now)
+        seen = {(x.act, x.arg) for x in out} | {("task", "fix|") for x in out if x.key == "fix"}
+        out += [j for j in _jobs(uid, now) if (j.act, j.arg) not in seen]
+    out += _devs(uid)
+    return out
+
+
+def after_training(uid: int, now: float | None = None) -> bool:
+    """A Trainee whose whole list is handed in: the buddy and the Head are next, not they."""
+    r = training.running(uid)
+    return r is not None and training.next_part(r) is None
+
+
+# ---------------------------------------------------------------- the small lines under it
+@dataclass(frozen=True)
+class Numbers:
+    """What the strip on top of My Desk shows."""
+    days: int = 0
+    need_days: int = 3
+    chats: int = 0
+    need_chats: int = 15
+    path: str = ""                 # "To Senior" / "Training" / ""
+    path_text: str = ""            # "12 of 20 tasks, 18 of 30 days"
+    waits: int = 0                 # their own work that waits for somebody's name
+
+    @property
+    def done(self) -> bool:
+        return self.days >= self.need_days and self.chats >= self.need_chats
+
+
+def numbers(uid: int, now: float | None = None) -> Numbers | None:
+    """This person's week and their way up (None for people without a seat)."""
+    now = now or db.now()
+    s = crew.get(uid)
+    if s is None or s.status != "active":
+        return None
+    wk = crew.this_week(now)
+    a, b = crew.week_bounds(wk)
+    goals = teamset.targets_for(uid, wk)
+    path = text = ""
+    r = training.running(uid)
+    if r is not None:
+        have, need = training.total(r)
+        left = max(0, round((r["due"] - now) / 86400))
+        path, text = "Training", f"{have} of {need} done, {left} day{'' if left == 1 else 's'} left"
+    elif s.rank == "junior":
+        p = growth.senior_path(uid, now)
+        path = "To Senior"
+        text = f"{min(p.tasks, p.need_tasks)} of {p.need_tasks} tasks, {min(p.days, p.need_days)} of {p.need_days} days"
+    return Numbers(len(crew.active_days(uid, wk)), goals.get("active_days", 3), teamset.count(uid, "chats", a, b),
+                   goals.get("chats", 0), path, text, len(signoff.of_maker(uid)))
+
+
+def week_text(n: Numbers) -> str:
+    """The same in words (when the picture can't be drawn)."""
+    line = (f"This week: **{min(n.days, n.need_days)}** of **{n.need_days}** days" +
+            (f", **{min(n.chats, n.need_chats)}** of **{n.need_chats}** messages" if n.need_chats else ""))
+    return line + (f"\n{n.path}: {n.path_text}" if n.path else "")

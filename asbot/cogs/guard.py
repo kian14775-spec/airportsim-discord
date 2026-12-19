@@ -262,7 +262,7 @@ class Guard(commands.Cog):
     async def update_status(self, g: discord.Guild):
         """Edits only when the words change, so a quiet day makes no requests."""
         sec = log_channel(g, "Security")
-        if not sec or sec.guild.id != g.id:   # after launch: the Control Tower status card replaces this one
+        if not sec or sec.guild.id != g.id:   # after launch: the card in #safety-desk replaces this one
             return
         now = time.time()
         recent = [a for a in db.kv_get("alerts:recent", []) if now - a[0] < ALERT_HOURS * 3600]
@@ -369,10 +369,10 @@ class Guard(commands.Cog):
         where = f" in {msgs[0].channel.mention}" if msgs else ""
         evidence = f"\n> {(msgs[0].content or '(files)')[:300]}" if msgs else ""
         timeline.add(member.id, "auto", f"Auto-timeout {minutes} min: {reason}")
-        tw.note_noise(time.time())   # SEV-4: counted on the Control Tower status card, no card
+        tw.note_noise(time.time())   # small noise: counted on the safety desk's card, no card of its own
         await log_staff(member.guild, "", kind="Moderation", embed=log_card(
-            "Auto-timeout", f"{member.mention}{where} · {reason}{evidence}\n"
-                            f"Timed out **{minutes} min**{note} · hit {n} in 24 h" + (" · consider a ban" if n >= 3 else ""),
+            "The bot gave a time-out", f"{member.mention}{where}: {reason}{evidence}\n"
+                                       f"**{minutes} minutes**{note}" + (f"\nTime-out number {n} in 24 hours." if n >= 2 else ""),
             tone="wait", user=member))
 
     async def hacked(self, m: discord.Message, reason: str, msgs: list[discord.Message]):
@@ -404,12 +404,13 @@ class Guard(commands.Cog):
         sample = (msgs[0].content or "(files only)")[:500]
         timeline.add(member.id, "auto", f"Looked hacked, timed out 24 h: {reason}")
         timed = not note.startswith("\nCouldn't time")
-        if await self.tower("hacked", member.guild, member.id, f"{member.mention} · {reason}",
-                            f"Contained by the bot: {len(msgs)} message(s) deleted" + (", 24 h timeout" if timed else ""),
+        if await self.tower("hacked", member.guild, member.id, f"{member.mention}: {reason}",
+                            f"The bot did this: {len(msgs)} message{'' if len(msgs) == 1 else 's'} deleted"
+                            + (", no chat for 24 hours" if timed else ""),
                             {"timeout": timed, "evidence": sample}):
             return
         await log_staff(member.guild, text, kind="Security", allowed_mentions=mentions, view=v, embed=log_card(
-            "Hacked account or scammer", f"{member.mention} · {reason}\n> {sample}\n"
+            "Hacked account or scammer", f"{member.mention}: {reason}\n> {sample}\n"
                                          f"Deleted **{len(msgs)}** message(s), timed out **24 h**, sent them how to secure it.{note}",
             tone="bad", user=member))
 
@@ -497,8 +498,8 @@ class Guard(commands.Cog):
             await g.edit(invites_disabled_until=until, dms_disabled_until=until, reason=f"Lockdown: {reason[:400]}")
         except discord.HTTPException as e:
             note = f"\nCouldn't pause invites/DMs: {e.text or e}"
-        if await self.tower("raid", g, None, reason, "Contained by the bot: new joins + member DMs paused until "
-                            f"<t:{int(until.timestamp())}:t>" + (f" (started by <@{by.id}>)" if by else "")):
+        if await self.tower("raid", g, None, reason, "The bot did this: nobody new can join, and members can't message each other, "
+                            f"until <t:{int(until.timestamp())}:t>" + (f" (started by <@{by.id}>)" if by else "")):
             return True
         text, mentions = alert_ping(g)
         v = discord.ui.View(timeout=None)
@@ -638,11 +639,11 @@ class Guard(commands.Cog):
                 pass
             if m.top_role >= g.me.top_role or m.guild_permissions.administrator:
                 done.append("**Their top role is above mine or they're an admin, so I can't fully stop them.**")
-        body = f"<@{uid}> · {why}\n" + "\n".join(done)
+        body = f"<@{uid}>: {why}\n" + "\n".join(done)
         seat = crew.get(uid)
         staffish = bool(m is not None and not m.bot and (is_staff(m) or (seat and seat.status == "active")))
         tower_only = await self.tower("staff_nuke" if staffish else "nuke", g, uid, body,
-                                      "Contained by the bot: " + (" ".join(done) or "nothing it could do"),
+                                      "The bot did this: " + (" ".join(done) or "nothing, it couldn't"),
                                       {"roles": stripped, "timeout": timed})
         text, mentions = alert_ping(g)
         if not tower_only:
@@ -655,10 +656,10 @@ class Guard(commands.Cog):
             except discord.HTTPException:
                 pass
 
-    # ---------- Control Tower (Staff HQ, step 7) ----------
+    # ---------- the safety desk (Staff HQ) ----------
     async def tower(self, kind: str, g: discord.Guild, subject_id: int | None, summary: str, first_log: str,
                     extra: dict | None = None) -> bool:
-        """Open (or grow) a Control Tower incident. True = `hq.tower_only` is on: skip the main #alerts card."""
+        """Open (or grow) a card on the safety desk. True = `hq.tower_only` is on: skip the main #alerts card."""
         cog = self.bot.get_cog("Tower")
         if cog is None:
             return False

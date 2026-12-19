@@ -1,9 +1,9 @@
 """Records + Undo (Staff HQ v4), the Discord side. Rules: asbot/records.py.
 
 /undo          your last undoable actions (Kian / Founders: everyone's) -> pick one -> it's put back
-/records       Agreements, Seats, Notes + Warnings, Incidents, Hiring rounds, Team settings, Waits lifted
-               (you see your chain: Supervisor = crew, Head = team, Ops / Kian = everyone)
-/lift          a Head (own team), the Ops Manager or Kian lifts a "can't apply" wait with a reason
+/records       agreements, seats, notes and warnings, safety, hiring, team settings, who can apply again earlier
+               (a Head sees their department, Kian and Dalz see everyone)
+/lift          a Head (their department), Kian or Dalz lets someone apply again earlier, with a reason
 A Records menu also sits on the #leadership guide card (cogs/hqguide.py adds RecordsSelect there).
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ def records_view(uid: int, view: str, who: int | None = None) -> cards.CardView:
     lines = records.rows(view, people, who)
     body = "\n".join(_row(t, x) for t, x in lines) or "Nothing here yet."
     return cards.CardView(cards.container(
-        cards.title(f"Records · {records.VIEWS[view]}", f"<@{who}>" if who else None), cards.divider(),
+        cards.title(records.VIEWS[view], f"<@{who}>" if who else None), cards.divider(),
         cards.text(body[:3800]), cards.row(RecordsSelect()),
         cards.small("Only you see this. You see the people you lead.")), timeout=900)
 
@@ -122,7 +122,7 @@ class Records(commands.Cog):
             db.run("UPDATE hq_leave SET status='pending', decided_by=NULL WHERE id=?", lv["id"])
             desk = self.bot.get_cog("Desk")
             if desk:
-                await desk.post_leave_card(lv["id"])
+                desk.ask_leave(lv["id"])
         elif kind == "setting":
             msg = teamset.undo(d["log_id"], user.id)
             if msg != "Undone.":
@@ -133,18 +133,18 @@ class Records(commands.Cog):
         return f"Undone: {r['label']}"
 
     # ---------------- commands (Staff HQ only) ----------------
-    @app_commands.command(name="undo", description="Undo something you did (a removal, promotion, warning, leave...)")
+    @app_commands.command(name="undo", description="Take back something you did")
     async def undo_cmd(self, interaction: discord.Interaction):
         rows = records.open_for(interaction.user.id, hqmod.is_boss(interaction.user.id))
         if not rows:
             return await interaction.response.send_message("Nothing to undo right now.", ephemeral=True)
         v = discord.ui.View(timeout=300)
         v.add_item(UndoSelect(rows))
-        lines = "\n".join(f"- {r['label']} · <t:{int(r['at'])}:R>" for r in rows[:10])
+        lines = "\n".join(f"- {r['label']}, <t:{int(r['at'])}:R>" for r in rows[:10])
         await interaction.response.send_message(f"**What do you want to undo?**\n{lines}", view=v, ephemeral=True,
                                                 allowed_mentions=NONE)
 
-    @app_commands.command(name="records", description="Agreements, seats, warnings, incidents, hiring, settings")
+    @app_commands.command(name="records", description="What happened before: seats, warnings, safety, hiring")
     @app_commands.choices(view=[app_commands.Choice(name=n, value=k) for k, n in records.VIEWS.items()])
     async def records_cmd(self, interaction: discord.Interaction, view: app_commands.Choice[str],
                           member: discord.User | None = None):
@@ -158,8 +158,8 @@ class Records(commands.Cog):
                                                 ephemeral=True)
 
     @app_commands.command(name="lift", description="Let someone apply again before their wait ends")
-    @app_commands.choices(wait=[app_commands.Choice(name="Removed (fired): 180 days", value="fired"),
-                                app_commands.Choice(name="Application declined: 30 days", value="declined")])
+    @app_commands.choices(wait=[app_commands.Choice(name="They broke the rules: 180 days", value="fired"),
+                                app_commands.Choice(name="Not this time: 30 days", value="declined")])
     async def lift_cmd(self, interaction: discord.Interaction, member: discord.User,
                        wait: app_commands.Choice[str], reason: str):
         me = interaction.user.id
@@ -167,8 +167,7 @@ class Records(commands.Cog):
         ok = hqmod.is_boss(me) or bool(s and s.status == "active" and (
             s.rank == "ops" or (s.rank == "head" and them is not None and them.team == s.team)))
         if not ok:
-            return await interaction.response.send_message("A Head (their team), the Ops Manager or Kian can lift a "
-                                                           "wait.", ephemeral=True)
+            return await interaction.response.send_message("A Head (their own department), Kian or Dalz can do this.", ephemeral=True)
         await interaction.response.defer(ephemeral=True)
         records.lift_wait(member.id, wait.value, me, reason)
         hq = self.hqcog()

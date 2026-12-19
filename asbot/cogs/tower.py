@@ -1,10 +1,10 @@
-"""Control Tower (Staff HQ, step 7). Rules: asbot/tower.py.
+"""The safety desk (#safety-desk in Staff HQ). Rules: asbot/tower.py.
 
-HQ #control-tower: a pinned status card (now + yesterday, edits itself) and one live card per incident with
-Claim / Undo / Ban / Kick joins / Escalate / Resolve / ?. Incidents come from the guard (raids, anti-nuke, hacked
-accounts), member reports (right-click a message -> Apps -> Report message; 3 different members on one message =
-hidden + timeout until staff look) and the honeypot channel (layout key `honeypot`, added with the step-8 main layout).
-Launch switch `hq.tower_only`: true = the guard's security cards stop going to main #alerts (the Tower only)."""
+A pinned live card (now + yesterday, changes by itself) and one card per incident: **I'll take it**, then undo / **Ban** /
+**Done**. A ban needs a second name: the player can't chat until the Head signs. Incidents come from the guard (raids,
+somebody who deletes a lot, hacked accounts), from members (hold a message -> Apps -> Report message; 3 different members
+on one message = hidden and no chat until staff look) and from the trap channel (layout key `honeypot`).
+Launch switch `hq.tower_only`: true = the guard's cards stop going to main #alerts."""
 from __future__ import annotations
 
 import datetime as dt
@@ -15,90 +15,62 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, cmdlinks, crew, db, hqguide, opsart, timeline, tower as tw, ui
+from .. import cards, cmdlinks, crew, db, names, opsart, signoff, timeline, tower as tw, ui
 from ..core import channel, guarded, is_staff, log, main_guild_id
 from . import hq as hqmod
+from .signoff import quote
 
 NONE = discord.AllowedMentions.none()
-def help_text() -> str:
-    """The ? on a card. The grey button's name depends on the card (tw.KINDS: what Undo does)."""
-    s = tw.settings()
-    undo = ", ".join(f"**{x}**" for x in dict.fromkeys(k[2] for k in tw.KINDS.values() if k[2]))
-    return ("**SEV** = how serious it is. SEV-1 is the worst, SEV-3 the smallest.\n"
-            f"**Claim**: you take the card, so two people do not do the same thing. Do nothing for **{s['idle_min']}** "
-            "minutes and it goes back to the list.\n"
-            f"The grey button ({undo}) takes back what the bot did.\n"
-            f"**Ban**: the bot bans the person. You can ban at most **{s['bans_per_hour']}** people an hour.\n"
-            "**Escalate**: makes it one level more serious and pings the people for that level.\n"
-            "**Resolve**: write one line: what happened and what you did.\n"
-            "SEV-1 and SEV-2 are only for Senior Support and higher.")
+TIDY_S = 600   # a finished card stays 10 minutes, then goes
+ASK_HOURS = 7 * 24   # no chat for this long while a ban waits for its second name
 
 
-TIDY_S = 600   # a solved card stays 10 minutes, then goes (v4 clean channels)
-
-
-def incident_card(inc) -> discord.Embed:
-    sev, name, _ = tw.KINDS[inc["kind"]]
-    if inc["status"] == "resolved":          # v4: a solved card shrinks to one line, then tidies itself away
+def incident_card(inc, lockdown_on: bool = False, ping=()) -> cards.CardView:
+    """One incident: what, who has it, the proof, and what you can do."""
+    _, name, _ = tw.KINDS[inc["kind"]]
+    if inc["status"] == "resolved":
         gone = int((inc["resolved_at"] or 0) + TIDY_S)
-        return ui.card(f"Solved: {name}, {tw.sev_text(inc['sev'])}",
-                       f"Resolved by <@{inc['resolved_by']}>: {inc['note'] or '-'}\n"
-                       f"-# Leaves this channel <t:{gone}:R>.\n-# The full record stays in "
-                       + cmdlinks.link("`/records`", hqmod.conf().get("guild_id")) + ", under Incidents.",
-                       tone="neutral", footer=f"Incident #{inc['id']}")
+        return cards.CardView(cards.container(
+            cards.title(f"Done: {name[0].lower()}{name[1:]}", f"<@{inc['resolved_by']}>: {inc['note'] or '-'}"),
+            cards.small(f"This card goes <t:{gone}:R>. It stays in "
+                        + cmdlinks.link("`/records`", hqmod.conf().get("guild_id")) + ".")), timeout=None)
     d = tw.data(inc)
     lines = [inc["summary"]] if inc["summary"] else []
     if inc["subject_id"]:
         lines.append(f"**Who:** <@{inc['subject_id']}> (`{inc['subject_id']}`)")
     if d.get("evidence"):
-        lines.append("> " + d["evidence"][:400].replace("\n", "\n> "))
-    for m in list((d.get("messages") or {}).values())[-5:]:
+        lines.append(quote(d["evidence"], 400))
+    for m in list((d.get("messages") or {}).values())[-4:]:
+        n = len(m["reporters"])
         why = f" Why: {'; '.join(m['why'][-2:])}" if m.get("why") else ""
-        lines.append(f"[Message]({m['link']}) reported by **{len(m['reporters'])}**.{why}\n> {m['text'][:200] or '(files)'}")
-    if inc["status"] == "resolved":
-        st = f"Resolved by <@{inc['resolved_by']}>: {inc['note']}"
-    elif inc["status"] == "claimed":
-        st = f"Claimed by <@{inc['claimed_by']}> <t:{int(inc['claimed_at'])}:R>"
-    else:
-        st = "Waiting: press **Claim**"
-    tl = "\n".join(f"<t:{int(t)}:t> {text}" for t, text in tw.timeline(inc)[-8:]) or "-"
-    title = f"{name}, {tw.sev_text(inc['sev'])}"
-    return ui.card(title, "\n".join(lines)[:3900], fields=[("Status", st, False), ("Timeline", tl[:1024], False)],
-                   tone="neutral", footer=f"Incident #{inc['id']}")
-
-
-def incident_view(inc, lockdown_on: bool = False) -> discord.ui.View:
-    v = discord.ui.View(timeout=None)
-    if inc["status"] == "resolved":
-        return v
-    if inc["status"] == "open":
-        v.add_item(TowerButton("claim", inc["id"]))
-    else:
+        lines.append(f"[This message]({m['link']}), reported by {n} member{'s' if n != 1 else ''}.{why}\n"
+                     f"{quote(m['text'] or '(pictures)', 200)}")
+    st = f"<@{inc['claimed_by']}> has it." if inc["status"] == "claimed" else "Waits for somebody."
+    btns = [TowerButton("claim", inc["id"])] if inc["status"] == "open" else []
+    if inc["status"] == "claimed":
         if tw.can_undo(inc, lockdown_on):
-            v.add_item(TowerButton("undo", inc["id"], tw.KINDS[inc["kind"]][2]))
-        if inc["kind"] in tw.BANNABLE and inc["subject_id"]:
-            v.add_item(TowerButton("ban", inc["id"]))
+            btns.append(TowerButton("undo", inc["id"], tw.KINDS[inc["kind"]][2]))
+        if inc["kind"] in tw.BANNABLE and inc["subject_id"] and not d.get("ban_asked"):
+            btns.append(TowerButton("ban", inc["id"]))
         if inc["kind"] == "raid":
-            v.add_item(TowerButton("kick", inc["id"]))
-        v.add_item(TowerButton("resolve", inc["id"]))
-    if inc["sev"] > 1:
-        v.add_item(TowerButton("esc", inc["id"]))
-    v.add_item(TowerButton("help", inc["id"]))
-    return v
+            btns.append(TowerButton("kick", inc["id"]))
+        btns.append(TowerButton("resolve", inc["id"]))
+        if inc["sev"] > 1:
+            btns.append(TowerButton("esc", inc["id"]))
+    sofar = "\n-# ".join(f"<t:{int(t)}:t> {text}" for t, text in tw.timeline(inc)[-5:])
+    return cards.CardView(cards.container(
+        cards.title(name, f"**{tw.sev_text(inc['sev'])}.** {st}"),
+        cards.text("\n".join(lines)[:2500]) if lines else None,
+        cards.row(*btns),
+        cards.small(sofar) if sofar else None,
+        cards.small(" ".join(f"<@{u}>" for u in ping)) if ping else None), timeout=None)
 
-
-
-def _help(topic: str):
-    """The grey ? (cogs/desk.py), imported late: desk imports this module's neighbours."""
-    from .desk import HelpButton
-    return HelpButton(topic)
 
 class TowerButton(discord.ui.DynamicItem[discord.ui.Button],
-                  template=r"asbot:tower:(?P<act>claim|undo|ban|kick|esc|resolve|help):(?P<iid>\d+)"):
-    LOOK = {"claim": ("Claim", discord.ButtonStyle.success), "undo": ("Undo", discord.ButtonStyle.secondary),
-            "ban": ("Ban", discord.ButtonStyle.danger), "kick": ("Kick unverified joins", discord.ButtonStyle.danger),
-            "esc": ("Escalate", discord.ButtonStyle.secondary), "resolve": ("Resolve", discord.ButtonStyle.primary),
-            "help": ("?", discord.ButtonStyle.secondary)}
+                  template=r"asbot:tower:(?P<act>claim|undo|ban|kick|esc|resolve):(?P<iid>\d+)"):
+    LOOK = {"claim": ("I'll take it", discord.ButtonStyle.primary), "undo": ("Undo", discord.ButtonStyle.secondary),
+            "ban": ("Ban", discord.ButtonStyle.danger), "kick": ("Kick the new accounts", discord.ButtonStyle.danger),
+            "esc": ("More serious", discord.ButtonStyle.secondary), "resolve": ("Done", discord.ButtonStyle.primary)}
 
     def __init__(self, act: str, iid: int, label: str | None = None):
         name, style = self.LOOK[act]
@@ -113,30 +85,33 @@ class TowerButton(discord.ui.DynamicItem[discord.ui.Button],
         await interaction.client.get_cog("Tower").press(interaction, self.act, self.iid)
 
 
-class BanModal(discord.ui.Modal, title="Ban"):
-    why = discord.ui.TextInput(label="Why? (one line, saved in the audit log)", max_length=200)
-
-    def __init__(self, iid: int):
-        super().__init__()
+class BanModal(discord.ui.Modal):
+    def __init__(self, iid: int, alone: bool):
+        super().__init__(title="Ban" if alone else "Ask for a ban", timeout=900)
         self.iid = iid
+        self.why = discord.ui.TextInput(max_length=200, min_length=3, placeholder="Like: sends scam links, third account")
+        self.add_item(discord.ui.Label(text="Why? One line.", component=self.why,
+                                       description="It is saved with the ban." if alone else
+                                       "The Head signs it. Until then they can't chat."))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        msg = await interaction.client.get_cog("Tower").ban(interaction.user, self.iid, self.why.value)
-        await interaction.followup.send(msg, ephemeral=True, allowed_mentions=NONE)
+        await cards.wait(interaction)
+        msg = await interaction.client.get_cog("Tower").want_ban(interaction.user, self.iid, str(self.why))
+        await cards.show(interaction, cards.note(msg))
 
 
-class ResolveModal(discord.ui.Modal, title="Resolve"):
-    note = discord.ui.TextInput(label="What happened, what did you do? (one line)", max_length=300)
-
+class ResolveModal(discord.ui.Modal, title="Done"):
     def __init__(self, iid: int):
-        super().__init__()
+        super().__init__(timeout=900)
         self.iid = iid
+        self.note = discord.ui.TextInput(max_length=300, min_length=3, placeholder="Like: scam link, warned, message is gone")
+        self.add_item(discord.ui.Label(text="What happened, and what did you do?", component=self.note,
+                                       description="One line is enough."))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        msg = await interaction.client.get_cog("Tower").resolve(interaction.user, self.iid, self.note.value)
-        await interaction.followup.send(msg, ephemeral=True, allowed_mentions=NONE)
+        await cards.wait(interaction)
+        msg = await interaction.client.get_cog("Tower").resolve(interaction.user, self.iid, str(self.note))
+        await cards.show(interaction, cards.note(msg))
 
 
 class ReportModal(discord.ui.Modal, title="Report this message"):
@@ -206,20 +181,18 @@ class Tower(commands.Cog):
         """Incident or on-duty change: redraw the pinned status card in ~1.5 s (it edits only if it changed)."""
         cards.soon("tower_status", lambda: self.status_card(db.now()))
 
-    async def post(self, iid: int) -> None:
+    async def post(self, iid: int, ping: bool = True) -> None:
         self.kick_status()
         g = self.hq()
         ch = channel(g, "control_tower") if g else None
         if ch is None:
-            log.info("tower: no #control-tower yet, incident %s saved only", iid)
+            log.info("tower: no #safety-desk yet, incident %s saved only", iid)
             return
         inc = tw.get(iid)
-        seats = crew.all_seats()
-        ping = tw.mention_targets(inc["sev"], seats)
+        to = tw.mention_targets(inc["sev"], crew.all_seats()) if ping else []
         try:
-            msg = await ch.send(content=" ".join(f"<@{u}>" for u in ping) or None, embed=incident_card(inc),
-                                view=incident_view(inc, self.lockdown_on()),
-                                allowed_mentions=discord.AllowedMentions(users=[discord.Object(u) for u in ping]))
+            msg = await ch.send(view=incident_card(inc, self.lockdown_on(), to),
+                                allowed_mentions=discord.AllowedMentions(users=[discord.Object(u) for u in to]))
             db.run("UPDATE tower_incidents SET ch_id=?, msg_id=? WHERE id=?", ch.id, msg.id, iid)
         except discord.HTTPException as e:
             log.warning("tower card %s: %s", iid, e)
@@ -231,10 +204,25 @@ class Tower(commands.Cog):
             return
         try:
             ch = self.bot.get_channel(inc["ch_id"]) or await self.bot.fetch_channel(inc["ch_id"])
-            await ch.get_partial_message(inc["msg_id"]).edit(embed=incident_card(inc),
-                                                             view=incident_view(inc, self.lockdown_on()))
+            await ch.get_partial_message(inc["msg_id"]).edit(view=incident_card(inc, self.lockdown_on()), allowed_mentions=NONE)
         except discord.HTTPException as e:
             log.warning("tower refresh %s: %s", iid, e)
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        """Cards from before the new look can't be changed, so they are posted again (no pings)."""
+        for inc in tw.open_list():
+            if not inc["msg_id"]:
+                continue
+            try:
+                ch = self.bot.get_channel(inc["ch_id"]) or await self.bot.fetch_channel(inc["ch_id"])
+                msg = await ch.fetch_message(inc["msg_id"])
+                if not msg.flags.components_v2:
+                    await msg.delete()
+                    db.run("UPDATE tower_incidents SET msg_id=NULL WHERE id=?", inc["id"])
+                    await self.post(inc["id"], ping=False)
+            except discord.HTTPException as e:
+                log.warning("tower card %s again: %s", inc["id"], e)
 
     def jump(self, inc) -> str:
         g = self.hq()
@@ -242,64 +230,58 @@ class Tower(commands.Cog):
 
     async def page(self, iid: int) -> None:
         inc = tw.get(iid)
-        to = tw.page_targets(inc["sev"], crew.all_seats(), hqmod.director(), hqmod.founders())
-        if not to:
-            return
-        e = incident_card(inc)
         link = self.jump(inc)
-        for uid in to:
-            await self.dm(uid, content=f"**{tw.sev_text(inc['sev'])}** incident in the Control Tower" + (f": {link}" if link else ""),
-                          embed=e)
+        btns = [discord.ui.Button(label="Open it", url=link)] if link else []
+        for uid in tw.page_targets(inc["sev"], crew.all_seats(), signoff.bosses()):
+            await self.dm(uid, view=cards.note(
+                tw.KINDS[inc["kind"]][1], f"**{tw.sev_text(inc['sev'])}.** {inc['summary']}\nPress **I'll take it** there, so the "
+                                          "others know.", *btns))
 
     # ---- buttons ----
     async def press(self, interaction: discord.Interaction, act: str, iid: int):
         u = interaction.user.id
-        if act == "help":
-            return await interaction.response.send_message(embed=ui.card("How a Control Tower card works", help_text()),
-                                                           ephemeral=True)
+
+        async def no(text: str):
+            await cards.show(interaction, cards.note(text))
         if tw.frozen(u, db.now()):
-            return await interaction.response.send_message("Your Control Tower buttons are frozen for now (too many "
-                                                           "bans). Kian or the Ops Manager can lift it.", ephemeral=True)
+            return await no("Your buttons here are off for a day: too many bans in one hour. Kian or Dalz can turn them on.")
         inc, seats, boss = tw.get(iid), crew.all_seats(), hqmod.is_boss(u)
         if inc is None:
-            return await interaction.response.send_message("Not found.", ephemeral=True)
+            return await no("That one is gone.")
         if act == "claim":
-            if not tw.can_handle(u, inc["sev"], seats, boss):
-                return await interaction.response.send_message(
-                    "SEV-1 and SEV-2 are for Senior Support and up." if inc["sev"] <= 2 else
-                    "Support Juniors and up handle these.", ephemeral=True)
-            err = tw.claim(iid, u, db.now())
+            err = None if tw.can_handle(u, inc["sev"], seats, boss) else tw.WHO[min(3, inc["sev"])]
+            err = err or tw.claim(iid, u, db.now())
             if err:
-                return await interaction.response.send_message(err, ephemeral=True, allowed_mentions=NONE)
+                return await no(err)
             await interaction.response.defer()
             return await self.refresh(iid)
+        err = tw.may_act(u, inc, seats, boss)
+        if err:
+            return await no(err)
         if act == "esc":
-            if inc["status"] == "resolved" or not tw.can_handle(u, inc["sev"], seats, boss):
-                return await interaction.response.send_message("You can't escalate this one.", ephemeral=True)
             err = tw.escalate(iid, u, db.now())
             if err:
-                return await interaction.response.send_message(err, ephemeral=True)
+                return await no(err)
             await interaction.response.defer()
             await self.refresh(iid)
             return await self.page(iid)
-        err = tw.may_act(u, inc, seats, boss)
-        if err:
-            return await interaction.response.send_message(err, ephemeral=True, allowed_mentions=NONE)
         if act == "ban":
-            return await interaction.response.send_modal(BanModal(iid))
+            if not boss and not tw.is_lead(u, seats):
+                return await no("Only a Senior or Head can ask for a ban. Press **More serious**, then one of them looks at it.")
+            return await interaction.response.send_modal(BanModal(iid, boss))
         if act == "resolve":
             return await interaction.response.send_modal(ResolveModal(iid))
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await cards.wait(interaction)
         msg = await (self.undo(interaction.user, iid) if act == "undo" else self.kick_joins(interaction.user, iid))
-        await interaction.followup.send(msg, ephemeral=True, allowed_mentions=NONE)
+        await no(msg)
 
     async def undo(self, actor: discord.abc.User, iid: int) -> str:
         inc = tw.get(iid)
         seats = crew.all_seats()
         if inc["sev"] == 1 and inc["kind"] != "raid" and not tw.can_undo_sev1(actor.id, seats, hqmod.is_boss(actor.id)):
-            return "Giving roles back or unfreezing after a SEV-1 is for Kian or the Ops Manager."
+            return "Only Kian and Dalz can do this one."
         if not tw.can_undo(inc, self.lockdown_on()) or not tw.mark_undone(iid, actor.id, db.now()):
-            return "Nothing to undo."
+            return "There is nothing to take back."
         g, d, kind = self.guild_of(inc), tw.data(inc), inc["kind"]
         note = "Done."
         try:
@@ -307,24 +289,24 @@ class Tower(commands.Cog):
                 guard = self.bot.get_cog("Guard")
                 if guard and g:
                     await guard.end_lockdown(g, by=actor)
-                note = "Lockdown ended."
+                note = "The server is open again."
             elif kind == "ban_spree":
                 tw.unfreeze(inc["subject_id"])
-                note = "Unfrozen."
+                note = "They can use the buttons again."
             else:
                 m = g.get_member(inc["subject_id"]) if g else None
                 if m is None:
-                    note = "They're not in the server any more."
+                    note = "They are not in the server any more."
                 else:
                     if d.get("timeout"):
-                        await m.timeout(None, reason=f"Control Tower #{iid}: undone by {actor}")
+                        await m.timeout(None, reason=f"Safety desk {iid}: undone by {actor}")
                     roles = [r for r in (g.get_role(x) for x in d.get("roles") or []) if r]
                     if roles:
-                        await m.add_roles(*roles, reason=f"Control Tower #{iid}: undone by {actor}")
-                    note = "Timeout removed" + (" and roles given back." if roles else ".")
+                        await m.add_roles(*roles, reason=f"Safety desk {iid}: undone by {actor}")
+                    note = "They can chat again" + (" and have their roles back." if roles else ".")
         except discord.HTTPException as e:
-            note = f"Couldn't fully undo it: {e.text or e}"
-            tw.add_log(iid, f"Undo failed: {e.text or e}")
+            note = f"The bot couldn't take all of it back: {e.text or e}"
+            tw.add_log(iid, f"Taking it back failed: {e.text or e}")
         await self.refresh(iid)
         return note
 
@@ -335,39 +317,87 @@ class Tower(commands.Cog):
         if inc["kind"] != "raid" or not guard or not g:
             return "Not for this card."
         n = await guard.kick_raid(g, by=actor)
-        tw.add_log(iid, f"<@{actor.id}> kicked {n} unverified account(s) from the wave")
+        tw.add_log(iid, f"<@{actor.id}> kicked {n} new accounts")
         tw.touch(iid, db.now())
         await self.refresh(iid)
-        return f"Kicked {n} unverified account(s) from the join wave."
+        return f"{n} new accounts are out."
 
-    async def ban(self, actor: discord.abc.User, iid: int, why: str) -> str:
-        inc, seats, now = tw.get(iid), crew.all_seats(), db.now()
-        err = tw.may_act(actor.id, inc, seats, hqmod.is_boss(actor.id))
+    async def want_ban(self, actor: discord.abc.User, iid: int, why: str) -> str:
+        """Kian and Dalz ban at once. A Senior or Head asks: the person can't chat, and a second name decides."""
+        inc, seats, now, boss = tw.get(iid), crew.all_seats(), db.now(), hqmod.is_boss(actor.id)
+        err = tw.may_act(actor.id, inc, seats, boss)
         if err:
             return err
         if inc["kind"] not in tw.BANNABLE or not inc["subject_id"]:
-            return "Not for this card."
-        if not hqmod.is_boss(actor.id) and tw.bans_last_hour(actor.id, now) >= tw.settings()["bans_per_hour"]:
+            return "There is nobody to ban on this card."
+        if boss:
+            return await self.ban(iid, actor.id, why)
+        if not tw.is_lead(actor.id, seats):
+            return "Only a Senior or Head can ask for a ban."
+        if tw.bans_last_hour(actor.id, now) >= tw.settings()["bans_per_hour"]:
             tw.freeze(actor.id, now)
             await self.raise_("ban_spree", self.main(), actor.id,
-                              f"<@{actor.id}> tried more than {tw.settings()['bans_per_hour']} bans in an hour through "
-                              "the Control Tower. Their Tower buttons are frozen for 24 h.",
-                              "Contained by the bot: Tower buttons frozen 24 h")
-            return "Stopped: that's too many bans in an hour. Your Tower buttons are frozen; Kian has been told."
+                              f"<@{actor.id}> asked for more than {tw.settings()['bans_per_hour']} bans in one hour. Their "
+                              "buttons here are off for a day.", "The bot turned their buttons off")
+            return "Stopped. That's too many bans in one hour. Your buttons here are off, and Kian and Dalz know."
+        tw.note_ban(actor.id, iid, inc["subject_id"], now)
+        g, quiet = self.guild_of(inc), False
+        m = g.get_member(inc["subject_id"]) if g else None
+        if m is not None:
+            try:
+                await m.timeout(dt.timedelta(hours=ASK_HOURS), reason=f"Safety desk {iid}: a ban waits for a second name")
+                quiet = True
+            except discord.HTTPException as e:
+                log.warning("tower ask ban %s: %s", iid, e)
+        card = "\n".join(quote(m_["text"] or "(pictures)", 250) for m_ in list((tw.data(inc).get("messages") or {}).values())[-3:])
+        signoff.add("ban", f"incident:{iid}", actor.id, f"Ban {getattr(m, 'display_name', None) or inc['subject_id']}",
+                    f"**Why**\n{quote(why)}\n**What happened**\n{inc['summary']}" + (f"\n{card}" if card else ""),
+                    team="support", about=inc["subject_id"], link=self.jump(inc) or None, extra={"iid": iid, "why": why})
+        tw.set_data(iid, ban_asked=True, timeout=quiet or bool(tw.data(inc).get("timeout")))
+        tw.touch(iid, now)
+        tw.add_log(iid, f"<@{actor.id}> asked for a ban: {why[:120]}", now)
+        await self.refresh(iid)
+        return "Handed in. The Head signs it." + (" Until then they can't chat." if quiet else "")
+
+    async def ban(self, iid: int, by: int, why: str, asked: int | None = None) -> str:
+        inc, now = tw.get(iid), db.now()
         g = self.guild_of(inc)
         if g is None:
-            return "I can't find that server."
+            return "The bot can't find that server."
+        names_ = f"{asked} asked, {by} signed" if asked else str(by)
         try:
             await g.ban(discord.Object(inc["subject_id"]), delete_message_seconds=86400,
-                        reason=f"Control Tower #{iid} by {actor}: {why}"[:500])
+                        reason=f"Safety desk {iid} ({names_}): {why}"[:500])
         except discord.HTTPException as e:
-            return f"Couldn't ban: {e.text or e}"
-        tw.note_ban(actor.id, iid, inc["subject_id"], now)
+            return f"The bot couldn't ban them: {e.text or e}"
         tw.touch(iid, now)
-        tw.add_log(iid, f"Banned by <@{actor.id}>: {why[:120]}", now)
-        timeline.add(inc["subject_id"], "ban", f"Banned from the Control Tower: {why[:150]}")
+        tw.add_log(iid, f"Banned, signed by <@{by}>" if asked else f"<@{by}> banned them: {why[:120]}", now)
+        timeline.add(inc["subject_id"], "ban", f"Banned: {why[:150]}")
         await self.refresh(iid)
-        return "Banned. Resolve the card when you're done."
+        return "Banned." if asked else "Banned. Press **Done** when you are finished."
+
+    async def signed_ban(self, row, by: int) -> str | None:
+        info = signoff.data(row)
+        return await self.ban(int(info["iid"]), by, info.get("why") or "", asked=row["maker"])
+
+    async def back_ban(self, row, by: int, reason: str) -> str | None:
+        """No ban: they may chat again, and whoever asked hears why."""
+        iid = int(signoff.data(row)["iid"])
+        inc = tw.get(iid)
+        g = self.guild_of(inc) if inc is not None else None
+        m = g.get_member(inc["subject_id"]) if g else None
+        if m is not None and tw.data(inc).get("timeout"):
+            try:
+                await m.timeout(None, reason=f"Safety desk {iid}: no ban")
+            except discord.HTTPException as e:
+                log.warning("tower no ban %s: %s", iid, e)
+        if inc is not None:
+            tw.set_data(iid, ban_asked=False, timeout=False)
+            tw.add_log(iid, f"<@{by}> says no ban: {reason[:120]}", db.now())
+            await self.refresh(iid)
+        await self.dm(row["maker"], view=cards.note("No ban", f"**{row['title']}**\n{quote(reason)}\nFrom {names.who(by)}. They can "
+                                                              "chat again. A warning is still fine."))
+        return None
 
     async def resolve(self, actor: discord.abc.User, iid: int, note: str) -> str:
         inc = tw.get(iid)
@@ -375,14 +405,15 @@ class Tower(commands.Cog):
         if err:
             return err
         if not tw.resolve(iid, actor.id, note, db.now()):
-            return "Someone resolved it a moment ago."
+            return "Somebody was faster."
         await self.refresh(iid)
         told = 0
         if inc["kind"] == "report":
             for uid in tw.reporters(tw.get(iid))[:10]:
                 told += await self.dm(uid, embed=ui.card("About your report", "Thanks! Staff looked at the message you "
                                                          "reported and handled it.", tone="good"))
-        return "Resolved." + (f" {told} reporter(s) got a thank-you DM." if told else "")
+        signoff.drop("ban", f"incident:{iid}")
+        return "Done. Thank you." + (" The people who reported it got a thank-you." if told else "")
 
     # ---- member reports (main server) ----
     async def report_menu(self, interaction: discord.Interaction, message: discord.Message):
@@ -408,24 +439,20 @@ class Tower(commands.Cog):
         g = message.guild
         text = message.content or ""
         seat = crew.get(author.id)
-        if (seat and seat.status == "active") or is_staff(author):   # never to them: privately to their lead
-            boss = crew.manager(author.id, crew.all_seats(), hqmod.director(), hqmod.founders()) if seat else None
-            to = boss or (hqmod.director() or [None])[0]
-            if to:
-                await self.dm(to, embed=ui.card("A member reported a staff member's message",
-                                                f"About <@{author.id}>\n[Open the message]({message.jump_url})\n> "
-                                                f"{text[:400] or '(files)'}" + (f"\nWhy: {why}" if why else ""),
-                                                tone="wait"))
-            return "Thanks. It goes privately to their lead."
-        iid = await self.raise_("report", g, author.id, f"Member report in {message.channel.mention}",
-                                "Reported by a member")
+        if (seat and seat.status == "active") or is_staff(author):   # about staff: only Kian and Dalz, never the person
+            for to in (b for b in signoff.bosses() if b != author.id):
+                await self.dm(to, view=cards.note(
+                    "A member reported somebody on staff", f"About <@{author.id}>\n{quote(text or '(pictures)', 400)}"
+                    + (f"\n**Why:** {why}" if why else ""), discord.ui.Button(label="Open the message", url=message.jump_url)))
+            return "Thanks. Only the two people who make the game see this one."
+        iid = await self.raise_("report", g, author.id, f"In {message.channel.mention}", "A member reported it")
         n = tw.add_report(iid, message.id, reporter.id, message.jump_url, text, why, db.now())
         inc = tw.get(iid)
         hidden = tw.data(inc).get("hidden") or []
         if n >= tw.settings()["reports_needed"] and message.id not in hidden:
             await self.auto_hide(iid, message, n)
         elif n > 1:
-            tw.add_log(iid, f"Reported again ({n} members on that message)")
+            tw.add_log(iid, f"Reported again, {n} members now")
         await self.refresh(iid)
         return "Thanks for reporting. Staff will look at it (they don't see who reported in the reply)."
 
@@ -441,16 +468,16 @@ class Tower(commands.Cog):
         if m and not m.is_timed_out():
             try:
                 await m.timeout(dt.timedelta(hours=hours), reason=f"Auto: {n} members reported a message")
-                did.append(f"{hours} h timeout until staff look")
+                did.append(f"no chat for {hours} hours")
                 tw.set_data(iid, timeout=True)
             except discord.HTTPException:
                 pass
         tw.set_data(iid, hidden=(tw.data(tw.get(iid)).get("hidden") or []) + [message.id])
-        tw.add_log(iid, f"Contained by the bot ({n} reporters): " + (", ".join(did) or "couldn't act"))
+        tw.add_log(iid, f"{n} members reported it, so the bot did this: " + (", ".join(did) or "nothing, it couldn't"))
         timeline.add(message.author.id, "auto", f"Message hidden after {n} reports")
         await self.dm(message.author.id, embed=ui.card(
             "One of your messages was hidden", f"{n} members reported it, so it's hidden" +
-            (f" and you're timed out for {hours} h" if "timeout" in " ".join(did) else "") +
+            (f" and you can't chat for {hours} hours" if "no chat" in " ".join(did) else "") +
             " until staff look at it. If it was a mistake, staff will undo it.", tone="wait"))
 
     # ---- honeypot (main channel with layout key `honeypot`) ----
@@ -459,19 +486,36 @@ class Tower(commands.Cog):
         if not m.guild or m.author.bot or m.webhook_id or m.guild.id != main_guild_id():
             return
         pot = channel(m.guild, "honeypot")
-        if pot is None or m.channel.id != pot.id or is_staff(m.author):
+        if pot is None or m.channel.id != pot.id:
+            return
+        seat = crew.get(m.author.id)
+        ours = bool(seat and seat.status in ("active", "paused"))
+        if not ours and is_staff(m.author):
             return
         text = m.content or "(files)"
         try:
             await m.delete()
         except discord.HTTPException:
             pass
+        if ours:                                     # one of us: never thrown out by the bot, Kian and Dalz look at it
+            did = "no chat for 24 hours"
+            try:
+                await m.author.timeout(dt.timedelta(hours=24), reason="Posted in the trap channel: maybe hacked")
+            except discord.HTTPException as e:
+                did = f"couldn't give a time-out ({e.text or e})"
+            timeline.add(m.author.id, "auto", "Trap channel: 24 h time-out")
+            await self.dm(m.author.id, view=cards.note(
+                "Is this still you?", f"Your account posted in #{pot.name}. That channel catches hacked accounts.\n\nNot you? "
+                "Change your Discord password now.\nJust a mistake? Tell Kian or Dalz.",
+                small_line="You can't chat in the main server for 24 hours, or until they look at it."))
+            return await self.raise_("staff_nuke", m.guild, m.author.id, f"<@{m.author.id}> posted in the trap channel",
+                                     f"The bot did this: {did}", {"evidence": text[:500]})
         await self.dm(m.author.id, embed=ui.card(
             "You were removed from Airport Simulator", f"Your account posted in #{pot.name}, a channel that catches "
             "hacked accounts. If that wasn't you, your account may be hacked:\n1. Change your Discord password\n"
             "2. Turn on two-factor authentication\n3. Remove apps you don't know (Settings → Authorized Apps)\n\n"
             "You can join again with the server link.", tone="bad"))
-        done = "softbanned (removed + 1 day of messages deleted, can rejoin)"
+        done = "they are out, their messages of today are gone, they can join again"
         try:
             await m.guild.ban(m.author, delete_message_seconds=86400, reason="Honeypot: posted in the trap channel")
             await m.guild.unban(m.author, reason="Honeypot softban")
@@ -479,7 +523,7 @@ class Tower(commands.Cog):
             done = f"couldn't remove them ({e.text or e})"
         timeline.add(m.author.id, "auto", "Honeypot: softbanned")
         await self.raise_("honeypot", m.guild, m.author.id, f"Posted in {pot.mention}",
-                          f"Contained by the bot: {done}", {"evidence": text[:500]})
+                          f"The bot did this: {done}", {"evidence": text[:500]})
 
     # ---- clock: idle claims, tidy solved cards, status card ----
     @tasks.loop(minutes=1)
@@ -494,7 +538,7 @@ class Tower(commands.Cog):
         await self.honeypot_card()
 
     async def tidy(self, now: float) -> int:
-        """v4: solved incident cards leave #control-tower 10 minutes after Resolve (Records keeps everything)."""
+        """A finished card goes after 10 minutes (Records keeps everything)."""
         n = 0
         for r in db.q("SELECT id, ch_id, msg_id FROM tower_incidents WHERE status='resolved' AND msg_id IS NOT NULL "
                       "AND resolved_at<?", now - TIDY_S):
@@ -530,48 +574,35 @@ class Tower(commands.Cog):
     async def _ready(self):
         await self.bot.wait_until_ready()
 
-    def status_text(self, now: float) -> tuple[str, str, str]:
-        rows = tw.open_list()
-        if rows:
-            by = ", ".join(f"**{sum(1 for r in rows if r['sev'] == s)}** {tw.SEV_WORD[s]}" for s in (1, 2, 3)
-                           if any(r["sev"] == s for r in rows))
-            waiting = [r for r in rows if r["status"] == "open"]
-            old = f"\nThe oldest one waiting came in <t:{int(min(r['opened'] for r in waiting))}:R>." if waiting else ""
-            head = f"**{len(rows)}** open" + (f" ({by})" if by else "") + f".{old}"
-        else:
-            head = "All clear: no open incidents."
-        duty = crew.signed_on()
-        duty_line = "**On duty:** " + (", ".join(f"<@{u}>" for u in duty[:12]) if duty else "nobody signed on")
-        y = tw.yesterday(now)
-        yl = (f"Incidents: **{y['incidents']}** (solved **{y['resolved']}**, very serious **{y['sev1']}**)"
-              + (f"\nClaimed in about **{y['claim_min']}** min" if y["claim_min"] is not None else "")
-              + f"\nAuto-timeouts: **{y['noise']}**\nTickets: **{y['tickets_in']}** opened, **{y['tickets_out']}** closed"
-              f"\nNew QA bugs: **{y['bugs']}**\nRed hours (nobody on, last 4 weeks): {y['red']}")
-        return head, duty_line, yl
-
     async def status_card(self, now: float) -> None:
+        """The pinned live card: is something wrong, who is here, and how it works."""
         g = self.hq()
         ch = channel(g, "control_tower") if g else None
         if ch is None:
             return
-        head, duty, _ = self.status_text(now)
-        rows, y = tw.open_list(), tw.yesterday(now)
+        rows, y, here = tw.open_list(), tw.yesterday(now), crew.signed_on()
         yday = dt.datetime.fromtimestamp(now - 86400, dt.timezone.utc)
+        waits = [r for r in rows if r["status"] == "open"]
+        head = "Nothing is wrong right now."
+        if rows:
+            head = f"**{len(rows)}** card{'s' if len(rows) != 1 else ''} open." + (
+                f" The longest waits since <t:{int(min(r['opened'] for r in waits))}:R>." if waits else "")
+        who = "**Here now:** " + (", ".join(f"<@{u}>" for u in here[:12]) if here else "nobody")
         state = opsart.TowerState(open_by_sev={s: sum(1 for r in rows if r["sev"] == s) for s in (1, 2, 3)},
-                                 on_duty=len(crew.signed_on()), y_incidents=y["incidents"],
-                                 y_resolved=y["resolved"], y_tickets_in=y["tickets_in"],
-                                 y_tickets_closed=y["tickets_out"], y_bugs=y["bugs"], y_timeouts=y["noise"],
-                                 y_label=f"YESTERDAY, {yday.day} {yday:%b}".upper(),
-                                 blips=[(r["id"], r["sev"]) for r in rows])
-        shown = f"{ch.id}|art{opsart.ART_V}|{state}|{head}|{duty}|{hqguide.guide_text('control_tower', g.id)}"
+                                  on_duty=len(here), y_incidents=y["incidents"],
+                                  y_resolved=y["resolved"], y_tickets_in=y["tickets_in"],
+                                  y_tickets_closed=y["tickets_out"], y_bugs=y["bugs"], y_timeouts=y["noise"],
+                                  y_label=f"YESTERDAY, {yday.day} {yday:%b}".upper(),
+                                  blips=[(r["id"], r["sev"]) for r in rows])
+        shown = f"{ch.id}|art{opsart.ART_V}|{state}|{head}|{who}|2"
         if db.kv_get("tower_status_shown") == shown and db.panel("tower_status"):
             return
         art = cards.art("board_tower", opsart.tower_status(state))
         view = cards.CardView(cards.container(
-            *([cards.text(head)] if rows else []), cards.text(duty), cards.divider(),
-            *hqguide.guide_section("control_tower", g.id),
-            cards.row(_help("tower")),
-            cards.small(f"Live. Last change <t:{int(now)}:R>."), banner_name=art))
+            cards.text(f"{head}\n{who}"), cards.divider(),
+            cards.text("1. Something happens: a card comes in here.\n2. Press **I'll take it** and look at it.\n"
+                       "3. Press **Done** and write one line."),
+            cards.small("The bot stops raids, scams and spam by itself. A ban needs a Senior and the Head."), banner_name=art))
         msg = await cards.post_card("tower_status", ch, view, banners=(art,))
         db.kv_set("tower_status_shown", shown)
         await cards.pin_quietly(msg)

@@ -15,10 +15,11 @@ from . import crew, db
 
 WINDOW = {"seat_remove": 7 * 86400, "seat_change": 7 * 86400, "warn": 30 * 86400, "leave": 15 * 60,
           "setting": 7 * 86400}
-KIND_TEXT = {"seat_remove": "Seat removed", "seat_change": "Seat changed", "warn": "Note / Warning",
-             "leave": "Leave decision", "setting": "Team setting"}
-WHY = {"fired": "Fired (180-day wait to apply)", "stepped": "Stepped down / left", "mistake": "Mistake or test",
-       "resigned": "Resigned"}
+KIND_TEXT = {"seat_remove": "Seat ended", "seat_change": "Seat changed", "warn": "Note or warning",
+             "leave": "Time away", "setting": "Team setting"}
+WHY = {"fired": "broke the rules, can apply again after 180 days", "stepped": "left, or it didn't work out",
+       "mistake": "a mistake or a test", "resigned": "left by themselves"}
+TWO_NAMES = ("seat_remove", "seat_change", "warn")     # one person alone never takes these back, except who signed
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS undo_log (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, actor INTEGER NOT NULL,
@@ -84,8 +85,8 @@ def may_undo(r, uid: int, is_boss: bool, now: float | None = None) -> str | None
         return "Too late to undo this one."
     if uid == r["target"] and not is_boss:
         return "You can't undo something about yourself."
-    if not (is_boss or uid == r["actor"] or _above(uid, r["target"])):
-        return "Only the person who did it, someone above them, or Kian can undo it."
+    if not (is_boss or uid == r["actor"] or r["kind"] not in TWO_NAMES and _above(uid, r["target"])):
+        return "Only who signed it, or Kian and Dalz, can undo this."
     return None
 
 
@@ -161,8 +162,8 @@ def last_signed(uid: int):
 
 
 # ---------------- Records views ----------------
-VIEWS = {"agreements": "Agreements", "seats": "Seats", "warnings": "Notes + Warnings", "incidents": "Incidents",
-         "hiring": "Hiring rounds", "settings": "Team settings", "waits": "Waits lifted"}
+VIEWS = {"agreements": "Agreements", "seats": "Seats", "warnings": "Notes and warnings", "incidents": "Safety",
+         "hiring": "Hiring", "settings": "Team settings", "waits": "Can apply again earlier"}
 
 
 def rows(view: str, people: set[int] | None, uid: int | None = None, limit: int = 15) -> list[tuple[float, str]]:

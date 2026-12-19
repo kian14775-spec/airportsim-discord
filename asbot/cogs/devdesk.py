@@ -1,25 +1,22 @@
-"""The Dev Desk (Staff HQ, DEVELOPERS category): Kian + Dalz's one list of game work.
+"""The developers' desk (Staff HQ, Developers): Kian + Dalz's one list of game work.
 
-- dev-board (forum): one post per item with its card + buttons (I'll take it, Planned, Doing, Ready,
-  Won't fix, Answer; Edit, Merge, Split, Copy brief). Tags: type, status, area (Aircraft, Ground crew, ...), P1,
-  Mobile, Tested. Exploits never go in the forum: a private thread in #dev-desk (devs only).
-- #dev-desk: one live board card (bugs to fix per area, what is next, Ready for update: tested by QA or not)
-  with Add item, My items, Next bug (hands a developer the next bug with its brief) and Work list (every open
-  item as one text file, to give to whoever fixes them).
-- Ready for update = the fix goes to QA by itself: a check on the QA test board (asbot/retest.py, cogs/retest.py).
-  Passed = the card says who tested it. Still broken = the item comes back to Doing with the tester's words.
-- Items arrive by themselves: Send to devs on a ticket (one press: asbot/devgate.py checks it is a game bug, the
-  bot writes the whole report and copies the ticket's screenshots), a "game change" Raise it, /dev add (devs).
-  A dev presses Not for devs to send a wrong item back to the staff.
+- #dev-desk: one live card: what is next, how many bugs wait, what is ready for the next update. **Next bug** hands a
+  developer one bug with its report, **Mark fixed** takes a whole list at once, **Work list** is everything as one file.
+- #dev-board (forum): one post per item: what it is, at most three buttons, and one menu for the rest. Ways to cheat
+  never go in the forum: a private thread in #dev-desk (developers only).
+- Ready for update = the fix goes to QA by itself (asbot/retest.py, cogs/retest.py). It works, and a Senior signed it:
+  the card says so. Still broken: the item comes back to Doing with the tester's words.
+- Items arrive by themselves: a bug a Senior signed (cogs/qa.py), a ticket Kian or Dalz sends, or /dev add.
   The same request twice = one item with a counter (asbot/devboard.py).
-- P1 = instant DM to both devs. Everything else = one line in each dev's Your day DM (cogs/hq.py).
-- An answer to a Question goes back to the member's ticket (or a DM if the ticket closed).
-- Game update (news.py dispatches game_updated): Ready -> Shipped, reporters get one "fixed" DM,
-  a changelog draft for #dev-logs is posted on the desk (Edit and post opens the composer).
+- Very urgent = a DM to both developers. The rest waits on the list and on their desk.
+- An answer to a question goes back to the player's ticket (or a DM if the ticket closed).
+- Game update (news.py sends game_updated): Ready -> Shipped, the players who reported it get one "fixed" DM, the people
+  who tested and signed it hear that it's live, and a text for #dev-logs is ready on the desk.
 - Public bug items feed the Known issues line on the #support card (news.py).
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 
@@ -27,17 +24,18 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, db, devboard as dv, devdraft, devgate, hqguide, opsart, retest, ui
+from .. import cards, crew, db, devboard as dv, devdraft, devgate, names, opsart, retest, ui
 from ..core import channel, guarded
 from . import hq as hqmod
 
 log = logging.getLogger("asbot")
-ACTS = {"take": ("I'll take it", discord.ButtonStyle.primary), "planned": ("Planned", discord.ButtonStyle.secondary),
-        "doing": ("Doing", discord.ButtonStyle.secondary), "ready": ("Ready for update", discord.ButtonStyle.success),
-        "wontfix": ("Won't fix", discord.ButtonStyle.danger), "answer": ("Answer", discord.ButtonStyle.success),
-        "reopen": ("Reopen", discord.ButtonStyle.secondary), "back": ("Not for devs", discord.ButtonStyle.secondary)}
-TOOLS = {"edit": "Edit", "merge": "Merge", "split": "Split", "brief": "Copy brief"}
-PRIORITY_WORDS = {1: "fix now", 2: "fix in the next update", 3: "fix later", 4: "an idea, no hurry"}
+ACTS = {"take": ("I'll take it", discord.ButtonStyle.primary), "planned": ("Later", discord.ButtonStyle.secondary),
+        "doing": ("Doing", discord.ButtonStyle.secondary), "ready": ("It's fixed", discord.ButtonStyle.secondary),
+        "wontfix": ("We won't fix it", discord.ButtonStyle.secondary), "answer": ("Answer", discord.ButtonStyle.primary),
+        "reopen": ("Open it again", discord.ButtonStyle.secondary), "back": ("Not for us", discord.ButtonStyle.secondary)}
+TOOLS = {"edit": "Change it", "merge": "Same as another one", "split": "Two bugs in one", "brief": "Copy the report"}
+PRIORITY_WORDS = {1: "fix it now", 2: "fix it for the next update", 3: "fix it later", 4: "no hurry"}
+CARD_LOOK = 2                  # raise it after a new look: every open card is drawn again, slowly
 EXTRA_TAGS = dv.AREA_TAGS + ("Mobile", "Tested")      # added to the dev-board forum when they are missing
 CARD_TEXT = 3600               # a card holds 4000 characters of text in all: the details give way first
 SHOTS_MAX = 6                  # pictures / clips copied from a ticket onto its dev item
@@ -60,22 +58,32 @@ def dev_name(uid: int | None) -> str:
     return f"<@{uid}>"
 
 
+def what_line(r) -> str:
+    """"DEV-12, a bug in Ground crew, on Mobile"."""
+    kind = dv.KINDS[r["kind"]].lower()
+    a = "an" if kind[0] in "aeiou" else "a"
+    return (f"{dv.code(r['id'])}, {a} {kind} in {dv.area_of(r)}" if r["kind"] in dv.FIXABLE else f"{dv.code(r['id'])}, {a} {kind}") + (
+        f", on {r['device']}" if r["device"] else "")
+
+
+def state_line(r) -> str:
+    who = f", {dev_name(r['owner'])} has it" if r["owner"] else ", nobody has it yet"
+    return f"**{dv.STATUSES[r['status']]}**" + (who if r["status"] in dv.OPEN else "")
+
+
 def item_view(r) -> cards.CardView:
-    p, st = r["priority"], r["status"]
-    area = dv.area_of(r) + (f" · {r['device']}" if r["device"] else "")
-    head = cards.title(f"{dv.DOT[p]} {dv.code(r['id'])} · {r['title']}",
-                       f"Type: **{dv.KINDS[r['kind']]}**\nArea: **{area}**\nPriority: **P{p}**\n"
-                       f"Status: **{dv.STATUSES[st]}**\nOwner: {dev_name(r['owner'])}")
-    reps = r["reports"]
-    facts = [f"Asked **{reps}** times." if reps > 1 else "Asked once."]
+    """One item: what it is, at most three buttons, one menu."""
+    st, iid = r["status"], r["id"]
+    head = cards.title(r["title"], f"{what_line(r)}\n**P{r['priority']}**, {PRIORITY_WORDS.get(r['priority'], 'later')}\n{state_line(r)}")
+    facts = [f"Asked {r['reports']} times." if r["reports"] > 1 else ""]
     ticks = dv.jl(r["tickets"])
     if ticks:
-        facts.append(("From ticket " if len(ticks) == 1 else "From tickets ")
-                     + ", ".join(f"{t:04d}" for t in ticks[:8]) + ".")
+        facts.append(("From ticket " if len(ticks) == 1 else "From tickets ") + ", ".join(f"{t:04d}" for t in ticks[:8]) + ".")
     if r["by_id"]:
         facts.append(f"Sent by <@{r['by_id']}>.")
+    facts = [f for f in facts if f]
     links = dv.jl(r["links"])
-    qa_line = retest.line(r["id"])
+    qa_line = retest.line(iid)
     side = []                                      # everything but the details, which get the room that is left
     if r["test"]:
         side.append(("How to test the fix", r["test"][:900]))
@@ -86,33 +94,34 @@ def item_view(r) -> cards.CardView:
     if r["answer"]:
         side.append(("Answer", r["answer"][:900]))
     if r["reason"] and st == "wontfix":
-        side.append(("Won't fix because", r["reason"][:400]))
-    room = CARD_TEXT - len(r["title"]) - 150 - sum(len(k) + len(v) + 8 for k, v in side) - sum(map(len, facts))
-    parts = [head, cards.divider()]
+        side.append(("Why not", r["reason"][:400]))
+    room = CARD_TEXT - len(r["title"]) - 250 - sum(len(k) + len(v) + 8 for k, v in side) - sum(map(len, facts))
+    parts = [head]
     if r["body"]:
-        parts.append(cards.section("Details", r["body"][:max(500, min(1800, room))]))
+        parts.append(cards.section("What happens", r["body"][:max(500, min(1800, room))]))
     parts += [cards.section(k, v) for k, v in side]
-    parts.append(cards.small("\n-# ".join(facts)))
-    parts.append(cards.divider())
     if st in dv.OPEN:
-        first = [ItemButton(a, r["id"]) for a in ("take", "planned", "doing", "ready") if a != st]
-        if r["owner"]:
-            first = [b for b in first if b.act != "take"]
-        second = [ItemButton("wontfix", r["id"]), ItemButton("back", r["id"])]
+        btns = []
         if r["kind"] == "question":
-            second.insert(0, ItemButton("answer", r["id"]))
-        parts += [cards.row(*first), cards.row(*second), cards.row(*(ToolButton(t, r["id"]) for t in TOOLS)),
-                  cards.row(PrioritySelect(r["id"]))]
+            btns.append(ItemButton("answer", iid))
+        if not r["owner"]:
+            btns.append(ItemButton("take", iid))
+        if st != "ready" and r["kind"] != "question":
+            btns.append(ItemButton("ready", iid, main=bool(r["owner"])))
+        parts += [cards.row(*btns) if btns else None, cards.row(DevMenu(iid, r))]
     else:
-        parts.append(cards.row(ItemButton("reopen", r["id"]), ToolButton("brief", r["id"])))
-    return cards.CardView(cards.container(*parts, accent=ui.NEUTRAL))
+        parts.append(cards.row(ItemButton("reopen", iid), ToolButton("brief", iid)))
+    if facts:
+        parts.append(cards.small(" ".join(facts)))
+    return cards.CardView(cards.container(*parts))
 
 
 class ItemButton(discord.ui.DynamicItem[discord.ui.Button],
                  template=r"asbot:dv:(?P<act>take|planned|doing|ready|wontfix|answer|reopen|back):(?P<id>\d+)"):
-    def __init__(self, act: str, iid: int):
+    def __init__(self, act: str, iid: int, main: bool = False):
         label, style = ACTS[act]
-        super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:dv:{act}:{iid}"))
+        super().__init__(discord.ui.Button(label=label, style=discord.ButtonStyle.primary if main else style,
+                                           custom_id=f"asbot:dv:{act}:{iid}"))
         self.act, self.iid = act, iid
 
     @classmethod
@@ -120,46 +129,25 @@ class ItemButton(discord.ui.DynamicItem[discord.ui.Button],
         return cls(match["act"], int(match["id"]))
 
     async def callback(self, interaction: discord.Interaction):
-        cog: DevDesk = interaction.client.get_cog("DevDesk")
-        if not is_dev(interaction.user.id):
-            return await interaction.response.send_message("Only Kian and Dalz can change dev items.", ephemeral=True)
-        r = dv.get(self.iid)
-        if r is None:
-            return await interaction.response.send_message("That item is gone.", ephemeral=True)
-        if self.act == "answer":
-            return await interaction.response.send_modal(AnswerModal(cog, self.iid))
-        if self.act == "wontfix":
-            return await interaction.response.send_modal(WontFixModal(cog, self.iid))
-        if self.act == "back":      # not a game bug, not a dev question: off the board, back to the staff
-            await interaction.response.defer(ephemeral=True, thinking=True)
-            text = await cog.send_back(self.iid, interaction.user.id)
-            try:                    # the post is deleted with the item, so this answer may have nowhere to land
-                await interaction.followup.send(text, ephemeral=True)
-            except discord.HTTPException:
-                pass
-            return
-        await interaction.response.defer()
-        uid = interaction.user.id
-        if self.act == "take":
-            if r["owner"] and r["owner"] != uid:
-                return await interaction.followup.send(f"<@{r['owner']}> already has it.", ephemeral=True)
-            dv.take(self.iid, uid)
-        elif self.act == "reopen":
-            dv.set_status(self.iid, "new", uid)
-        else:
-            if self.act in ("doing",) and not r["owner"]:
-                dv.take(self.iid, uid)
-            dv.set_status(self.iid, self.act, uid)
-        await cog.changed(self.iid)
+        await interaction.client.get_cog("DevDesk").act(interaction, self.iid, self.act)
 
 
-class PrioritySelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:dvp:(?P<id>\d+)"):
-    def __init__(self, iid: int):
-        super().__init__(discord.ui.Select(
-            custom_id=f"asbot:dvp:{iid}", placeholder="Priority",
-            options=[discord.SelectOption(label=f"P{p} · {w}", value=str(p)) for p, w in
-                     ((1, "now: exploit, data loss, game-breaking"), (2, "next update"), (3, "soon"),
-                      (4, "some day"))]))
+class DevMenu(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:dvm:(?P<id>\d+)"):
+    """Everything else on an item, each with one line that says what it does."""
+
+    def __init__(self, iid: int, r=None):
+        st, p = (r["status"], r["priority"]) if r is not None else ("new", 0)
+        opts = [("brief", "Copy the report", "As plain text, for whoever fixes it."),
+                ("edit", "Change it", "The title, the report, how QA tests it."),
+                ("doing", "I work on it now", "It goes to Doing.") if st != "doing" else None,
+                ("planned", "Later", "It goes to Planned.") if st != "planned" else None,
+                *[(f"p{n}", f"P{n}", f"{w[0].upper()}{w[1:]}.") for n, w in PRIORITY_WORDS.items() if n != p],
+                ("merge", "Same as another one", "The two become one."),
+                ("split", "Two bugs in one", "The second one gets its own post."),
+                ("back", "Not for us", "Player Support answers it."),
+                ("wontfix", "We won't fix it", "It closes. Write why.")]
+        super().__init__(discord.ui.Select(custom_id=f"asbot:dvm:{iid}", placeholder="Something else", options=[
+            discord.SelectOption(label=o[1], description=o[2], value=o[0]) for o in opts if o]))
         self.iid = iid
 
     @classmethod
@@ -167,18 +155,31 @@ class PrioritySelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot
         return cls(int(match["id"]))
 
     async def callback(self, interaction: discord.Interaction):
-        if not is_dev(interaction.user.id):
-            return await interaction.response.send_message("Only Kian and Dalz can change dev items.", ephemeral=True)
-        await interaction.response.defer()
-        dv.set_priority(self.iid, int(self.item.values[0]), interaction.user.id)
-        await interaction.client.get_cog("DevDesk").changed(self.iid)
+        cog: DevDesk = interaction.client.get_cog("DevDesk")
+        act = self.item.values[0]
+        await cog.act(interaction, self.iid, act)
+        if act in ("brief", "edit", "merge", "split", "wontfix"):
+            await cog.refresh_item(self.iid)         # the menu shows its own words again
+
+
+class PrioritySelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:dvp:(?P<id>\d+)"):
+    """On cards from before the menu. It still works."""
+
+    def __init__(self, iid: int):
+        super().__init__(discord.ui.Select(custom_id=f"asbot:dvp:{iid}", placeholder="Priority", options=[
+            discord.SelectOption(label=f"P{p}", description=w, value=str(p)) for p, w in PRIORITY_WORDS.items()]))
+        self.iid = iid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["id"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.client.get_cog("DevDesk").act(interaction, self.iid, f"p{self.item.values[0]}")
 
 
 class ToolButton(discord.ui.DynamicItem[discord.ui.Button],
                  template=r"asbot:dvt:(?P<act>edit|merge|split|brief):(?P<id>\d+)"):
-    """The grey row on a dev card: rewrite the item, join two reports of one bug, cut one report in two, or get the
-    item as plain text to paste to whoever fixes it."""
-
     def __init__(self, act: str, iid: int):
         super().__init__(discord.ui.Button(label=TOOLS[act], style=discord.ButtonStyle.secondary,
                                            custom_id=f"asbot:dvt:{act}:{iid}"))
@@ -189,112 +190,97 @@ class ToolButton(discord.ui.DynamicItem[discord.ui.Button],
         return cls(match["act"], int(match["id"]))
 
     async def callback(self, interaction: discord.Interaction):
-        cog: DevDesk = interaction.client.get_cog("DevDesk")
-        if not is_dev(interaction.user.id):
-            return await interaction.response.send_message("Only Kian and Dalz can change dev items.", ephemeral=True)
-        r = dv.get(self.iid)
-        if r is None:
-            return await interaction.response.send_message("That item is gone.", ephemeral=True)
-        if self.act == "brief":
-            return await interaction.response.send_message(**cog.brief_message(r), ephemeral=True)
-        if r["status"] not in dv.OPEN:
-            return await interaction.response.send_message("That item is closed. Reopen it first.", ephemeral=True)
-        modal = {"edit": EditModal, "merge": MergeModal, "split": SplitModal}[self.act]
-        await interaction.response.send_modal(modal(cog, r))
+        await interaction.client.get_cog("DevDesk").act(interaction, self.iid, self.act)
 
 
-class EditModal(discord.ui.Modal, title="Edit the item"):
-    """A developer rewrites an item: title, area, details and how QA tests the fix."""
+class EditModal(discord.ui.Modal, title="Change it"):
+    """A developer rewrites an item: title, area, report and how QA tests the fix."""
 
     def __init__(self, cog: "DevDesk", r):
-        super().__init__()
+        super().__init__(timeout=1800)
         self.cog, self.iid = cog, r["id"]
         area = dv.area_of(r)
-        self.what = discord.ui.TextInput(label="Title (one line: what goes wrong)", max_length=120,
-                                         default=r["title"][:120])
+        self.what = discord.ui.TextInput(max_length=120, default=r["title"][:120])
         self.area = discord.ui.Select(options=[discord.SelectOption(label=a, value=a, default=a == area)
                                                for a in dv.AREAS])
-        self.body = discord.ui.TextInput(label="Details", max_length=3000, required=False,
-                                         style=discord.TextStyle.paragraph, default=(r["body"] or "")[:3000])
-        self.test = discord.ui.TextInput(label="How QA tests the fix (steps)", max_length=900, required=False,
-                                         style=discord.TextStyle.paragraph, default=(r["test"] or "")[:900],
+        self.body = discord.ui.TextInput(max_length=3000, required=False, style=discord.TextStyle.paragraph,
+                                         default=(r["body"] or "")[:3000])
+        self.test = discord.ui.TextInput(max_length=900, required=False, style=discord.TextStyle.paragraph,
+                                         default=(r["test"] or "")[:900],
                                          placeholder="1. Spawn a 737 at La Palma.\n2. Open the cargo door...")
-        self.add_item(self.what)
-        self.add_item(discord.ui.Label(text="Area", component=self.area))
-        self.add_item(self.body)
-        self.add_item(self.test)
+        self.add_item(discord.ui.Label(text="What goes wrong, in one line", component=self.what))
+        self.add_item(discord.ui.Label(text="Where in the game", component=self.area))
+        self.add_item(discord.ui.Label(text="The report", component=self.body))
+        self.add_item(discord.ui.Label(text="How does QA test the fix?", component=self.test,
+                                       description="The steps, in order. Testers see exactly this."))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await cards.wait(interaction)
         dv.edit(self.iid, str(self.what), str(self.body), interaction.user.id,
                 area=(self.area.values or [None])[0], test=str(self.test))
         await self.cog.changed(self.iid)
-        await interaction.followup.send(f"Saved {dv.code(self.iid)}.", ephemeral=True)
+        await cards.show(interaction, cards.note("Saved", f"{dv.code(self.iid)} shows your version now."))
 
 
-class MergeModal(discord.ui.Modal, title="Merge into another item"):
-    """Two items about one bug. This one closes; its reporters, tickets, links and files join the other."""
+class MergeModal(discord.ui.Modal, title="Same as another one"):
+    """Two items about one bug. This one closes; its players, tickets, links and files join the other."""
 
     def __init__(self, cog: "DevDesk", r):
-        super().__init__()
+        super().__init__(timeout=900)
         self.cog, self.iid = cog, r["id"]
-        self.into = discord.ui.TextInput(label="Which item is the same bug? (its number)", max_length=12,
-                                         placeholder="DEV-12")
-        self.add_item(self.into)
+        self.into = discord.ui.TextInput(max_length=12, placeholder="DEV-12")
+        self.add_item(discord.ui.Label(text="Which one is the same bug?", component=self.into,
+                                       description="Its number. This one closes, the other one keeps everything."))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await cards.wait(interaction)
         into = dv.parse_code(str(self.into))
-        if into is None:
-            return await interaction.followup.send("Type the item's number, like **DEV-12**.", ephemeral=True)
-        text = await self.cog.merge_items(self.iid, into, interaction.user.id)
+        text = "Type the number, like **DEV-12**." if into is None else \
+            await self.cog.merge_items(self.iid, into, interaction.user.id)
         try:                                # this card's post is deleted with the merge
-            await interaction.followup.send(text, ephemeral=True)
+            await cards.show(interaction, cards.note("Same as another one", text))
         except discord.HTTPException:
             pass
 
 
-class SplitModal(discord.ui.Modal, title="Split off a second bug"):
-    """One report held two bugs. The second one gets its own item, with the same reporters and tickets."""
+class SplitModal(discord.ui.Modal, title="Two bugs in one"):
+    """One report held two bugs. The second one gets its own item, with the same players and tickets."""
 
     def __init__(self, cog: "DevDesk", r):
-        super().__init__()
+        super().__init__(timeout=1800)
         self.cog, self.iid = cog, r["id"]
-        self.what = discord.ui.TextInput(label="Title of the second bug (one line)", max_length=120)
-        self.body = discord.ui.TextInput(label="Its details (empty = a copy of this item's)", max_length=3000,
-                                         required=False, style=discord.TextStyle.paragraph)
-        self.add_item(self.what)
-        self.add_item(self.body)
+        self.what = discord.ui.TextInput(max_length=120)
+        self.body = discord.ui.TextInput(max_length=3000, required=False, style=discord.TextStyle.paragraph)
+        self.add_item(discord.ui.Label(text="The second bug, in one line", component=self.what))
+        self.add_item(discord.ui.Label(text="Its report", component=self.body, description="Empty = the same report as this one."))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await cards.wait(interaction)
         text = await self.cog.split_item(self.iid, str(self.what), str(self.body), interaction.user.id)
-        await interaction.followup.send(text, ephemeral=True)
+        await cards.show(interaction, cards.note("Two bugs in one", text))
 
 
 class AnswerModal(discord.ui.Modal, title="Answer"):
-    text = discord.ui.TextInput(label="Your answer (goes to the member as written)", style=discord.TextStyle.paragraph,
-                                max_length=1500)
-
     def __init__(self, cog: "DevDesk", iid: int):
-        super().__init__()
+        super().__init__(timeout=1800)
         self.cog, self.iid = cog, iid
+        self.text = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=1500)
+        self.add_item(discord.ui.Label(text="Your answer", component=self.text, description="The player gets it exactly like this."))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await cards.wait(interaction)
         dv.answer(self.iid, str(self.text), interaction.user.id)
         sent = await self.cog.send_answer(self.iid, interaction.user, str(self.text))
         await self.cog.changed(self.iid)
-        await interaction.followup.send(f"Answered. Reached {sent} ticket(s)." if sent else
-                                        "Answered and saved on the item.", ephemeral=True)
+        await cards.show(interaction, cards.note("Answered", "The player got it." if sent else "It's saved on the card."))
 
 
-class WontFixModal(discord.ui.Modal, title="Won't fix"):
-    why = discord.ui.TextInput(label="Why (one line, kept on the item)", max_length=300)
-
+class WontFixModal(discord.ui.Modal, title="We won't fix it"):
     def __init__(self, cog: "DevDesk", iid: int):
-        super().__init__()
+        super().__init__(timeout=900)
         self.cog, self.iid = cog, iid
+        self.why = discord.ui.TextInput(max_length=300)
+        self.add_item(discord.ui.Label(text="Why not? One line.", component=self.why, description="It stays on the card."))
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer()
@@ -302,62 +288,30 @@ class WontFixModal(discord.ui.Modal, title="Won't fix"):
         await self.cog.changed(self.iid)
 
 
-class AddModal(discord.ui.Modal, title="New dev item"):
+class AddModal(discord.ui.Modal, title="Add something"):
     def __init__(self, cog: "DevDesk"):
-        super().__init__()
+        super().__init__(timeout=1800)
         self.cog = cog
         self.kind = discord.ui.Select(options=[discord.SelectOption(label=v, value=k, default=k == "note")
                                                for k, v in dv.KINDS.items()])
-        self.add_item(discord.ui.Label(text="Type", component=self.kind))
-        self.what = discord.ui.TextInput(label="Title (one line)", max_length=120)
-        self.note = discord.ui.TextInput(label="Note (optional)", style=discord.TextStyle.paragraph, required=False,
-                                         max_length=1500)
-        self.add_item(self.what)
-        self.add_item(self.note)
+        self.what = discord.ui.TextInput(max_length=120)
+        self.note = discord.ui.TextInput(style=discord.TextStyle.paragraph, required=False, max_length=1500)
+        self.add_item(discord.ui.Label(text="What is it?", component=self.kind))
+        self.add_item(discord.ui.Label(text="In one line", component=self.what))
+        self.add_item(discord.ui.Label(text="More about it", component=self.note))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await cards.wait(interaction)
         r, merged = await self.cog.new_item((self.kind.values or ["note"])[0], str(self.what), str(self.note),
                                             by=interaction.user.id)
-        await interaction.followup.send(self.cog.added_text(r, merged), ephemeral=True)
-
-
-def gate_view(tid: int, chk: devgate.Check) -> cards.CardView:
-    """What staff see when the bot does not send a ticket to the developers by itself: why, and what to do."""
-    from .qa import ideas_link
-    todo = devgate.todo(chk, "Send to devs", ideas_link())
-    return cards.CardView(cards.container(
-        cards.title("Not sent to the developers", chk.why),
-        cards.section("The developers only get", "- game bugs\n- purchases that went wrong\n- exploits"),
-        cards.section("What to do", todo),
-        cards.divider(),
-        cards.row(GateButton("bug", tid), GateButton("ask", tid)),
-        cards.small("Sure the developers must see it? One press sends it. The bot writes the report.")))
-
-
-class GateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:dvg:(?P<act>bug|ask):(?P<tid>\d+)"):
-    """On the "Not sent" card: staff know better than the bot's word rules, so one press still sends it."""
-    LABEL = {"bug": "It is a game bug", "ask": "Only a developer knows this"}
-
-    def __init__(self, act: str, tid: int):
-        super().__init__(discord.ui.Button(label=self.LABEL[act], style=discord.ButtonStyle.secondary,
-                                           custom_id=f"asbot:dvg:{act}:{tid}"))
-        self.act, self.tid = act, tid
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(match["act"], int(match["tid"]))
-
-    async def callback(self, interaction: discord.Interaction):
-        cog: DevDesk = interaction.client.get_cog("DevDesk")
-        await cog.send_from_ticket(interaction, self.tid, force="bug" if self.act == "bug" else "question")
+        await cards.show(interaction, cards.note("Saved", self.cog.added_text(r, merged)))
 
 
 class FixButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:dvf:(?P<id>\d+)"):
-    """Under "Sent to the developers" in the ticket: the bot wrote the report, staff may correct it."""
+    """Under "The developers have it" in a ticket: the bot wrote the report, the people on the ticket may correct it."""
 
     def __init__(self, iid: int):
-        super().__init__(discord.ui.Button(label="Fix the report", style=discord.ButtonStyle.secondary,
+        super().__init__(discord.ui.Button(label="Change the report", style=discord.ButtonStyle.secondary,
                                            custom_id=f"asbot:dvf:{iid}"))
         self.iid = iid
 
@@ -368,55 +322,50 @@ class FixButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:dvf:
     async def callback(self, interaction: discord.Interaction):
         cog: DevDesk = interaction.client.get_cog("DevDesk")
         r = dv.get(self.iid)
-        if r is None or r["status"] not in dv.OPEN:
-            return await interaction.response.send_message("That item is closed. Nothing to fix.", ephemeral=True)
-        no = cog.may_touch(interaction.user, r)
+        no = "That one is closed." if r is None or r["status"] not in dv.OPEN else cog.may_touch(interaction.user, r)
         if no:
-            return await interaction.response.send_message(no, ephemeral=True)
+            return await cards.show(interaction, cards.note("Not this time", no))
         await interaction.response.send_modal(FixModal(cog, r))
 
 
-class FixModal(discord.ui.Modal, title="Fix the report"):
-    """The bot's report, open for a correction. Nothing has to be typed: it is already filled in."""
+class FixModal(discord.ui.Modal, title="Change the report"):
+    """The bot's report, open for a correction. It is already filled in."""
 
     def __init__(self, cog: "DevDesk", r):
-        super().__init__()
+        super().__init__(timeout=1800)
         self.cog, self.iid = cog, r["id"]
-        self.what = discord.ui.TextInput(label="Title for the developers (one line)", max_length=120,
-                                         default=r["title"][:120])
-        self.body = discord.ui.TextInput(label="Report (change only what is wrong)", max_length=3000,
-                                         style=discord.TextStyle.paragraph, default=(r["body"] or "")[:3000])
-        self.add_item(self.what)
-        self.add_item(self.body)
+        self.what = discord.ui.TextInput(max_length=120, default=r["title"][:120])
+        self.body = discord.ui.TextInput(max_length=3000, style=discord.TextStyle.paragraph, default=(r["body"] or "")[:3000])
+        self.add_item(discord.ui.Label(text="What goes wrong, in one line", component=self.what))
+        self.add_item(discord.ui.Label(text="The report", component=self.body, description="Change only what is wrong."))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await cards.wait(interaction)
         dv.edit(self.iid, str(self.what), str(self.body), interaction.user.id)
         await self.cog.changed(self.iid)
-        await interaction.followup.send(f"Saved. {dv.code(self.iid)} shows your version now.", ephemeral=True)
+        await cards.show(interaction, cards.note("Saved", f"{dv.code(self.iid)} shows your version now."))
 
 
 class FixedModal(discord.ui.Modal, title="Mark fixed"):
-    """Several items fixed at once (after a fixing session): they go to Ready for update and onto the QA test board.
-    The text can be the fixer's own report: one line per item, with how to test it behind "Test:"."""
+    """Several items fixed at once: they go to Ready for update and to QA. The text can be the fixer's own report:
+    one line per item, with how to test it behind "Test:"."""
 
     def __init__(self, cog: "DevDesk"):
-        super().__init__()
+        super().__init__(timeout=1800)
         self.cog = cog
         self.text = discord.ui.TextInput(
-            label="Which items are fixed? (one per line)", style=discord.TextStyle.paragraph, max_length=4000,
+            style=discord.TextStyle.paragraph, max_length=4000,
             placeholder="DEV-12 fixed. Test: spawn a 737, open the cargo door, press Close.\nDEV-14 fixed.")
-        self.add_item(self.text)
+        self.add_item(discord.ui.Label(text="Which ones are fixed?", component=self.text, description="One per line. QA tests them next."))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        await interaction.followup.send(await self.cog.mark_fixed(str(self.text), interaction.user.id),
-                                        ephemeral=True)
+        await cards.wait(interaction)
+        await cards.show(interaction, cards.note("Mark fixed", await self.cog.mark_fixed(str(self.text), interaction.user.id)))
 
 
 class BoardButton(discord.ui.DynamicItem[discord.ui.Button],
                   template=r"asbot:dvb:(?P<act>add|mine|next|list|fixed)"):
-    LABELS = {"add": "Add item", "mine": "My items", "next": "Next bug", "list": "Work list", "fixed": "Mark fixed"}
+    LABELS = {"add": "Add something", "mine": "Mine", "next": "Next bug", "list": "Work list", "fixed": "Mark fixed"}
 
     def __init__(self, act: str):
         super().__init__(discord.ui.Button(label=self.LABELS[act], custom_id=f"asbot:dvb:{act}",
@@ -430,27 +379,27 @@ class BoardButton(discord.ui.DynamicItem[discord.ui.Button],
 
     async def callback(self, interaction: discord.Interaction):
         cog: DevDesk = interaction.client.get_cog("DevDesk")
-        if not is_dev(interaction.user.id):
-            return await interaction.response.send_message("Kian and Dalz only.", ephemeral=True)
+        uid = interaction.user.id
+        if not is_dev(uid):
+            return await cards.show(interaction, only_devs())
         if self.act == "add":
             return await interaction.response.send_modal(AddModal(cog))
         if self.act == "fixed":
             return await interaction.response.send_modal(FixedModal(cog))
-        if self.act == "next":
-            return await interaction.response.send_message(view=cog.next_view(interaction.user.id), ephemeral=True)
         if self.act == "list":
             await interaction.response.defer(ephemeral=True, thinking=True)
             return await interaction.followup.send(**cog.worklist_message(), ephemeral=True)
-        await interaction.response.send_message(embed=cog.mine_card(interaction.user.id), ephemeral=True)
+        await cards.show(interaction, cog.next_view(uid) if self.act == "next" else cog.mine_card(uid))
 
 
-class NextButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:dvn:(?P<act>take|skip):(?P<id>\d+)"):
-    """On the Next bug card: take this one (yours + Doing, and its brief to copy), or see another one."""
+class NextButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:dvn:(?P<act>take|skip|done):(?P<id>\d+)"):
+    """On the private Next bug card: it's yours, see another one, or it's fixed."""
+    LOOK = {"take": ("I'll do this one", True), "skip": ("Another one", False), "done": ("It's fixed", True)}
 
     def __init__(self, act: str, iid: int):
-        super().__init__(discord.ui.Button(label="I'll do this one" if act == "take" else "Another one",
-                                           style=discord.ButtonStyle.success if act == "take"
-                                           else discord.ButtonStyle.secondary, custom_id=f"asbot:dvn:{act}:{iid}"))
+        label, main = self.LOOK[act]
+        super().__init__(discord.ui.Button(label=label, custom_id=f"asbot:dvn:{act}:{iid}",
+                                           style=discord.ButtonStyle.primary if main else discord.ButtonStyle.secondary))
         self.act, self.iid = act, iid
 
     @classmethod
@@ -461,26 +410,31 @@ class NextButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:dvn
         cog: DevDesk = interaction.client.get_cog("DevDesk")
         uid = interaction.user.id
         if not is_dev(uid):
-            return await interaction.response.send_message("Kian and Dalz only.", ephemeral=True)
+            return await cards.show(interaction, only_devs())
         if self.act == "skip":
-            return await interaction.response.edit_message(view=cog.next_view(uid, after=self.iid))
+            return await cards.show(interaction, cog.next_view(uid, after=self.iid))
         r = dv.get(self.iid)
-        if r is None or r["status"] not in dv.OPEN:
-            return await interaction.response.edit_message(view=cog.next_view(uid))
-        if r["owner"] and r["owner"] != uid:
-            return await interaction.response.send_message(f"<@{r['owner']}> already has it.", ephemeral=True)
-        await interaction.response.defer()
+        if r is None or r["status"] not in dv.OPEN or (r["owner"] and r["owner"] != uid):
+            return await cards.show(interaction, cog.next_view(uid))       # gone, or the other one was faster
+        await cards.wait(interaction)
         dv.take(self.iid, uid)
-        if r["status"] != "doing":
-            dv.set_status(self.iid, "doing", uid)
+        want = "doing" if self.act == "take" else "ready"
+        if r["status"] != want:
+            dv.set_status(self.iid, want, uid)
         await cog.changed(self.iid)
-        await interaction.followup.send(f"**{dv.code(self.iid)}** is yours and set to **Doing**. Its brief, to copy:",
-                                        **cog.brief_message(dv.get(self.iid)), ephemeral=True)
+        if self.act == "done":
+            return await cog.after(interaction, f"{dv.code(self.iid)} goes to QA now. They test it.")
+        view, files = cog.mine_view(dv.get(self.iid))
+        await cards.show(interaction, view, files)
+
+
+def only_devs() -> cards.CardView:
+    return cards.note("Only for Kian and Dalz")
 
 
 class ChangelogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:dvc:(?P<n>\d+)"):
     def __init__(self, n: int):
-        super().__init__(discord.ui.Button(label="Edit and post in #dev-logs", style=discord.ButtonStyle.primary,
+        super().__init__(discord.ui.Button(label="Change it and post it", style=discord.ButtonStyle.primary,
                                            custom_id=f"asbot:dvc:{n}"))
         self.n = n
 
@@ -490,12 +444,12 @@ class ChangelogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbo
 
     async def callback(self, interaction: discord.Interaction):
         if not is_dev(interaction.user.id):
-            return await interaction.response.send_message("Kian and Dalz only.", ephemeral=True)
+            return await cards.show(interaction, only_devs())
         from .news import AnnounceModal
         main = interaction.client.get_guild(interaction.client.guild_id)
         target = channel(main, "devlogs") if main else None
         if target is None:
-            return await interaction.response.send_message("#dev-logs isn't set up.", ephemeral=True)
+            return await cards.show(interaction, cards.note("The bot can't find #dev-logs"))
         draft = db.kv_get(f"dev_changelog:{self.n}", {})
         await interaction.response.send_modal(AnnounceModal(target, None, title=draft.get("title", "Update notes"),
                                                             body=draft.get("body", "")))
@@ -505,8 +459,7 @@ class DevDesk(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         dv.tables()
-        bot.add_dynamic_items(ItemButton, PrioritySelect, BoardButton, ChangelogButton, GateButton, FixButton,
-                              ToolButton, NextButton)
+        bot.add_dynamic_items(ItemButton, DevMenu, PrioritySelect, BoardButton, ChangelogButton, FixButton, ToolButton, NextButton)
         self.dirty = True
         self.loop.start()
 
@@ -529,12 +482,57 @@ class DevDesk(commands.Cog):
         except discord.HTTPException:
             return None
 
+    # ---------- every press on a card ----------
+    async def after(self, it: discord.Interaction, text: str) -> None:
+        """Back on the desk, with what just happened on top."""
+        desk = self.bot.get_cog("Desk")
+        if desk is not None:
+            return await desk.open(it, text)
+        await cards.show(it, cards.note("Done", text))
+
+    async def act(self, it: discord.Interaction, iid: int, act: str) -> None:
+        uid = it.user.id
+        r = dv.get(iid)
+        why = "Only for Kian and Dalz" if not is_dev(uid) else "That one is gone" if r is None else None
+        if why is None and act in ("edit", "merge", "split", "wontfix", "answer") and r["status"] not in dv.OPEN:
+            why = "That one is closed"
+        if why is None and act == "take" and r["owner"] and r["owner"] != uid:
+            why = f"{names.who(r['owner'])} has it"
+        if why:
+            return await cards.show(it, cards.note(why))
+        form = {"answer": lambda: AnswerModal(self, iid), "wontfix": lambda: WontFixModal(self, iid),
+                "edit": lambda: EditModal(self, r), "merge": lambda: MergeModal(self, r), "split": lambda: SplitModal(self, r)}.get(act)
+        if form:
+            return await it.response.send_modal(form())
+        if act == "brief":
+            return await it.response.send_message(**self.brief_message(r), ephemeral=True)
+        if act == "back":                # not a job for the developers: off the board, back to Player Support
+            await cards.wait(it)
+            text = await self.send_back(iid, uid)
+            try:                         # the post is deleted with the item, so this answer may have nowhere to land
+                await cards.show(it, cards.note("Not for us", text))
+            except discord.HTTPException:
+                pass
+            return
+        await it.response.defer()
+        if act == "take":
+            dv.take(iid, uid)
+        elif act == "reopen":
+            dv.set_status(iid, "new", uid)
+        elif act in ("p1", "p2", "p3", "p4"):
+            dv.set_priority(iid, int(act[1]), uid)
+        else:
+            if act == "doing" and not r["owner"]:
+                dv.take(iid, uid)
+            dv.set_status(iid, act, uid)
+        await self.changed(iid)
+
     # ---------- items ----------
     def added_text(self, r, merged: bool) -> str:
         where = f" <#{r['thread_id']}>" if r["thread_id"] else ""
         if merged:
-            return f"Same as {dv.code(r['id'])}{where}, added to it (asked {r['reports']}x now)."
-        return f"Added {dv.code(r['id'])}{where}."
+            return f"It's the same as {dv.code(r['id'])}{where}, so it went there. Asked {r['reports']} times now."
+        return f"It's {dv.code(r['id'])}{where}."
 
     async def new_item(self, kind: str, title: str, body: str = "", **kw):
         r, merged = dv.add(kind, title, body, **kw)
@@ -549,10 +547,12 @@ class DevDesk(commands.Cog):
         return dv.get(r["id"]), merged
 
     async def alert_p1(self, r) -> None:
-        link = f"https://discord.com/channels/{self.hq().id}/{r['thread_id']}" if self.hq() and r["thread_id"] else ""
+        g = self.hq()
+        link = f"https://discord.com/channels/{g.id}/{r['thread_id']}" if g and r["thread_id"] else ""
+        btns = [discord.ui.Button(label="Open it", url=link)] if link else []
         for uid in dev_ids():
-            await self.dm(uid, embed=ui.card(f"P1 · {dv.code(r['id'])} · {r['title']}",
-                                             (r["body"][:1200] or "") + (f"\n\n{link}" if link else ""), tone="bad"))
+            await self.dm(uid, view=cards.note("This one can't wait", f"**{r['title']}**\n{(r['body'] or '')[:1200]}", *btns,
+                                               small_line=f"P1, {dv.code(r['id'])}"))
 
     def tags_for(self, forum: discord.ForumChannel, r) -> list[discord.ForumTag]:
         """A post carries 5 tags at most: type, status, area, then P1 / Tested / Mobile as far as they fit."""
@@ -639,6 +639,14 @@ class DevDesk(commands.Cog):
         except discord.HTTPException as e:
             log.warning("dev item %s refresh: %s", iid, e)
 
+    async def redraw_all(self) -> None:
+        """A new look: every open card once, slowly, so Discord doesn't slow the bot down."""
+        for r in dv.open_items():
+            if r["thread_id"]:
+                await self.refresh_item(r["id"])
+                await asyncio.sleep(2)
+        db.kv_set("dev_card_look", CARD_LOOK)
+
     async def changed(self, iid: int, card: bool = True) -> None:
         try:                              # Ready = a check for QA; back with the developers = that check goes
             retest.on_status(iid)
@@ -710,14 +718,14 @@ class DevDesk(commands.Cog):
             if qa_cog:
                 await qa_cog.refresh(bid)
         where = f" <#{b['thread_id']}>" if b["thread_id"] else ""
-        return (f"{dv.code(src)} is merged into **{dv.code(into)}**{where}."
-                + (f" **{n}** file{'s' if n != 1 else ''} moved over." if n else ""))
+        return f"{dv.code(src)} is part of **{dv.code(into)}** now{where}" + (
+            f", with {n} file{'s' if n != 1 else ''}." if n else ".")
 
     async def split_item(self, src: int, title: str, body: str, by: int | None) -> str:
         """**Split** on a dev card: the second bug of one report gets its own item."""
         a = dv.get(src)
         if a is None or a["status"] not in dv.OPEN:
-            return "That item is closed."
+            return "That one is closed."
         if not title.strip():
             return "Give the second bug a title."
         r = dv.split(src, title, body.strip() or f"Split off {dv.code(src)}.\n{a['body']}", by)
@@ -725,26 +733,26 @@ class DevDesk(commands.Cog):
         await self.changed(src)
         r = dv.get(r["id"])
         where = f" <#{r['thread_id']}>" if r["thread_id"] else ""
-        return (f"Made **{dv.code(r['id'])}**{where} from {dv.code(src)}.\n"
-                f"Now press **Edit** on {dv.code(src)} so it only holds the first bug.")
+        return (f"The second bug is **{dv.code(r['id'])}** now{where}.\n"
+                f"Pick **Change it** on {dv.code(src)}, so it only holds the first one.")
 
     async def mark_fixed(self, text: str, by: int) -> str:
         """**Mark fixed** on the board: every item the text names goes to Ready for update (and so to the QA test
         board), with its test steps when the text gives them."""
         rows = dv.parse_fixed(text)
         if not rows:
-            return "I found no item numbers. Write one per line, like **DEV-12 fixed. Test: ...**"
+            return "There are no item numbers in it. Write one per line, like **DEV-12 fixed. Test: ...**"
         done, skipped = [], []
         for iid, test in rows[:40]:
             r = dv.get(iid)
             if r is None:
-                skipped.append(f"{dv.code(iid)}: no such item")
+                skipped.append(f"{dv.code(iid)}: there is no such number")
                 continue
             if r["status"] not in dv.OPEN:
                 skipped.append(f"{dv.code(iid)}: closed ({dv.STATUSES[r['status']]})")
                 continue
             if r["status"] == "ready" and not test:
-                skipped.append(f"{dv.code(iid)}: already Ready for update")
+                skipped.append(f"{dv.code(iid)}: was ready already")
                 continue
             if test:
                 dv.set_test(iid, test, by)
@@ -754,10 +762,9 @@ class DevDesk(commands.Cog):
             done.append(dv.code(iid))
         out = []
         if done:
-            out.append(f"**{len(done)}** item{'s are' if len(done) != 1 else ' is'} **Ready for update**: "
-                       f"{', '.join(done)}.\nQA sees {'them' if len(done) != 1 else 'it'} on the test board now.")
+            out.append(f"**{len(done)}** go{'es' if len(done) == 1 else ''} to QA now: {', '.join(done)}.")
         if skipped:
-            out.append("Skipped:\n" + "\n".join(f"- {x}" for x in skipped[:15]))
+            out.append("Not these:\n" + "\n".join(f"- {x}" for x in skipped[:15]))
         return "\n".join(out)
 
     def brief_message(self, r) -> dict:
@@ -776,33 +783,54 @@ class DevDesk(commands.Cog):
                            "Ideas are at the end.\nGive this file to whoever fixes them.",
                 "file": discord.File(io.BytesIO(text.encode("utf-8")), filename="dev-work-list.txt")}
 
-    def next_view(self, uid: int, after: int = 0) -> cards.CardView:
-        """**Next bug**: the one to do now, with its details. `after` = the one just skipped."""
+    async def open_item(self, it: discord.Interaction, iid: int) -> None:
+        """From the desk of a developer: the bug it shows."""
+        uid, r = it.user.id, dv.get(iid)
+        if not is_dev(uid):
+            return await self.bot.get_cog("Desk").open(it)
+        if r is not None and r["owner"] == uid and r["status"] == "doing":
+            view, files = self.mine_view(r)
+            return await cards.show(it, view, files)
+        await cards.show(it, self.next_view(uid, first=iid))
+
+    def next_view(self, uid: int, after: int = 0, first: int = 0) -> cards.CardView:
+        """The bug to do now, with its report. `after` = the one just skipped, `first` = the one to start with."""
+        from .desk import GoButton
         q = dv.queue(uid)
         ids = [r["id"] for r in q]
         if after in ids:
             i = ids.index(after)
             q = q[i + 1:] + q[:i + 1]
+        elif first in ids:
+            q.insert(0, q.pop(ids.index(first)))
         if not q:
-            return cards.CardView(cards.container(cards.title(
-                "No bug is waiting", "Every bug has an owner or is Ready for update.")))
-        r = q[0]
-        g = self.hq()
-        area = dv.area_of(r) + (f" · {r['device']}" if r["device"] else "")
-        mine = " (yours)" if r["owner"] == uid else ""
-        head = (f"Area: **{area}**\nPriority: **P{r['priority']}** ({PRIORITY_WORDS.get(r['priority'], 'later')})\n"
-                f"Reports: **{r['reports']}**\nStatus: **{dv.STATUSES[r['status']]}**{mine}")
-        row = [NextButton("take", r["id"]), ToolButton("brief", r["id"]), NextButton("skip", r["id"])]
+            return cards.CardView(cards.container(
+                cards.title("No bug waits", "Every bug is taken, or ready for the update."), cards.row(GoButton("desk", label="Back"))))
+        r, g = q[0], self.hq()
+        btns = [NextButton("take", r["id"]), *([NextButton("skip", r["id"])] if len(q) > 1 else [])]
         if g and r["thread_id"]:
-            row.append(discord.ui.Button(label="Open the post",
-                                         url=f"https://discord.com/channels/{g.id}/{r['thread_id']}"))
-        parts = [cards.title(f"{dv.DOT[r['priority']]} {dv.code(r['id'])} · {r['title']}", head)]
-        if r["body"]:
-            parts.append(cards.section("Details", r["body"][:1200]))
-        parts += [cards.row(*row),
-                  cards.small(f"{len(q)} bug{'s' if len(q) != 1 else ''} in the queue. Yours come first, then P1 to "
-                              "P4, the most reported first.")]
-        return cards.CardView(cards.container(*parts, accent=ui.NEUTRAL))
+            btns.append(discord.ui.Button(label="Open the post", url=f"https://discord.com/channels/{g.id}/{r['thread_id']}"))
+        asked = f"\nAsked {r['reports']} times" if r["reports"] > 1 else ""
+        return cards.CardView(cards.container(
+            cards.title(r["title"], f"{what_line(r)}\n**P{r['priority']}**, {PRIORITY_WORDS.get(r['priority'], 'later')}{asked}"),
+            cards.section("What happens", r["body"][:1200]) if r["body"] else None,
+            cards.row(*btns, GoButton("desk", label="Back")),
+            cards.small(f"{len(q)} bug{'s wait' if len(q) != 1 else ' waits'}. Yours come first, then the most urgent.")))
+
+    def mine_view(self, r) -> tuple[cards.CardView, list]:
+        """It's yours: the whole report as text to copy, and one press when it's fixed."""
+        from .desk import GoButton
+        fence, files = "`" * 3, []
+        text = dv.brief(r, retest.line(r["id"])).replace(fence, "'" * 3)
+        body = cards.text(f"{fence}\n{text}\n{fence}")
+        if len(text) > 3200:
+            name = f"{dv.code(r['id'])}.txt"
+            files = [discord.File(io.BytesIO(text.encode("utf-8")), filename=name)]
+            body = discord.ui.File(f"attachment://{name}")
+        return cards.CardView(cards.container(
+            cards.title(f"{dv.code(r['id'])} is yours", "The report, to copy:"), body,
+            cards.row(NextButton("done", r["id"]), NextButton("skip", r["id"]), GoButton("desk", label="Back")),
+            cards.small("**It's fixed** sends it to QA. They test it before the update."))), files
 
     # ---------- from tickets: one press, the bot checks it and writes the report ----------
     def may_touch(self, user: discord.abc.User, r) -> str | None:
@@ -815,7 +843,7 @@ class DevDesk(commands.Cog):
             t = tk.ticket(tid)
             if t is not None and tk_cog is not None:
                 return tk_cog.may_handle(user, t)
-        return "Only staff on that ticket can change this."
+        return "Only the people on that ticket can change it."
 
     async def ticket_story(self, t) -> tuple[str, list]:
         """Everything the member wrote in the ticket, and the pictures and clips they sent. Their messages sit in
@@ -852,32 +880,28 @@ class DevDesk(commands.Cog):
                 log.warning("dev item screenshot %s: %s", getattr(a, "filename", "?"), e)
         return out
 
-    async def send_from_ticket(self, it: discord.Interaction, tid: int, force: str | None = None) -> None:
-        """The **Send to devs** press on a ticket (and the two buttons on the "Not sent" card, with `force`)."""
+    async def send_from_ticket(self, it: discord.Interaction, tid: int) -> None:
+        """Kian or Dalz sends a ticket straight to the developers' list. The bot writes the report."""
         from . import tickets as tk
-        if not it.response.is_done():
-            await it.response.defer(ephemeral=True, thinking=True)
+        await cards.wait(it)
         t = tk.ticket(tid)
         tk_cog = self.bot.get_cog("Tickets")
         if t is None or tk_cog is None:
-            return await it.followup.send("That ticket is gone.", ephemeral=True)
+            return await cards.show(it, cards.note("That ticket is gone"))
         no = tk_cog.may_handle(it.user, t)
         if no:
-            return await it.followup.send(no, ephemeral=True)
+            return await cards.show(it, cards.note("Not this time", no))
         have = db.kv_get(f"ticket_dev:{tid}")
         old = dv.get(have) if isinstance(have, int) and not isinstance(have, bool) else None
         if old is not None and old["status"] in dv.OPEN:
-            return await it.followup.send(f"This ticket is already with the developers as **{dv.code(old['id'])}**. "
-                                          "Their answer lands here.", ephemeral=True)
+            return await cards.show(it, cards.note(f"It's there already, as {dv.code(old['id'])}", "The answer lands in this ticket."))
         said, shots = await self.ticket_story(t)
         chk = devgate.check(said)
-        if not chk.ok and force is None:
-            return await it.followup.send(view=gate_view(tid, chk), ephemeral=True)
-        text = await self.auto_send(t, force or chk.kind, said, shots, it.user, forced=not chk.ok)
-        await it.followup.send(text, ephemeral=True)
+        text = await self.auto_send(t, chk.kind if chk.ok else "question" if chk.kind in ("question", "idea") else "bug", said,
+                                    shots, it.user)
+        await cards.show(it, cards.note("Sent", text))
 
-    async def auto_send(self, t, kind: str, said: str, shots: list, staff: discord.abc.User,
-                        forced: bool = False) -> str:
+    async def auto_send(self, t, kind: str, said: str, shots: list, staff: discord.abc.User) -> str:
         """Write the dev item from the ticket and post it: title, area, device, steps, priority, player, pictures.
         Nobody types anything."""
         from . import tickets as tk
@@ -886,13 +910,12 @@ class DevDesk(commands.Cog):
         player = f"{prof.get('name')} (`{prof['id']}`)" if prof.get("id") else ""
         d = devdraft.draft(said)
         files = await self.shot_files(shots)
-        note = (f"**Bot check:** it did not look like a game bug. <@{staff.id}> sent it anyway." if forced else "")
-        r, merged = await self.new_item(kind, d.title, d.body(said, player, len(files), note), by=staff.id,
+        r, merged = await self.new_item(kind, d.title, d.body(said, player, len(files), ""), by=staff.id,
                                         ticket_id=tid, reporter=t["user_id"], area=d.area,
                                         device=d.device if d.device in dv.DEVICES else "",
                                         priority=d.priority if d.kind == kind and kind != "question" else None)
         db.kv_set(f"ticket_dev:{tid}", r["id"])
-        await self.post_shots(r, files, tid, merged, staff)
+        await self.post_shots(r, files, tid, merged)
         code = dv.code(r["id"])
         tk_cog = self.bot.get_cog("Tickets")
         if tk_cog:
@@ -900,37 +923,26 @@ class DevDesk(commands.Cog):
                 "Passed to the developers",
                 "Your question is with the developers now.\nTheir answer comes right here." if kind == "question" else
                 "Your report is with the developers now.\nYou get a message here when there is news.", tone="brand"))
-            lines = [f"Sent by {staff.mention}."]
-            if merged:
-                lines.append(f"The developers already had this one. Yours was added to it (asked **{r['reports']}** "
-                             "times now).")
-            if d.likely and not merged:
-                lines.append(f"It may be the same bug as **{d.likely[0]}**. The developers can merge the two.")
-            lines += [f"**Title:** {r['title']}", f"**Type:** {dv.KINDS[r['kind']]}", f"**Area:** {d.area}",
-                      f"**Priority:** P{r['priority']} ({PRIORITY_WORDS.get(r['priority'], 'later')})",
-                      f"**Screenshots:** **{len(files)}** attached" if files else "**Screenshots:** none in this ticket",
-                      "", "The bot wrote the report from this ticket. The member was told.",
-                      "Something wrong in it? Press **Fix the report**."]
-            view = discord.ui.View(timeout=None)
-            view.add_item(FixButton(r["id"]))
+            same = f"\nThe developers had it already. Asked {r['reports']} times now." if merged else \
+                f"\nMaybe it's the same as {d.likely[0]}." if d.likely else ""
             th = await tk_cog.fetch_thread(t["thread_id"])
             if th is not None:
                 try:
-                    await th.send(embed=ui.card(f"Sent to the developers: {code}", "\n".join(lines), tone="brand"),
-                                  view=view, allowed_mentions=discord.AllowedMentions.none())
+                    await th.send(view=cards.note(
+                        "The developers have it", f"**{code}**: {r['title']}{same}\nThe bot wrote the report and told the player.",
+                        FixButton(r["id"])), allowed_mentions=discord.AllowedMentions.none())
                 except discord.HTTPException as e:
                     log.warning("ticket %s dev note: %s", tid, e)
             await tk_cog.refresh(tid)
-        return (f"Added to **{code}** (the developers already had it)." if merged else f"Sent as **{code}**.") + \
-            " The bot wrote the report" + (f" and attached **{len(files)}** screenshot"
-                                           f"{'s' if len(files) != 1 else ''}." if files else ".")
+        pics = f" with {len(files)} picture{'s' if len(files) != 1 else ''}" if files else ""
+        return (f"The developers had it already, as **{code}**. This one went there too." if merged else
+                f"It's **{code}** now. The bot wrote the report{pics}.")
 
-    async def post_shots(self, r, files: list, tid: int, merged: bool, staff: discord.abc.User) -> None:
+    async def post_shots(self, r, files: list, tid: int, merged: bool) -> None:
         """The ticket's pictures go under the dev card as real files (links to a ticket's files die after a day)."""
         if not r["thread_id"] or not (files or merged):
             return
-        text = (f"Also reported in ticket {tid:04d} (sent by <@{staff.id}>)." if merged else
-                f"Screenshots from ticket {tid:04d}.")
+        text = f"Somebody else has it too, in ticket {tid:04d}." if merged else f"From ticket {tid:04d}."
         try:
             th = self.bot.get_channel(r["thread_id"]) or await self.bot.fetch_channel(r["thread_id"])
             await th.send(text, files=files, allowed_mentions=discord.AllowedMentions.none())
@@ -938,13 +950,13 @@ class DevDesk(commands.Cog):
             log.warning("dev item %s screenshots: %s", r["id"], e)
 
     async def send_back(self, iid: int, by: int | None) -> str:
-        """**Not for devs** on a dev card: the item leaves the board and the ticket goes back to the staff."""
+        """**Not for us** on a dev card: the item leaves the board and the ticket goes back to Player Support."""
         from . import tickets as tk
         r = dv.get(iid)
         if r is None:
-            return "That item is gone."
+            return "That one is gone."
         if r["status"] not in dv.OPEN:
-            return "That item is already closed."
+            return "That one is closed already."
         dv.send_back(iid, by)
         code = dv.code(iid)
         tk_cog = self.bot.get_cog("Tickets")
@@ -957,17 +969,14 @@ class DevDesk(commands.Cog):
                 th = await tk_cog.fetch_thread(t["thread_id"])
                 if th is not None:
                     try:
-                        await th.send(embed=ui.card(
-                            f"{code} came back from the developers",
-                            "It is not a game bug, so the developers did not take it.\n"
-                            "Please answer the member yourself in this ticket.", tone="wait"))
+                        await th.send(view=cards.note("It came back from the developers",
+                                                      "It's not a bug in the game. Please answer the player here."))
                     except discord.HTTPException as e:
                         log.warning("ticket %s dev back note: %s", tid, e)
             await tk_cog.refresh(tid)
         if r["by_id"] and not dv.jl(r["tickets"]):
-            await self.dm(r["by_id"], embed=ui.card(f"{code} came back from the developers",
-                                                    f"**{r['title']}**\nIt is not a job for the developers.",
-                                                    tone="wait"))
+            await self.dm(r["by_id"], view=cards.note("It came back from the developers",
+                                                      f"**{r['title']}**\nThis is not something they can fix in the game."))
         if r["thread_id"]:
             try:
                 th = self.bot.get_channel(r["thread_id"]) or await self.bot.fetch_channel(r["thread_id"])
@@ -975,15 +984,7 @@ class DevDesk(commands.Cog):
             except discord.HTTPException as e:
                 log.warning("dev item %s delete post: %s", iid, e)
         await self.changed(iid, card=False)
-        return f"{code} is off the dev board. Support got it back."
-
-    # ---------- Raise it ----------
-    async def from_raise(self, user: discord.abc.User, text: str, link: str | None) -> str:
-        title = text.strip().split("\n", 1)[0][:120]
-        r, merged = await self.new_item("question", title, text, by=user.id, link=link)
-        return ((f"That's already on the Dev Desk as {dv.code(r['id'])}, added yours to it." if merged else
-                 f"On the Dev Desk as {dv.code(r['id'])}.") + " Kian and Dalz see it in their daily list. "
-                "The answer comes to you by DM.")
+        return f"{code} is off the board. Player Support has it again."
 
     async def send_answer(self, iid: int, dev: discord.abc.User, text: str) -> int:
         from . import tickets as tk
@@ -995,21 +996,20 @@ class DevDesk(commands.Cog):
             if t is None or tk_cog is None:
                 continue
             e = ui.card(None, text[:4000], tone="good")
-            e.set_author(name=f"{getattr(dev, 'display_name', 'Developer')} · Developer",
+            e.set_author(name=f"{getattr(dev, 'display_name', 'Kian')} (developer)",
                          icon_url=dev.display_avatar.url if hasattr(dev, "display_avatar") else None)
             if t["status"] != "closed":
                 ok = await tk_cog.send_to_user(t, e)
                 th = await tk_cog.fetch_thread(t["thread_id"])
                 if th:
-                    note = ui.card(f"Developer answer · {dv.code(iid)}", text[:4000], tone="good")
+                    note = ui.card("The developers answered", text[:4000], tone="good")
                     await th.send(embed=note)
             else:
                 e.title = f"About ticket {tid:04d}"
                 ok = await tk_cog.send_to_user(t, e)
             sent += 1 if ok else 0
-        if r["by_id"] and r["by_id"] != dev.id and not dv.jl(r["tickets"]):   # a staff member's raise
-            await self.dm(r["by_id"], embed=ui.card(f"Answer · {dv.code(iid)} · {r['title']}", text[:4000],
-                                                    tone="good"))
+        if r["by_id"] and r["by_id"] != dev.id and not dv.jl(r["tickets"]):   # somebody on staff asked
+            await self.dm(r["by_id"], view=cards.note("The developers answered", f"**{r['title']}**\n{text[:3000]}"))
         return sent
 
     # ---------- game update ----------
@@ -1058,6 +1058,7 @@ class DevDesk(commands.Cog):
                 await self.dm(uid, embed=ui.card("Fixed in today's update",
                                                  f"You told us about **{r['title']}**. It's fixed now. Thanks!",
                                                  tone="good"))
+        await self.tell_testers(shipped)
         n = db.kv_get("dev_changelog_n", 0) + 1
         db.kv_set("dev_changelog_n", n)
         body = dv.changelog(shipped)
@@ -1065,77 +1066,66 @@ class DevDesk(commands.Cog):
         desk = channel(self.hq(), "dev_desk") if self.hq() else None
         if desk:
             view = cards.CardView(cards.container(
-                cards.title(f"Update shipped · {len(shipped)} item{'s' if len(shipped) != 1 else ''}",
-                            "Changelog draft from the shipped items. Edit it, then post."),
-                cards.text(body[:3500] or "-"),
-                cards.row(ChangelogButton(n)), accent=ui.NEUTRAL))
+                cards.title("The update is out", f"**{len(shipped)}** thing{'s' if len(shipped) != 1 else ''} went live. "
+                            "Here is a text for #dev-logs:"),
+                cards.text(body[:3500] or "-"), cards.row(ChangelogButton(n))))
             try:
                 await desk.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             except discord.HTTPException as e:
                 log.warning("changelog card: %s", e)
         self.mark()
 
+    async def tell_testers(self, shipped) -> int:
+        """Whoever tested a fix, and the Senior who signed it, hear that it's in the game now. One message each."""
+        mine: dict[int, list[str]] = {}
+        for r in shipped:
+            c = retest.latest(r["id"])
+            if c is None or c["state"] != "pass":
+                continue
+            for uid in {c["by_id"], c["signed_by"]} - {None, 0, *dev_ids()}:
+                s = crew.get(uid)
+                if s is not None and s.status == "active":
+                    mine.setdefault(uid, []).append(r["title"])
+        for uid, titles in mine.items():
+            more = f"\nAnd {len(titles) - 6} more." if len(titles) > 6 else ""
+            await self.dm(uid, view=cards.note(
+                "Your work is in the game now", "The new update is out. You helped with:\n" + "\n".join(f"- {t}" for t in titles[:6]) + more))
+        return len(mine)
+
     # ---------- the live board ----------
     def board_view(self) -> cards.CardView:
-        b = dv.board(dev_ids())
-
         items = dv.open_items()      # ordered by priority, then oldest: each item is listed once
         cols = {dv.STATUSES[s]: [opsart.DevCard(dv.code(r["id"]), r["title"], r["priority"])
                                  for r in items if r["status"] == s] for s in dv.OPEN}
         art = cards.art("board_dev", opsart.dev_board(cols))
+        bugs = dv.queue()            # the order to fix them in
+        ready = sum(1 for r in items if r["status"] == "ready")
+        lines = [f"**{len(bugs)}** bug{'s' if len(bugs) != 1 else ''} to fix." if bugs else "No bug to fix."]
+        if ready:
+            ok, _ = retest.ready_split()
+            lines.append(f"**{ready}** ready for the next update. QA signed **{ok}** of them.")
+        other = [r for r in items if r["kind"] not in dv.FIXABLE and r["status"] != "ready"]
+        if other:
+            lines.append(f"**{len(other)}** idea{'s' if len(other) != 1 else ''}, questions and notes.")
 
         def line(r):
-            th = f" <#{r['thread_id']}>" if r["thread_id"] else ""
-            who = f" · {self.short_name(r['owner'])}" if r["owner"] else " · nobody yet"
-            return f"{dv.DOT[r['priority']]} **{dv.code(r['id'])}** {r['title'][:60]}{who}{th}"
-
-        def some(rows, n, what):
-            more = "\n-# " + " ".join(f"+ {len(rows) - n} more {what} in the dev board".split()) if len(rows) > n else ""
-            return "\n".join(line(r) for r in rows[:n]) + more
-
-        g = self.hq()
-        parts = []
-        if items:
-            bugs = dv.queue()        # the order to fix them in
-            other = [r for r in items if r["kind"] not in dv.FIXABLE and r["status"] != "ready"]
-            if b["areas"]:
-                parts.append(cards.section(f"Bugs to fix: {b['bugs']}",
-                                           "\n".join(f"{a}: **{n}**" for a, n in b["areas"].items())))
-            if bugs:
-                parts.append(cards.section("Next up", some(bugs, 6, "bugs")))
-            if other:
-                parts.append(cards.section(f"Ideas, questions and notes: {len(other)}", some(other, 3, "")))
-            if b["ready"]:
-                ok, wait = retest.ready_split()
-                parts.append(cards.section(f"Ready for update: {len(b['ready'])}",
-                                           f"Tested by QA: **{ok}**\nWaiting for a QA test: **{wait}**"))
-            small = []
-            if b["fixed_week"]:
-                small.append(f"Fixed in the last 7 days: {b['fixed_week']}")
-            if b["oldest"] and b["age_days"] >= 1:
-                small.append(f"Oldest open: {dv.code(b['oldest']['id'])}, {b['age_days']:.0f} days")
-            if small:
-                parts.append(cards.small("\n-# ".join(small)))
-        else:
-            parts.append(cards.text("Nothing open. Items arrive by themselves from tickets and Raise it, or press "
-                                    "**Add item** (also `/dev add`)."))
-        from .desk import HelpButton
-        parts += [cards.row(BoardButton("next"), BoardButton("list"), BoardButton("fixed")),
-                  cards.row(BoardButton("add"), BoardButton("mine"), HelpButton("devdesk")), cards.divider(),
-                  *hqguide.guide_section("dev_desk", g.id if g else None)]
-        parts.append(cards.small(f"Live. Last change <t:{int(db.now())}:R>."))
-        return cards.CardView(cards.container(*parts, banner_name=art))
+            who = f", {self.short_name(r['owner'])} has it" if r["owner"] else ""
+            return f"- {r['title'][:70]}{who}" + (f" <#{r['thread_id']}>" if r["thread_id"] else "")
+        return cards.CardView(cards.container(
+            cards.text("\n".join(lines)),
+            cards.section("Next", "\n".join(line(r) for r in bugs[:3])) if bugs else None,
+            cards.row(BoardButton("next"), BoardButton("fixed"), BoardButton("list"), BoardButton("add")),
+            cards.small("New bugs come by themselves, from QA and from tickets."), banner_name=art))
 
     def short_name(self, uid: int) -> str:
         u = self.bot.get_user(uid)
         return u.display_name if u else str(uid)
 
-    def mine_card(self, uid: int) -> discord.Embed:
+    def mine_card(self, uid: int) -> cards.CardView:
         rows = [r for r in dv.open_items() if r["owner"] == uid]
-        body = "\n".join(f"{dv.DOT[r['priority']]} {dv.code(r['id'])} · {dv.STATUSES[r['status']]} · {r['title'][:70]}"
+        body = "\n".join(f"- {r['title'][:70]}, {dv.STATUSES[r['status']]}"
                          + (f" <#{r['thread_id']}>" if r["thread_id"] else "") for r in rows[:20])
-        return ui.card(f"Your dev items ({len(rows)})", body or "Nothing on you. Press I'll take it on an item.",
-                       tone="brand")
+        return cards.note("Yours", body or "Nothing yet. Press **Next bug**.")
 
     async def post_board(self) -> None:
         g = self.hq()
@@ -1157,28 +1147,28 @@ class DevDesk(commands.Cog):
         try:
             await self.ensure_tags()
             await self.sweep_deleted()
+            if db.kv_get("dev_card_look") != CARD_LOOK:
+                self.redraw = asyncio.create_task(self.redraw_all())
         except Exception as e:  # noqa: BLE001  (never stop the board over this)
             log.warning("dev sweep: %s", e)
 
     # ---------- commands ----------
-    dev = app_commands.Group(name="dev", description="Dev Desk (Kian + Dalz)",
+    dev = app_commands.Group(name="dev", description="The developers' list (Kian and Dalz)",
                              default_permissions=discord.Permissions(administrator=True))
 
-    @dev.command(name="add", description="Add something to the Dev Desk (so it doesn't get forgotten)")
+    @dev.command(name="add", description="Add something to the developers' list")
     @app_commands.choices(kind=[app_commands.Choice(name=v, value=k) for k, v in dv.KINDS.items()])
     async def dev_add(self, interaction: discord.Interaction, title: str, note: str | None = None,
                       kind: app_commands.Choice[str] | None = None):
         if not is_dev(interaction.user.id):
-            return await interaction.response.send_message("Kian and Dalz only.", ephemeral=True)
-        await interaction.response.defer(ephemeral=True, thinking=True)
+            return await cards.show(interaction, only_devs())
+        await cards.wait(interaction)
         r, merged = await self.new_item(kind.value if kind else "note", title, note or "", by=interaction.user.id)
-        await interaction.followup.send(self.added_text(r, merged), ephemeral=True)
+        await cards.show(interaction, cards.note("Saved", self.added_text(r, merged)))
 
-    @dev.command(name="mine", description="Your open Dev Desk items")
+    @dev.command(name="mine", description="What you are working on")
     async def dev_mine(self, interaction: discord.Interaction):
-        if not is_dev(interaction.user.id):
-            return await interaction.response.send_message("Kian and Dalz only.", ephemeral=True)
-        await interaction.response.send_message(embed=self.mine_card(interaction.user.id), ephemeral=True)
+        await cards.show(interaction, self.mine_card(interaction.user.id) if is_dev(interaction.user.id) else only_devs())
 
 
 async def setup(bot):

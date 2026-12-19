@@ -1,134 +1,92 @@
-"""The quiet ladder (Staff HQ v3, handbook chapter 10). Life first: nothing here removes anyone by itself.
-Day 5 with no real work: a friendly DM to the person ("All good?": I'm back / Take leave / Step down).
-Day 8: their manager is asked to check in (DM + a line on their My Desk).
-Day 14: the team's Head gets a card: Give 7 more days / Move to Alumni. A person decides.
-Leave, a resignation in progress, or a seat younger than 5 days pauses it. Real work starts a new count.
-State per person: kv quiet:<uid> = {"base": <count start>, "done": [steps], "back": <ts>, "ext": <ts>}."""
+"""People who miss their week (the rules; cogs/quiet.py does the Discord side). Life goes first, nobody is punished.
+
+    1 missed week          a friendly DM from the bot, with **I'm away**
+    2 in a row             somebody of their department asks how they are (a step on that person's My Desk)
+    4 of the last 8        the Head is asked: give them time, or ask to end the seat. Ending it takes a second name.
+Being away never counts as missed, and a week that started before they joined doesn't either.
+Nothing here ever ends a seat by itself.
+"""
 from __future__ import annotations
 
-import json
-from datetime import datetime, timezone
+from . import crew, db, signoff
 
-from . import crew, db, exits
-
-DM_DAY, SUP_DAY, HEAD_DAY, EXTEND_DAYS = 5, 8, 14, 7
-STEPS = (("dm", DM_DAY), ("sup", SUP_DAY), ("head", HEAD_DAY))
+ASK_AFTER, END_AFTER, OF_LAST, TIME_WEEKS = 2, 4, 8, 4
 
 
-def _day_start(day: str) -> float:
-    return datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+def last_week(now: float) -> str:
+    return crew.prev_weeks(crew.this_week(now), 1)[0]
 
 
-def _today(now: float) -> str:
-    return datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
+def missed(uid: int, now: float) -> tuple[int, int]:
+    """(missed weeks in a row up to last week, missed in the last 8)."""
+    return crew.missed_weeks(uid, last_week(now), OF_LAST)
 
 
-def last_work(uid: int) -> float:
-    best = 0.0
-    for sql in ("SELECT MAX(at) m FROM hq_work WHERE user_id=? AND kind NOT IN ('chat_day','manual')",
-                "SELECT MAX(at) m FROM duty_points WHERE user_id=? AND kind NOT IN ('chat_day','manual')"):
-        try:
-            r = db.one(sql, uid)
-            best = max(best, r["m"] or 0)
-        except Exception:  # noqa: BLE001  (duty_points lives in another module's tables)
-            pass
-    return best
-
-
-def state(uid: int) -> dict:
-    raw = db.kv_get(f"quiet:{uid}")
-    try:
-        return json.loads(raw) if raw else {}
-    except (TypeError, ValueError):
-        return {}
-
-
-def save(uid: int, st: dict) -> None:
-    db.kv_set(f"quiet:{uid}", json.dumps(st))
-
-
-def base(uid: int, now: float) -> float | None:
-    """When the quiet count starts (None = paused: no seat, on leave, leaving)."""
-    crew.tables()
+def watched(uid: int, now: float) -> bool:
+    """Only people with a running seat, who aren't away and aren't leaving. Heads are the business of Kian and Dalz."""
+    from . import exits, training
     s = crew.get(uid)
-    if not s or s.status != "active" or crew.on_leave_now(uid, _today(now)) or exits.pending(uid):
+    if s is None or s.status != "active" or s.rank in ("head", "ops"):
+        return False
+    return not (crew.on_leave_now(uid, crew._day(now)) or exits.pending(uid) or training.running(uid))
+
+
+def to_write(now: float) -> list[int]:
+    """Who gets the friendly DM: exactly one missed week, once."""
+    wk = last_week(now)
+    return [u for u in crew.all_seats() if watched(u, now) and missed(u, now)[0] == 1 and db.kv_get(f"quiet_dm:{u}") != wk]
+
+
+def wrote(uid: int, now: float) -> None:
+    db.kv_set(f"quiet_dm:{uid}", last_week(now))
+
+
+def asker(uid: int, seats: dict | None = None) -> int | None:
+    """Who asks how they are: a Senior of their department (not always the same one), else the Head, else Kian."""
+    seats = crew.all_seats() if seats is None else seats
+    s = seats.get(uid)
+    if s is None:
         return None
-    b = max(last_work(uid), s.since or 0)
-    r = db.one("SELECT MAX(end_day) d FROM hq_leave WHERE user_id=? AND status='approved' AND end_day<?",
-               uid, _today(now))
-    if r and r["d"]:
-        b = max(b, _day_start(r["d"]) + 86400)      # the day after leave ended
-    ext = state(uid).get("ext")
-    if ext:
-        b = max(b, ext - (HEAD_DAY - EXTEND_DAYS) * 86400)   # "7 more days": the Head card comes back in 7 days
-    return b
+    up = [x.user_id for x in seats.values() if x.status == "active" and x.team == s.team and x.user_id != uid
+          and x.rank in ("senior", "supervisor") and x.level > s.level]
+    if up:
+        return sorted(up)[uid % len(up)]
+    head = [u for u in crew.heads_of(s.team, seats) if u != uid]
+    return head[0] if head else next(iter(signoff.bosses()), None)
 
 
-def days(uid: int, now: float) -> float | None:
-    b = base(uid, now)
-    return None if b is None else (now - b) / 86400
-
-
-def due(uid: int, now: float) -> str | None:
-    """The next step to send now, or None. New real work (or leave ending) starts a new spell: nothing done yet."""
-    b = base(uid, now)
-    if b is None:
-        return None
-    st = state(uid)
-    if st.get("base") != int(b):
-        st = {"base": int(b), "done": []}          # a new spell (an old "7 more days" no longer matters)
-        save(uid, st)
-    d = (now - b) / 86400
-    for step, at in STEPS:
-        if d >= at and step not in st["done"]:
-            return step
-    return None
-
-
-def mark(uid: int, step: str) -> None:
-    st = state(uid)
-    st.setdefault("done", [])
-    if step not in st["done"]:
-        st["done"].append(step)
-    save(uid, st)
-
-
-def said_back(uid: int, now: float) -> None:
-    st = state(uid)
-    st["back"] = now
-    save(uid, st)
-
-
-def extend(uid: int, now: float) -> None:
-    """The Head gave 7 more days: no new DM or manager nudge, the Head card comes back in 7 days."""
-    st = state(uid)
-    st["ext"] = now
-    save(uid, st)
-    b = base(uid, now)
-    st["base"] = int(b) if b is not None else int(now)
-    st["done"] = ["dm", "sup"]
-    save(uid, st)
-
-
-def quiet_for_manager(manager_id: int, now: float) -> list[tuple[int, int]]:
-    """(uid, quiet days) for the manager's crew at the 'check in' step or later (for My Desk)."""
-    out = []
+def to_ask(me: int, now: float) -> list[int]:
+    """The people this person should ask how they are (2 missed weeks in a row, not asked in this stretch)."""
     seats = crew.all_seats()
-    for uid, s in seats.items():
-        if s.status != "active" or crew.manager(uid, seats, [], []) != manager_id:
+    out = []
+    for uid in seats:
+        if uid == me or not watched(uid, now) or asker(uid, seats) != me:
             continue
-        d = days(uid, now)
-        if d is not None and d >= SUP_DAY:
-            out.append((uid, int(d)))
+        row, _ = missed(uid, now)
+        asked = db.kv_get(f"quiet_asked:{uid}")
+        if row >= ASK_AFTER and not (asked and asked in crew.prev_weeks(crew.this_week(now), row + 1)):
+            out.append(uid)
     return out
 
 
-def head_of(team: str | None, seats: dict) -> int | None:
-    return next((u for u, s in seats.items() if s.status == "active" and s.rank == "head" and s.team == team), None)
+def asked(uid: int, by: int, now: float) -> None:
+    """Somebody asked how they are: it counts as work, and nobody else has to."""
+    db.kv_set(f"quiet_asked:{uid}", last_week(now))
+    crew.work(by, "check_in", f"ask:{uid}:{last_week(now)}", now)
 
 
-def last_text(ts: float, now: float) -> str:
-    if not ts:
-        return "never"
-    d = int((now - ts) // 86400)
-    return f"{datetime.fromtimestamp(ts, timezone.utc):%d %b} ({d} days ago)"
+def to_end(now: float) -> list[int]:
+    """4 missed weeks of the last 8: the Head is asked (not again while they got time)."""
+    out = []
+    for uid in crew.all_seats():
+        if not watched(uid, now) or missed(uid, now)[1] < END_AFTER:
+            continue
+        if float(db.kv_get(f"quiet_time:{uid}", 0) or 0) > now or signoff.open_for("quiet", f"quiet:{uid}") \
+                or signoff.open_for("removal", f"removal:{uid}"):
+            continue
+        out.append(uid)
+    return out
+
+
+def give_time(uid: int, now: float) -> None:
+    db.kv_set(f"quiet_time:{uid}", now + TIME_WEEKS * 7 * 86400)

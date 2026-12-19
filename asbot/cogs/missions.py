@@ -1,193 +1,144 @@
-"""Staff HQ step 10: Missions (My Desk -> Missions, count on the duty board) and the Media desk (weekly brief + submit
-form in the media-desk forum). Rules: asbot/missions.py. Everything waits for the `crew_work` launch switch.
+"""Tasks, the Discord side (the rules are in asbot/missions.py; My Desk offers them, cogs/desk.py).
 
-- Every 15 min: missions from real gaps, unclaimed ones whose gap is gone close, claims older than 48 h with no proof
-  go back on the board (the person gets a DM).
-- Proof -> a card in the team's -leads channel; anyone above the person approves (Miles + an active day) or sends it
-  back with a reason (fresh 48 h).
-- Monday 06:00 UTC: the Media brief (the week's dev-logs + what to clip) as the pinned post in media-desk, clip
-  missions for Media, and the quiet-week flags for the week that ended.
-"""
+One task = one private card: what to do in 3 short lines, and **Hand in**. After that the same card shows the next step.
+Who looks at it after that: nobody (small things), a Trainee's buddy, or a Senior / Head (cogs/signoff.py). What happens
+after a yes is here: `signed_<kind>` and `back_<kind>`.
+Media work gets a post on the media desk, so whoever signs can see it. After the yes the bot puts it in the main server.
+Answers in the chat and on ideas count by themselves: Support only has to help."""
 from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import logging
 
 import discord
 from discord.ext import commands, tasks
 
-from .. import crew, db, missions as ms, points, ui
-from ..core import channel, guarded, log, switch
+from .. import cards, crew, db, faq, helpcenter as hc, hqguide, missions as ms, names, qa, signoff, training, ui
+from ..core import channel, guarded, main_guild_id, switch
 from . import hq as hqmod
 
+log = logging.getLogger(__name__)
 NONE = discord.AllowedMentions.none()
-USERS = discord.AllowedMentions(users=True)
-BRIEF_HOUR = 6   # UTC, Monday
-
-
-def team_name(team: str | None) -> str:
-    return hqmod.teams().get(team or "", team or "")
+FILE_BYTES = 10 * 1024 * 1024
+LOOKS = {"buddy": "Your buddy looks at it.", "senior": "A Senior looks at it.", "head": "The Head looks at it.",
+         "boss": "Kian or Dalz looks at it."}
 
 
 def is_on() -> bool:
     return switch("crew_work")
 
 
-def week_no(week: str) -> int:
-    return int(week.split("-W")[1])
+def short(text: str, n: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
 
 
-# ---------------------------------------------------------------- views
-class ProofModal(discord.ui.Modal, title="Send proof"):
-    proof = discord.ui.TextInput(label="Link or a short line about what you did", style=discord.TextStyle.paragraph,
-                                 max_length=500)
+def quote(text: str, n: int = 500) -> str:
+    text = (text or "").strip()
+    text = text if len(text) <= n else text[:n - 1].rstrip() + "…"
+    return "\n".join("> " + x for x in text.splitlines() if x.strip())
 
-    def __init__(self, cog: "Missions", mid: int):
-        super().__init__()
-        self.cog, self.mid = cog, mid
+
+def main_text(text: str) -> str:
+    """{#chat} in a task -> that channel in the main server."""
+    return hqguide.links(text, main_guild_id(), cmds=False)
+
+
+def go(*a, **k):
+    from .desk import GoButton
+    return GoButton(*a, **k)
+
+
+async def got_files(field, most: int = 3) -> list[discord.File]:
+    out = []
+    for a in list(field.values or [])[:most] if field is not None else []:
+        try:
+            if a.size <= FILE_BYTES:
+                out.append(await a.to_file())
+        except (discord.HTTPException, AttributeError) as e:
+            log.warning("task file: %s", e)
+    return out
+
+
+class HandModal(discord.ui.Modal, title="Hand in"):
+    """The one form of every task: a question, and a link or a picture when the task needs one."""
+
+    def __init__(self, r):
+        super().__init__(timeout=3600)
+        k = ms.TASKS[r["kind"]]
+        self.mid, self.kind = r["id"], k.key
+        self.fine = self.what = self.link = self.files = None
+        if k.key in ("round", "new_thing"):
+            self.fine = discord.ui.RadioGroup(options=[
+                discord.RadioGroupOption(label="Everything works", value="yes"),
+                discord.RadioGroupOption(label="Something is wrong", value="no", description="The bot makes a bug report of it.")])
+            self.add_item(discord.ui.Label(text="How did it go?", component=self.fine))
+        if k.key == "write":
+            self.what = discord.ui.TextInput(max_length=90, default=(r["body"] or "")[:90] or None,
+                                             placeholder="How do I unlock La Palma?")
+            self.add_item(discord.ui.Label(text="The question", component=self.what))
+        if k.link:
+            self.link = discord.ui.TextInput(max_length=300, placeholder="https://", default=r["link"] if r["proof"] else None)
+            self.add_item(discord.ui.Label(text="The link", component=self.link))
+        self.text = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=10, max_length=1500,
+                                         placeholder=k.hint[:100], default=(r["proof"] or "")[:1500] or None)
+        self.add_item(discord.ui.Label(text=k.ask[:45], component=self.text))
+        if k.files:
+            self.files = discord.ui.FileUpload(required=k.files == 2, max_values=3)
+            self.add_item(discord.ui.Label(text="Your picture" if k.files == 2 else "Picture or clip, if something is wrong",
+                                           component=self.files))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        await interaction.followup.send(await self.cog.proof(interaction.user, self.mid, str(self.proof)),
-                                        ephemeral=True)
+        cog: Missions = interaction.client.get_cog("Missions")
+        await cards.wait(interaction)
+        files = await got_files(self.files)
+        await cog.hand_in(interaction, self.mid, str(self.text), str(self.link or ""), files,
+                          bad=bool(self.fine and self.fine.value == "no"), what=str(self.what or ""))
 
 
-class ReasonModal(discord.ui.Modal, title="Send it back"):
-    reason = discord.ui.TextInput(label="What's missing? They see this.", style=discord.TextStyle.paragraph,
-                                  max_length=300)
+class BetterModal(discord.ui.Modal, title="Not right any more"):
+    """A Help Center answer is old: write it how it should be. A Senior signs it, then it is live."""
 
-    def __init__(self, cog: "Missions", what: str, rid: int):
-        super().__init__()
-        self.cog, self.what, self.rid = cog, what, rid
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        if self.what == "mission":
-            out = await self.cog.decide(interaction.user, self.rid, False, str(self.reason))
-        else:
-            out = await self.cog.media_decide(interaction.user, self.rid, False, str(self.reason))
-        await interaction.followup.send(out, ephemeral=True)
-
-
-class SubmitModal(discord.ui.Modal, title="Submit a clip or post"):
-    link = discord.ui.TextInput(label="Link (YouTube, TikTok, X, Instagram...)", max_length=300)
-    note = discord.ui.TextInput(label="One line about it (optional)", required=False, max_length=300)
-
-    def __init__(self, cog: "Missions"):
-        super().__init__()
-        self.cog = cog
+    def __init__(self, a: dict):
+        super().__init__(timeout=1800)
+        self.aid = a["id"]
+        self.text = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=10, max_length=1500, default=a["text"][:1500])
+        self.add_item(discord.ui.Label(text="Write it how it should be", description="Short lines. Check it in the game first.",
+                                       component=self.text))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        await interaction.followup.send(await self.cog.media_submit(interaction.user, str(self.link), str(self.note)),
-                                        ephemeral=True)
+        cog: Missions = interaction.client.get_cog("Missions")
+        await cards.wait(interaction)
+        await cog.checked(interaction, self.aid, str(self.text))
 
 
-class MissionButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:mission:(?P<act>ok|no):(?P<mid>\d+)"):
-    def __init__(self, act: str, mid: int):
-        label, style = ("Approve", discord.ButtonStyle.success) if act == "ok" else ("Send it back", discord.ButtonStyle.secondary)
-        super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:mission:{act}:{mid}"))
-        self.act, self.mid = act, mid
+class OldTaskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:(?:mission|media):(?P<act>ok|no|submit):(?P<n>\d+)"):
+    """On task cards from before the sign list. They open what replaced them."""
+
+    def __init__(self, act: str, n: int = 0):
+        super().__init__(discord.ui.Button(label="Start", custom_id=f"asbot:mission:{act if act != 'submit' else 'ok'}:{n}"))
+        self.act = act
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match):
-        return cls(match["act"], int(match["mid"]))
+        return cls(match["act"], int(match["n"]))
 
     async def callback(self, interaction: discord.Interaction):
-        cog: Missions = interaction.client.get_cog("Missions")
-        m = ms.get(self.mid)
-        if m is None or not cog.may_approve(interaction.user.id, m["claimed_by"]):
-            return await interaction.response.send_message("Only someone above them can check this (never themselves).",
-                                                           ephemeral=True)
-        if self.act == "no":
-            return await interaction.response.send_modal(ReasonModal(cog, "mission", self.mid))
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        await interaction.followup.send(await cog.decide(interaction.user, self.mid, True), ephemeral=True)
+        await interaction.client.get_cog("Desk").go(interaction, "desk" if self.act == "submit" else "sign")
 
 
-class MediaButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:media:(?P<act>submit|ok|no):(?P<rid>\d+)"):
-    def __init__(self, act: str, rid: int = 0):
-        label, style = {"submit": ("Submit content", discord.ButtonStyle.primary),
-                        "ok": ("Approve + post", discord.ButtonStyle.success),
-                        "no": ("Not this one", discord.ButtonStyle.secondary)}[act]
-        super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:media:{act}:{rid}"))
-        self.act, self.rid = act, rid
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(match["act"], int(match["rid"]))
-
-    async def callback(self, interaction: discord.Interaction):
-        cog: Missions = interaction.client.get_cog("Missions")
-        if self.act == "submit":
-            s = crew.get(interaction.user.id)
-            if not (s and s.status == "active" and s.team == "media"):
-                return await interaction.response.send_message("The Content desk is for the Content Team.", ephemeral=True)
-            return await interaction.response.send_modal(SubmitModal(cog))
-        r = ms.media(self.rid)
-        if r is None or not cog.may_approve(interaction.user.id, r["user_id"]):
-            return await interaction.response.send_message("Only someone above them can check this (never themselves).",
-                                                           ephemeral=True)
-        if self.act == "no":
-            return await interaction.response.send_modal(ReasonModal(cog, "media", self.rid))
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        await interaction.followup.send(await cog.media_decide(interaction.user, self.rid, True), ephemeral=True)
-
-
-class MissionsView(discord.ui.View):
-    """My Desk -> Missions (only the person sees it)."""
-
-    def __init__(self, cog: "Missions", uid: int):
-        super().__init__(timeout=600)
-        self.cog, self.uid = cog, uid
-        s = crew.get(uid)
-        board = ms.open_for(s.team if s else None)[:25]
-        mine = ms.mine(uid)
-        if board:
-            pick = discord.ui.Select(placeholder="Claim a mission", options=[
-                discord.SelectOption(label=m["title"][:100], value=str(m["id"]), description=f"{m['pts']} Miles")
-                for m in board])
-            pick.callback = self.claim
-            self.add_item(pick)
-        if mine:
-            opts = [discord.SelectOption(label=m["title"][:100], value=str(m["id"]),
-                                         description="Waiting for a check" if m["status"] == "proof" else "Send proof")
-                    for m in mine]
-            proof = discord.ui.Select(placeholder="Send proof for...", options=opts)
-            proof.callback = self.proof
-            self.add_item(proof)
-            back = discord.ui.Select(placeholder="Give a mission back", options=opts)
-            back.callback = self.give_back
-            self.add_item(back)
-
-    async def claim(self, interaction: discord.Interaction):
-        mid = int(interaction.data["values"][0])
-        await interaction.response.send_message(await self.cog.claim(interaction.user, mid), ephemeral=True)
-
-    async def proof(self, interaction: discord.Interaction):
-        mid = int(interaction.data["values"][0])
-        m = ms.get(mid)
-        if m is None or m["claimed_by"] != interaction.user.id or m["status"] != "claimed":
-            return await interaction.response.send_message("That one is already waiting for a check.", ephemeral=True)
-        await interaction.response.send_modal(ProofModal(self.cog, mid))
-
-    async def give_back(self, interaction: discord.Interaction):
-        mid = int(interaction.data["values"][0])
-        err = ms.drop(mid, interaction.user.id)
-        self.cog.dirty()
-        await interaction.response.send_message(err or "Given back. It's on the board again.", ephemeral=True)
-
-
-# ---------------------------------------------------------------- cog
 class Missions(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         ms.tables()
-        bot.add_dynamic_items(MissionButton, MediaButton)
-        self.devlogs: list[tuple[int, str, str]] = []
-        self.devlogs_at = 0.0
+        bot.add_dynamic_items(OldTaskButton)
         self.loop.start()
 
     def cog_unload(self):
         self.loop.cancel()
 
+    # ---------------------------------------------------------------- servers
     def hq(self) -> discord.Guild | None:
         gid = hqmod.conf().get("guild_id")
         return self.bot.get_guild(int(gid)) if gid else None
@@ -200,229 +151,487 @@ class Missions(commands.Cog):
         return await c.dm(uid, **kw) if c else None
 
     def dirty(self) -> None:
-        d = self.bot.get_cog("Desk")
-        if d:
-            d.mark_board()
+        desk = self.bot.get_cog("Desk")
+        if desk:
+            desk.mark_board()
 
-    def may_approve(self, actor: int, uid: int | None) -> bool:
-        return bool(uid) and ms.may_approve(actor, uid, crew.all_seats(), hqmod.director(), hqmod.founders())
+    async def desk(self, it: discord.Interaction, notice: str = "") -> None:
+        """Back on My Desk, with one line about what just happened."""
+        await self.bot.get_cog("Desk").open(it, notice)
 
-    # ---------- My Desk ----------
-    def desk_card(self, uid: int) -> discord.Embed:
-        s = crew.get(uid)
-        board, mine = ms.open_for(s.team if s else None), ms.mine(uid)
-        lines = []
-        for m in mine:
-            state = "Your proof is in. A lead checks it." if m["status"] == "proof" else \
-                f"Send your proof <t:{int(m['claimed_at'] + ms.settings()['claim_hours'] * 3600)}:R> at the latest."
-            lines.append(f"**{m['title']}**\nWorth **{m['pts']}** Miles. {state}\n{ms.howto(m)}")
-        fields = [("Yours", "\n\n".join(lines)[:1024] or "None yet. Claim one below.", False)]
-        open_lines = [f"- {m['title']} (**{m['pts']}** Miles)" + (f" {ln}" if (ln := ms.link_of(m)) else "") for m in board[:10]]
-        if len(board) > 10:
-            open_lines.append(f"…and {len(board) - 10} more")
-        fields.append((f"Open for {team_name(s.team if s else None)} ({len(board)})",
-                       "\n".join(open_lines) or "Nothing open right now. The bot adds missions when it finds a gap.", False))
-        return ui.card("Missions", "Missions are small jobs the bot found. Pick one in the **Claim a mission** menu "
-                       "and do it. Then send proof in the **Send proof for...** menu. A manager checks it. If it is "
-                       "good, you get Miles (points) and the day counts as worked. You have "
-                       f"**{ms.settings()['claim_hours']}** hours after you claim.", fields=fields, tone="brand")
-
-    async def show(self, it: discord.Interaction) -> None:
-        if not is_on():
-            return await it.response.send_message("Missions start on launch day.", ephemeral=True)
-        await it.response.send_message(embed=self.desk_card(it.user.id), view=MissionsView(self, it.user.id), ephemeral=True)
-
-    async def claim(self, user: discord.abc.User, mid: int) -> str:
-        err = ms.claim(mid, user.id)
-        if err:
-            return err
+    # ---------------------------------------------------------------- start
+    async def start(self, it: discord.Interaction, key: str, ref: str = "") -> None:
+        """**Start** on My Desk."""
+        own = getattr(self, f"open_{key}", None)
+        if own is not None:
+            return await own(it)
+        r, no = ms.start(it.user.id, key, ref)
+        if r is None:
+            return await self.desk(it, no)
         self.dirty()
-        m = ms.get(mid)
-        return (f"It's yours for **{ms.settings()['claim_hours']}** hours: **{m['title']}**\n{ms.howto(m)}\n\n"
-                + hqmod.hq_links("To find it again: open My Desk in {#duty_board}, press **Missions**, then **Yours**.\n"
-                                 "Done? Send your proof from there."))
+        await self.show(it, r)
 
-    async def proof(self, user: discord.abc.User, mid: int, text: str) -> str:
-        err = ms.send_proof(mid, user.id, text)
-        if err:
-            return err
-        await self.post_check(mid)
-        return "Sent. Someone above you checks it, and you get a DM with the answer."
+    async def show_held(self, it: discord.Interaction, mid: int) -> None:
+        """Something they started: the same card again."""
+        r = ms.get(mid)
+        if r is None or r["claimed_by"] != it.user.id or r["status"] != "claimed":
+            return await self.desk(it, "That one is finished already.")
+        await self.show(it, r)
 
-    def check_card(self, m, final: str | None = None) -> discord.Embed:
-        body = ui.kv(("Who", hqmod.who(m["claimed_by"], crew.all_seats())), ("Mission", m["title"]),
-                     ("Proof", m["proof"] or "-"))
-        if m["link"]:
-            body += f"\nWhere: {m['link']}"
-        if final:
-            body += f"\n\n{final}"
-        return ui.card("Mission to check" if not final else "Mission checked", body,
-                       tone="wait" if not final else ("good" if final.startswith("Approved") else "quiet"))
+    async def show(self, it: discord.Interaction, r, notice: str = "") -> None:
+        await cards.show(it, self.task_view(r, notice))
 
-    async def post_check(self, mid: int) -> None:
-        m = ms.get(mid)
+    @staticmethod
+    def task_view(r, notice: str = "") -> cards.CardView:
+        k = ms.TASKS[r["kind"]]
+        todo = "\n".join(f"{i}. {main_text(x)}" for i, x in enumerate(ms.lines(r), 1))
+        return cards.CardView(cards.container(
+            cards.text(notice) if notice else None,
+            cards.title(k.name, k.why),
+            cards.text(f"**Sent back**\n{quote(r['note'])}") if r["note"] else None,
+            cards.text(todo),
+            cards.row(go("hand", r["id"], label="Hand in", main=True), go("drop", r["id"], label="Not now")),
+            cards.small("It stays on your desk until you hand it in."),
+        ), timeout=900)
+
+    async def hand_form(self, it: discord.Interaction, mid: int) -> None:
+        r = ms.get(mid)
+        if r is None or r["claimed_by"] != it.user.id or r["status"] != "claimed":
+            return await self.desk(it, "That one is finished already.")
+        await it.response.send_modal(HandModal(r))
+
+    async def give_back(self, it: discord.Interaction, mid: int) -> None:
+        await cards.wait(it)
+        ms.give_back(mid, it.user.id)
+        self.dirty()
+        await self.desk(it, "OK, not now. Here is something else.")
+
+    # ---------------------------------------------------------------- hand in
+    async def hand_in(self, it: discord.Interaction, mid: int, text: str, link: str = "", files=(), bad: bool = False,
+                      what: str = "") -> None:
+        uid = it.user.id
+        need, no = ms.hand_in(mid, uid, text, link)
+        if no:
+            r = ms.get(mid)
+            return await (self.show(it, r, no) if r is not None and r["status"] == "claimed" else self.desk(it, no))
+        if what:
+            db.run("UPDATE hq_missions SET body=? WHERE id=?", what.strip()[:90], mid)
+        r = ms.get(mid)
+        k = ms.TASKS[r["kind"]]
+        title, url = self.title_of(r, what), r["link"]
+        said = "Handed in. Thank you."
+        if bad:
+            made = await self.bug_from(r, text, files)
+            if made:
+                url, said = made, "Handed in. The bot made a bug report of it."
+        elif k.team == "media":
+            url = await self.media_post(r, title, files) or url
+        if need:
+            self.ask(need, uid, f"task:{mid}", title, quote(text, 900) if k.key != "write" else f"**{what}**\n{quote(text, 900)}",
+                     k.team, link=url, work=f"task:{mid}", mid=mid, what=what)
+            said = ("Handed in. " if not bad else said + " ") + LOOKS[signoff.KINDS[need].first]
+        self.dirty()
+        await self.desk(it, said)
+
+    @staticmethod
+    def ask(kind: str, uid: int, ref: str, title: str, body: str, team: str, *, link: str | None = None, work: str = "", **extra) -> None:
+        """Put it on the list of whoever looks at it."""
+        tr = training.running(uid)
+        signoff.add(kind, ref, uid, title, body, team=team, buddy=tr["buddy_id"] if tr else None, link=link,
+                    extra={**extra, "work": [work or ref], "task": work or ref})
+
+    @staticmethod
+    def title_of(r, what: str = "") -> str:
+        k = ms.TASKS[r["kind"]]
+        if k.key == "write":
+            return f"New answer: {short(what, 80)}"
+        return k.name + (f": {short(r['body'], 80)}" if r["body"] and k.key in ("round", "new_thing", "clip") else "")
+
+    async def bug_from(self, r, text: str, files) -> str | None:
+        """Something was wrong in a test round: a bug report with their words, and the clip."""
+        cog = self.bot.get_cog("QA")
+        if cog is None:
+            return None
+        first = next((x.strip() for x in text.splitlines() if x.strip()), "Something is wrong")
+        b = qa.add(first, f"{text}\n\n{ms.TASKS[r['kind']].name}: {r['body']}".strip(), reporter=r["claimed_by"], source="round",
+                   by=r["claimed_by"])
+        th = await cog.post_bug(b["id"], files)
+        return th.jump_url if th is not None else None
+
+    # ---------------------------------------------------------------- tasks with their own card
+    async def open_fix(self, it: discord.Interaction) -> None:
+        await self.bot.get_cog("Retest").start(it)
+
+    async def open_prove(self, it: discord.Interaction) -> None:
+        """One bug of somebody else: does it happen for you too?"""
+        b = ms.bug_for(it.user.id)
+        if b is None:
+            return await self.desk(it, "No bug waits for you right now.")
+        from .qa import QAButton
         g = self.hq()
-        ch = channel(g, f"{m['team']}_leads") if g else None
-        boss = crew.manager(m["claimed_by"], crew.all_seats(), hqmod.director(), hqmod.founders())
-        view = discord.ui.View(timeout=None)
-        view.add_item(MissionButton("ok", mid))
-        view.add_item(MissionButton("no", mid))
-        if ch is None:
-            if boss:
-                await self.dm(boss, embed=self.check_card(m), view=view)
-            return
-        try:
-            msg = await ch.send(f"<@{boss}>" if boss else None, embed=self.check_card(m), view=view, allowed_mentions=USERS)
-            ms.set_card(mid, ch.id, msg.id)
-        except discord.HTTPException as e:
-            log.warning("mission %s card: %s", mid, e)
+        btns = [QAButton("yes", b["id"]), QAButton("no", b["id"])]
+        if g and b["thread_id"]:
+            btns.append(discord.ui.Button(label="Open it", url=f"https://discord.com/channels/{g.id}/{b['thread_id']}"))
+        btns.append(go("skip", f"bug:{b['id']}", label="Not now"))
+        await cards.show(it, cards.CardView(cards.container(
+            cards.title("Does it happen for you too?", f"**{qa.code(b['id'])} {short(b['title'], 90)}**"),
+            cards.text(quote(b["body"], 700)),
+            cards.text("1. Do the same steps.\n2. Count how often it happens.\n3. Press what you saw."),
+            cards.row(*btns)), timeout=900))
 
-    async def close_card(self, m, final: str) -> None:
-        if not (m["card_ch"] and m["card_id"]):
-            return
-        ch = self.bot.get_channel(m["card_ch"])
-        if ch is None:
-            return
-        try:
-            await ch.get_partial_message(m["card_id"]).edit(embed=self.check_card(m, final), view=None)
-        except discord.HTTPException:
-            pass
+    async def open_ticket(self, it: discord.Interaction, reports: bool = False) -> None:
+        """The longest waiting ticket is yours now."""
+        await cards.wait(it)
+        uid = it.user.id
+        cog = self.bot.get_cog("Tickets")
+        for t in ms.tickets_for(uid, reports):
+            if cog is None or cog.may_handle(it.user, t):
+                continue
+            if db.changes("UPDATE tickets SET claimed_by=? WHERE id=? AND claimed_by IS NULL", uid, t["id"]):
+                await cog.refresh(t["id"])
+                self.dirty()
+                return await self.ticket_card(it, t["id"])
+        await self.desk(it, "Nobody waits for an answer right now. Nice.")
 
-    async def decide(self, actor: discord.abc.User, mid: int, ok: bool, reason: str = "") -> str:
-        m = ms.get(mid)
-        if m is None or not self.may_approve(actor.id, m["claimed_by"]):
-            return "Only someone above them can check this (never themselves)."
-        err = ms.decide(mid, actor.id, ok, reason)
-        if err:
-            return err
-        uid = m["claimed_by"]
-        crew.work(actor.id, "mission_checked", f"mission_check:{mid}")
-        if ok:
-            user = self.bot.get_user(uid) or discord.Object(uid)
-            got = points.award(user, "mission", f"mission:{mid}", pts=m["pts"], note=m["title"][:80], by_id=actor.id,
-                               dept=m["team"])
-            crew.work(uid, "mission", f"mission:{mid}")
-            await self.close_card(m, f"Approved by <@{actor.id}>.")
-            await self.dm(uid, embed=ui.card("Mission approved", f"**{m['title']}**\n+{got} Miles and an active day.",
-                                             tone="good"))
-            self.dirty()
-            return "Approved. They got the Miles and a DM."
-        await self.close_card(m, f"↩ Sent back by <@{actor.id}>: {reason}")
-        await self.dm(uid, embed=ui.card("Mission sent back", f"**{m['title']}**\n{reason}\n\nYou have **{ms.settings()['claim_hours']}** more hours.\n"
-                                         + hqmod.hq_links("Send new proof: open My Desk in {#duty_board} and press "
-                                                          "**Missions**."), tone="wait"))
-        return "Sent back. They got your reason by DM."
+    async def open_report(self, it: discord.Interaction) -> None:
+        await self.open_ticket(it, reports=True)
 
-    # ---------- Media desk ----------
+    async def ticket_card(self, it: discord.Interaction, tid: int) -> None:
+        from .tickets import card_data, ticket
+        t = ticket(tid)
+        if t is None or t["claimed_by"] != it.user.id or t["status"] == "closed":
+            return await self.desk(it, "That ticket is closed already.")
+        d = card_data(tid)
+        g = self.hq()
+        home = g.id if g and g.get_channel_or_thread(t["thread_id"] or 0) else main_guild_id()
+        report = t["topic"] == "report"
+        steps = ("1. Open it and look at what happened.\n"
+                 "2. In the chat: hold the message (PC: right click), **Apps**, **Warn**.\n"
+                 "3. In the game: Kian or Dalz decides. Write them what you found with **Ask for help**.\n"
+                 "4. Tell the player it is handled, then close it.") if report else (
+                 "1. Open it, say hi, and answer in short lines.\n2. Not sure? Ask one clear question.\n"
+                 "3. It works for them? Press **Close** there.")
+        small = "All you type there goes to the player. A line that starts with // stays between staff."
+        if ms.still_checked(it.user.id):
+            small = "Your buddy reads your first answers. After their yes the bot sends them. A line that starts with // stays " \
+                    "between staff."
+        btns = [discord.ui.Button(label="Open the ticket", url=f"https://discord.com/channels/{home}/{t['thread_id']}")] \
+            if t["thread_id"] else []
+        btns.append(go("untake", tid, label="Give it back"))
+        await cards.show(it, cards.CardView(cards.container(
+            cards.title(f"{'Report' if report else 'Ticket'} {tid:04d}", "This one is yours now."),
+            cards.text(quote(d.get("problem") or "(open it to read it)", 400)
+                       + (f"\n{short(d['extra'], 200)}" if d.get("extra") else "")),
+            cards.text(steps), cards.row(*btns, go("desk", label="Back")), cards.small(small)), timeout=900))
+
+    async def untake(self, it: discord.Interaction, tid: int) -> None:
+        await cards.wait(it)
+        db.run("UPDATE tickets SET claimed_by=NULL WHERE id=? AND claimed_by=? AND status!='closed'", tid, it.user.id)
+        cog = self.bot.get_cog("Tickets")
+        if cog is not None:
+            await cog.refresh(tid)
+        self.dirty()
+        await self.desk(it, "OK, someone else can take it.")
+
+    async def open_questions(self, it: discord.Interaction) -> None:
+        n = ms.progress(it.user.id, "questions")
+        k = ms.TASKS["questions"]
+        todo = "\n".join(f"{i}. {main_text(x.format(link='{#chat}'))}" for i, x in enumerate(k.steps, 1))
+        ch = self.main_channel("chat")
+        btns = [discord.ui.Button(label="Open the chat", url=ch.jump_url)] if ch is not None else []
+        await cards.show(it, cards.note(k.name, f"{k.why}\n\n{todo}", *btns, go("desk", label="Back"),
+                                        small_line=f"{n} of 3 done. A player's message counts once."))
+
+    async def open_ideas(self, it: discord.Interaction) -> None:
+        rows = ms.open_ideas()[:5]
+        n = ms.progress(it.user.id, "ideas")
+        if not rows:
+            return await self.desk(it, "Every idea got an answer. Nice.")
+        lines = "\n".join(f"- <#{tid}>" for tid, _title in rows)
+        await cards.show(it, cards.note("Answer ideas", f"One friendly line each. Never promise it.\n{lines}",
+                                        go("desk", label="Back"), small_line=f"{n} of 5 done. The bot counts them by itself."))
+
+    def main_channel(self, key: str):
+        g = self.main()
+        return channel(g, key) if g else None
+
+    # ---- Help Center check: two answers, one at a time
+    async def open_check(self, it: discord.Interaction, notice: str = "") -> None:
+        uid = it.user.id
+        left = [a for a in db.kv_get(f"check_set:{uid}", []) if hc.get(a)]
+        if not left:
+            left = ms.answers_to_check(uid, 2)
+            db.kv_set(f"check_set:{uid}", left)
+        if not left:
+            return await self.desk(it, "Every answer is checked.")
+        a = hc.get(left[0])
+        await cards.show(it, cards.CardView(cards.container(
+            cards.text(notice) if notice else None,
+            cards.title("Is this answer still right?", "Read it and try it in the game."),
+            cards.text(f"**{a['title']}**\n{quote(hc.render(a['text'], self.main()), 1200)}"),
+            cards.row(go("right", a["id"], label="Still right", main=True), go("wrong", a["id"], label="Not right"),
+                      go("desk", label="Back")),
+            cards.small("1 of 2" if len(left) > 1 else "The last one")), timeout=900))
+
+    async def wrong(self, it: discord.Interaction, aid: str) -> None:
+        a = hc.get(aid)
+        if a is None:
+            return await self.open_check(it)
+        await it.response.send_modal(BetterModal(a))
+
+    async def checked(self, it: discord.Interaction, aid: str, better: str = "") -> None:
+        """One answer is checked. Both done = the task is done."""
+        uid = it.user.id
+        left = [a for a in db.kv_get(f"check_set:{uid}", []) if a != aid]
+        ms.answer_checked(aid)
+        a = hc.get(aid)
+        if better.strip() and a is not None and better.strip() != a["text"].strip():
+            self.ask("answer", uid, f"hc:{aid}", f"Changed answer: {a['title']}", f"Now:\n{quote(a['text'], 600)}\nBetter:\n"
+                     + quote(better, 900), "support", hc=aid, text=better.strip()[:1500])
+            said = "Saved. A Senior looks at it."
+        else:
+            said = "Saved."
+        if left:
+            db.kv_set(f"check_set:{uid}", left)
+            return await self.open_check(it, said)
+        db.run("DELETE FROM kv WHERE key=?", f"check_set:{uid}")
+        ref = ms.day_done(uid, "check")
+        if ref and ms.still_checked(uid):
+            self.ask("task", uid, f"set:{ref}", "Checked 2 Help Center answers", "Ask them what they looked at.", "support", work=ref)
+        self.dirty()
+        await self.desk(it, "Both checked. Thank you.")
+
+    # ---------------------------------------------------------------- sent back: do it again
+    async def again(self, it: discord.Interaction, sid: int) -> None:
+        r = signoff.get(sid)
+        if r is None or r["maker"] != it.user.id:
+            return await self.desk(it, "That one is finished already.")
+        signoff.seen(sid)
+        info, kind = signoff.data(r), r["kind"]
+        if kind == "fix":
+            return await self.bot.get_cog("Retest").start(it, only=info.get("item"))
+        if kind in ("watch", "step"):
+            return await self.bot.get_cog("Growth").step(it, "watch" if kind == "watch" else "steps")
+        if info.get("mid"):
+            return await self.show_held(it, int(info["mid"]))
+        if info.get("hc") and hc.get(info["hc"]):
+            return await it.response.send_modal(BetterModal({**hc.get(info["hc"]), "text": info.get("text", "")}))
+        if kind == "bug_real":
+            return await self.open_prove(it)
+        await self.desk(it, f"{names.who(r['signer'])} says: {r['reason']}" if r["reason"] else "Here is your next one.")
+
+    # ---------------------------------------------------------------- after a yes or a no (cogs/signoff.py calls these)
+    async def signed_task(self, row, by: int) -> str | None:
+        mid = signoff.data(row).get("mid")
+        if mid:
+            ms.signed(int(mid), by)
+        return None
+
+    async def back_task(self, row, by: int, reason: str) -> str | None:
+        info = signoff.data(row)
+        if info.get("mid"):
+            ms.sent_back(int(info["mid"]), by, reason, bool(info.get("void")))
+            await self.media_tag(ms.get(int(info["mid"])), None, f"<@{by}>: {reason}")
+        self.dirty()
+        return None
+
+    back_post = back_news = back_partner = back_task
+
+    async def back_answer(self, row, by: int, reason: str) -> str | None:
+        return await self.back_task(row, by, reason)
+
+    async def signed_answer(self, row, by: int) -> str | None:
+        """A new Help Center answer, or one that was changed."""
+        info = signoff.data(row)
+        if info.get("hc"):
+            hc.set_text(info["hc"], info.get("text", ""), by)
+            return "Signed. Players see the new answer now."
+        r = ms.get(int(info["mid"])) if info.get("mid") else None
+        words, text = info.get("words") or "", info.get("answer") or ""
+        if r is not None:
+            from .answers import guess_keywords
+            ms.signed(r["id"], by)
+            words, text = guess_keywords(info.get("what") or r["body"] or r["proof"]), r["proof"]
+        if text:
+            faq.add(words or "help", text, row["maker"])
+        return "Signed. Players get this answer from now on."
+
+    async def signed_partner(self, row, by: int) -> str | None:
+        await self.signed_task(row, by)
+        await self.media_tag(self.row_of(row), "Signed", f"Signed by <@{by}>.")
+        return None
+
+    async def signed_post(self, row, by: int) -> str | None:
+        """A clip or a picture: it goes to #socials in the main server."""
+        await self.signed_task(row, by)
+        r = self.row_of(row)
+        ok = r is not None and await self.to_socials(r)
+        where = hqmod.main_link("socials", "socials")
+        await self.media_tag(r, "Posted" if ok else "Signed", f"Signed by <@{by}>." + (f" It is in {where} now." if ok else ""))
+        return f"Signed. It is in {where} now." if ok else "Signed, but the bot couldn't post it. Tell Kian."
+
+    async def signed_news(self, row, by: int) -> str | None:
+        """Patch notes: they go out in #dev-logs. Without a ping (a ping for everyone needs the Head)."""
+        await self.signed_task(row, by)
+        r = self.row_of(row)
+        ch = self.main_channel("devlogs")
+        ok = False
+        if r is not None and ch is not None:
+            view = cards.CardView(cards.container(cards.title("What's new"), cards.text(r["proof"][:3500]),
+                                                  cards.small(f"Written by {names.who(r['claimed_by'], link=False)}")))
+            try:
+                msg = await ch.send(view=view, allowed_mentions=NONE)
+                await self.crosspost(ch, msg)
+                ok = True
+            except discord.HTTPException as e:
+                log.warning("patch notes: %s", e)
+        where = hqmod.main_link("devlogs", "dev-logs")
+        await self.media_tag(r, "Posted" if ok else "Signed", f"Signed by <@{by}>." + (f" It is in {where} now." if ok else ""))
+        return f"Signed. It is in {where} now." if ok else "Signed, but the bot couldn't post it. Tell Kian."
+
+    @staticmethod
+    def row_of(row):
+        mid = signoff.data(row).get("mid")
+        return ms.get(int(mid)) if mid else None
+
+    async def signed_reply(self, row, by: int) -> str | None:
+        """A Trainee's answer got a yes: the bot sends it to the player."""
+        cog = self.bot.get_cog("Tickets")
+        ok = cog is not None and await cog.send_held(signoff.data(row))
+        return "Sent to the player." if ok else "The bot couldn't send it (the ticket is closed, or their DMs are)."
+
+    async def back_reply(self, row, by: int, reason: str) -> str | None:
+        info = signoff.data(row)
+        link = row["link"]
+        await self.dm(row["maker"], view=cards.note(
+            "Not yet", f"Your answer in **ticket {int(info.get('tid', 0)):04d}** is not sent.\n{quote(reason)}\n"
+                       f"{names.who(by)} looked at it. Write it again in the ticket.",
+            *([discord.ui.Button(label="Open the ticket", url=link)] if link else [])))
+        return None
+
+    # ---------------------------------------------------------------- the media desk
     def forum(self) -> discord.ForumChannel | None:
         g = self.hq()
         f = channel(g, "media_desk") if g else None
         return f if isinstance(f, discord.ForumChannel) else None
 
     @staticmethod
-    def tags(forum: discord.ForumChannel, *names: str) -> list[discord.ForumTag]:
-        return [t for t in forum.available_tags if t.name in names]
+    def tags(forum: discord.ForumChannel, *wanted: str) -> list[discord.ForumTag]:
+        return [t for t in forum.available_tags if t.name in wanted]
 
-    def media_card(self, r, final: str | None = None) -> discord.Embed:
-        body = ui.kv(("Who", hqmod.who(r["user_id"], crew.all_seats())), ("Where", ms.PLATFORMS.get(r["platform"], "Other")),
-                     ("Link", r["link"]))
-        if r["note"]:
-            body += f"\n> {r['note']}"
-        if final:
-            body += f"\n\n{final}"
-        else:
-            body += ("\n\nA Supervisor (or anyone above them) approves it.\nThen the bot posts it in "
-                     f"{hqmod.main_link('socials', 'socials')} in the main server.")
-        return ui.card("Clip / post to check" if not final else "Checked", body,
-                       tone="wait" if not final else ("good" if final.startswith("Approved") else "quiet"))
-
-    async def media_submit(self, user: discord.abc.User, link: str, note: str) -> str:
-        if not is_on():
-            return "The Content desk opens on launch day."
-        rid, err = ms.submit(user.id, link, note)
-        if err:
-            return err
+    async def media_post(self, r, title: str, files=()) -> str | None:
+        """Media work gets its own post, so whoever signs sees the picture. Done again = in the same post."""
         forum = self.forum()
-        r = ms.media(rid)
         if forum is None:
-            return "Saved, but the media-desk forum is missing. Tell Kian."
-        boss = crew.manager(user.id, crew.all_seats(), hqmod.director(), hqmod.founders())
-        view = discord.ui.View(timeout=None)
-        view.add_item(MediaButton("ok", rid))
-        view.add_item(MediaButton("no", rid))
-        name = getattr(user, "display_name", str(user.id))
+            return None
+        body = f"{r['proof']}\n\n-# From <@{r['claimed_by']}>" + (f"\n{r['link']}" if r["link"] else "")
         try:
-            made = await forum.create_thread(name=f"{ms.PLATFORMS.get(r['platform'], 'Post')} · {name}"[:100],
-                                             content=(f"<@{boss}>" if boss else None), embed=self.media_card(r), view=view,
-                                             applied_tags=self.tags(forum, "Submitted"), allowed_mentions=USERS)
-            ms.set_media_post(rid, made.thread.id, made.message.id)
+            if r["card_ch"]:
+                th = self.bot.get_channel(r["card_ch"]) or await self.bot.fetch_channel(r["card_ch"])
+                if th.archived:
+                    await th.edit(archived=False)
+                msg = await th.send(f"Done again:\n{body}"[:2000], files=list(files), allowed_mentions=NONE)
+                db.run("UPDATE hq_missions SET card_id=? WHERE id=?", msg.id, r["id"])
+                await th.edit(applied_tags=self.tags(forum, "To sign"))
+                return msg.jump_url
+            made = await forum.create_thread(name=title[:100], content=body[:2000], files=list(files),
+                                             applied_tags=self.tags(forum, "To sign"), allowed_mentions=NONE)
         except discord.HTTPException as e:
-            log.warning("media %s post: %s", rid, e)
-            return "Saved, but I couldn't post it on the Content desk. Tell Kian."
-        return f"Sent to the Content desk ({made.thread.mention}). It counts as an active day already."
+            log.warning("media desk %s: %s", r["id"], e)
+            return None
+        db.run("UPDATE hq_missions SET card_ch=?, card_id=? WHERE id=?", made.thread.id, made.message.id, r["id"])
+        return made.thread.jump_url
 
-    async def media_decide(self, actor: discord.abc.User, rid: int, ok: bool, reason: str = "") -> str:
-        r = ms.media(rid)
-        if r is None or not self.may_approve(actor.id, r["user_id"]):
-            return "Only someone above them can check this (never themselves)."
-        err = ms.media_decide(rid, actor.id, ok, reason)
-        if err:
-            return err
-        crew.work(actor.id, "media_checked", f"media_check:{rid}")
-        uid = r["user_id"]
-        if ok:
-            user = self.bot.get_user(uid) or discord.Object(uid)
-            got = points.award(user, ms.media_kind(r["platform"]), f"media:{rid}", note=r["link"][:80], by_id=actor.id,
-                               dept="media")
-            posted = await self.to_socials(r)
-            soc = hqmod.main_link("socials", "socials")
-            final = f"Approved by <@{actor.id}>." + (f" Posted in {soc}." if posted else f" The bot could not post it in {soc}.")
-            await self.media_close(r, final, "Posted" if posted else "Approved")
-            await self.dm(uid, embed=ui.card("Your post was approved", f"{r['link']}\n+{got} Miles"
-                                             + (f".\nIt is in {soc} now." if posted else "."), tone="good"))
-            return "Approved" + (f" and posted in {soc}." if posted else f", but posting in {soc} failed.")
-        await self.media_close(r, f"↩ Not used ({reason}) · <@{actor.id}>", None)
-        await self.dm(uid, embed=ui.card("Not used this time", f"{r['link']}\n{reason}", tone="wait"))
-        return "Done. They got your reason by DM."
+    async def media_tag(self, r, tag: str | None, line: str) -> None:
+        """What was decided, in the post on the media desk."""
+        if r is None or not r["card_ch"] or ms.TASKS[r["kind"]].team != "media":
+            return
+        try:
+            th = self.bot.get_channel(r["card_ch"]) or await self.bot.fetch_channel(r["card_ch"])
+            await th.send(line[:1900], allowed_mentions=NONE)
+            if isinstance(th.parent, discord.ForumChannel):
+                await th.edit(applied_tags=self.tags(th.parent, tag) if tag else [], archived=tag is not None)
+        except discord.HTTPException as e:
+            log.warning("media desk %s: %s", r["id"], e)
+
+    @staticmethod
+    async def crosspost(ch, msg: discord.Message) -> None:
+        if isinstance(ch, discord.TextChannel) and ch.is_news():
+            try:
+                await msg.publish()
+            except discord.HTTPException:
+                pass
 
     async def to_socials(self, r) -> bool:
-        g = self.main()
-        ch = channel(g, "socials") if g else None
+        ch = self.main_channel("socials")
         if ch is None:
             return False
-        user = self.bot.get_user(r["user_id"])
-        who = user.display_name if user else "our Content Team"
+        files = []
+        if r["card_ch"] and r["card_id"]:              # the picture waits in the post on the media desk
+            try:
+                th = self.bot.get_channel(r["card_ch"]) or await self.bot.fetch_channel(r["card_ch"])
+                msg = await th.fetch_message(r["card_id"])
+                files = [await a.to_file() for a in msg.attachments[:3]]
+            except discord.HTTPException as e:
+                log.warning("media desk picture %s: %s", r["id"], e)
         try:
-            msg = await ch.send(f"🎬 New from the Content Team ({who}):\n{r['link']}", allowed_mentions=NONE)
-            if isinstance(ch, discord.TextChannel) and ch.is_news():
-                try:
-                    await msg.publish()
-                except discord.HTTPException:
-                    pass
-            return True
+            msg = await ch.send("\n".join(x for x in (r["proof"], f"-# By {names.who(r['claimed_by'], link=False)}", r["link"]) if x)[:2000],
+                                files=files, allowed_mentions=NONE)
         except discord.HTTPException as e:
             log.warning("socials post: %s", e)
             return False
+        await self.crosspost(ch, msg)
+        return True
 
-    async def media_close(self, r, final: str, tag: str | None) -> None:
-        r = ms.media(r["id"])
-        forum = self.forum()
-        th = forum.guild.get_thread(r["thread_id"]) if forum and r["thread_id"] else None
-        if th is None:
+    # ---------------------------------------------------------------- answers in the chat and on ideas count by themselves
+    @commands.Cog.listener()
+    async def on_message(self, msg: discord.Message):
+        if msg.guild is None or msg.guild.id != main_guild_id() or msg.author.bot or len(msg.content or "") < 10:
             return
-        try:
-            await th.get_partial_message(r["card_id"]).edit(embed=self.media_card(r, final), view=None)
-            await th.edit(applied_tags=self.tags(forum, tag) if tag else [], archived=tag is None, locked=tag is None)
-        except discord.HTTPException as e:
-            log.warning("media %s close: %s", r["id"], e)
+        s = crew.get(msg.author.id)
+        if s is None or s.status != "active" or s.team != "support" or not is_on():
+            return
+        if isinstance(msg.channel, discord.Thread):
+            f = self.main_channel("feedback")
+            if f is not None and msg.channel.parent_id == f.id and msg.channel.owner_id != msg.author.id:
+                await self.counted(msg, "ideas", f"idea:{msg.channel.id}")
+            return
+        ch = self.main_channel("chat")
+        ref = msg.reference
+        if ch is None or msg.channel.id != ch.id or ref is None or not ref.message_id:
+            return
+        who = getattr(ref.resolved, "author", None)
+        if who is None:
+            try:
+                who = (await msg.channel.fetch_message(ref.message_id)).author
+            except discord.HTTPException:
+                return
+        if who.bot or who.id == msg.author.id or hqmod.can_work(who.id):
+            return                                        # helping a player, not chatting with the team
+        await self.counted(msg, "questions", f"question:{ref.message_id}")
 
+    async def counted(self, msg: discord.Message, what: str, ref: str) -> None:
+        uid, need = msg.author.id, ms.NEED[what]
+        if db.one("SELECT 1 FROM hq_work WHERE ref=?", ref):
+            return
+        n, full = ms.answered(uid, what, ref, need)
+        key = f"task_set:{uid}:{what}"
+        rows = (db.kv_get(key) or [])[-(need - 1):] + [[msg.jump_url, short(msg.content, 120)]]
+        db.kv_set(key, [] if full else rows)
+        crew.touch_shift(uid, db.now(), what)
+        if full and ms.still_checked(uid):
+            work = db.one("SELECT ref FROM hq_work WHERE user_id=? AND kind=? ORDER BY at DESC LIMIT 1", uid, what)
+            body = "\n".join(f"- [{t.replace('[', '(').replace(']', ')')}]({u})" for u, t in rows)
+            self.ask("task", uid, f"set:{work['ref']}", ms.TASKS[what].name, body, "support", work=work["ref"])
+        if full:
+            self.dirty()
+
+    # ---------------------------------------------------------------- what the bot looks up for the tasks
     async def read_devlogs(self, since: float) -> list[tuple[int, str, str]]:
-        g = self.main()
-        ch = channel(g, "devlogs") if g else None
+        ch = self.main_channel("devlogs")
         out = []
         if ch is None:
             return out
-        import datetime as dt
         try:
             async for m in ch.history(limit=50, after=dt.datetime.fromtimestamp(since, dt.timezone.utc), oldest_first=False):
                 line = next((x.strip("#*_ >") for x in (m.content or "").splitlines() if x.strip("#*_ >")), "")
@@ -434,80 +643,87 @@ class Missions(commands.Cog):
             log.warning("dev-logs read: %s", e)
         return out
 
-    def brief_view(self, week: str, logs: list[tuple[int, str, str]], quiet: list[str]) -> discord.ui.LayoutView:
-        from .. import cards
-        shipped = "\n".join(f"· [{line}]({url})" for _, line, url in logs[:8]) or "No dev-logs this week."
-        ideas = ("\n".join(f"· Clip: {line}" for _, line, _ in logs[:3]) if logs else
-                 "· Your best landing or takeoff\n· A 20-second tour of one job\n· Screenshot of the week")
-        parts = [cards.title(f"Content brief · week {week_no(week)}", "What shipped, and what to make this week."),
-                 cards.divider(), cards.section("What shipped", shipped), cards.section("What to clip", ideas)]
-        if "media" in quiet:
-            parts.append(cards.small("Last week was quiet, so the bar was 2 days instead of 3."))
-        from .desk import HelpButton
-        parts += [cards.divider(), cards.row(MediaButton("submit"), HelpButton("hb_content")),
-                  cards.small("Send the link when it's live.\nA Supervisor approves it. Then the bot posts it in "
-                              f"{hqmod.main_link('socials', 'socials')}.")]
-        return cards.CardView(cards.container(*parts))
-
-    async def post_brief(self, week: str, logs, quiet: list[str]) -> bool:
-        forum = self.forum()
-        if forum is None:
-            return False
-        old = db.kv_get("media_brief_thread")
+    async def read_ideas(self) -> list[tuple[int, str]]:
+        """Ideas nobody on staff answered yet, oldest first. A post is only read again when something new was said."""
+        f = self.main_channel("feedback")
+        if not isinstance(f, discord.ForumChannel):
+            return []
+        seen = db.kv_get("task_ideas_seen") or {}          # {thread id: [messages, answered]}
+        threads = {t.id: t for t in f.threads}
         try:
-            made = await forum.create_thread(name=f"Content brief · week {week_no(week)}", view=self.brief_view(week, logs, quiet),
-                                             applied_tags=self.tags(forum, "Brief"), allowed_mentions=NONE)
+            async for t in f.archived_threads(limit=100):
+                threads[t.id] = t
         except discord.HTTPException as e:
-            log.warning("media brief: %s", e)
-            return False
-        if old:
-            th = forum.guild.get_thread(int(old))
-            try:
-                if th is None:
-                    th = await self.bot.fetch_channel(int(old))
-                await th.edit(pinned=False, archived=True)
-            except discord.HTTPException:
-                pass
-        try:
-            await made.thread.edit(pinned=True)
-        except discord.HTTPException as e:
-            log.warning("brief pin: %s", e)
-        db.kv_set("media_brief_thread", made.thread.id)
-        return True
+            log.warning("ideas, old posts: %s", e)
+        out, now = [], db.now()
+        for t in sorted(threads.values(), key=lambda t: t.id):
+            if t.flags.pinned or t.locked or now - discord.utils.snowflake_time(t.id).timestamp() > 90 * 86400:
+                continue
+            old = seen.get(str(t.id))
+            if old is None or (not old[1] and old[0] != t.message_count):
+                seen[str(t.id)] = old = [t.message_count, await self.staff_wrote(t)]
+            if not old[1]:
+                out.append((t.id, t.name[:80]))
+        db.kv_set("task_ideas_seen", {k: v for k, v in seen.items() if int(k) in threads})
+        return out
 
-    # ---------- the loop ----------
+    async def staff_wrote(self, t: discord.Thread) -> bool:
+        if t.owner_id and hqmod.can_work(t.owner_id):
+            return True
+        try:
+            async for m in t.history(limit=50, oldest_first=True):
+                if m.id != t.id and not m.author.bot and hqmod.can_work(m.author.id):
+                    return True
+            await asyncio.sleep(0.3)
+        except discord.HTTPException as e:
+            log.warning("idea %s: %s", t.id, e)
+        return False
+
+    def look_back(self, now: float | None = None) -> int:
+        """Once a week: five finished tasks per department for the Head to look at."""
+        now = now or db.now()
+        wk = crew.this_week(now)
+        if db.kv_get("look_week") == wk:
+            return 0
+        db.kv_set("look_week", wk)
+        a, b = crew.week_bounds(crew.prev_weeks(wk, 1)[0])
+        n = 0
+        for team in crew.SHORT:
+            for r in ms.to_look_at(team, a, b):
+                k = ms.TASKS[r["kind"]]
+                signoff.add("look", f"look:{r['id']}", r["claimed_by"], self.title_of(r), quote(r["proof"] or "", 900), team=team,
+                            link=r["link"], extra={"work": [f"task:{r['id']}"], "mid": r["id"], "task": k.key}, at=now)
+                n += 1
+        return n
+
+    # ---------------------------------------------------------------- the loop
     @tasks.loop(minutes=15)
     @guarded
     async def loop(self):
+        now = db.now()
+        if now - float(db.kv_get("task_read_at", 0) or 0) >= 3600:      # what is new in the main server, once an hour
+            db.kv_set("task_read_at", now)
+            logs = await self.read_devlogs(now - 14 * 86400)
+            ms.save_devlogs([[i, line, url, discord.utils.snowflake_time(i).timestamp()] for i, line, url in logs])
+            ms.save_ideas([[i, title] for i, title in await self.read_ideas()])
+            await self.old_brief()
+            self.dirty()
         if not is_on():
             return
-        t = db.now()
-        wk = crew.this_week(t)
-        a, _ = crew.week_bounds(wk)
-        if db.kv_get("missions_week") != wk and t >= a + BRIEF_HOUR * 3600:
-            await self.monday(wk, t)
-        if t - self.devlogs_at >= 3600:   # new dev-logs mid-week become clip missions within the hour
-            self.devlogs, self.devlogs_at = await self.read_devlogs(a - 7 * 86400), t
-        made, closed = ms.sync(ms.gaps(t) + ms.clip_gaps(self.devlogs), t)
-        for r in ms.stale_claims(t):
-            await self.dm(r["claimed_by"], embed=ui.card("Mission back on the board", f"**{r['title']}**\nNo proof after "
-                                                         "48 h, so someone else can take it now. No problem.", tone="wait"))
-            closed.append(r["id"])
-        if made or closed:
+        if ms.let_go_old(now) or self.look_back(now):
             self.dirty()
 
-    async def monday(self, wk: str, t: float) -> None:
-        """Once a week: quiet flags for last week, the Media brief, clip missions."""
-        last = crew.prev_weeks(wk, 1)[0]
-        la, lb = crew.week_bounds(last)
-        last_logs = await self.read_devlogs(la)
-        n_last = sum(1 for mid, _, _ in last_logs if discord.utils.snowflake_time(mid).timestamp() < lb)
-        counts = {team: ms.incoming(team, la, lb, n_last) for team in hqmod.teams()}
-        quiet = ms.mark_quiet(last, counts)
-        self.devlogs, self.devlogs_at = last_logs, t
-        if await self.post_brief(wk, self.devlogs, quiet):
-            db.kv_set("missions_week", wk)
-            log.info("monday %s: quiet %s, brief posted, %d dev-logs", wk, quiet, len(self.devlogs))
+    async def old_brief(self) -> None:
+        """The weekly "Content brief" post is gone (the tasks say it now): its last one moves away."""
+        tid = db.kv_get("media_brief_thread")
+        if not tid:
+            return
+        try:
+            th = self.bot.get_channel(int(tid)) or await self.bot.fetch_channel(int(tid))
+            await th.edit(pinned=False, archived=True)
+        except discord.HTTPException as e:
+            log.info("old brief: %s", e)
+        db.run("DELETE FROM kv WHERE key='media_brief_thread'")
 
     @loop.before_loop
     async def _ready(self):

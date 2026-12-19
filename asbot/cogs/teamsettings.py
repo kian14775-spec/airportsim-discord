@@ -1,400 +1,216 @@
-"""Team Settings (Staff HQ v4), the Discord side. Rules + tables: asbot/teamset.py.
+"""My department: what a Head can change (rules + tables: asbot/teamset.py). One private card, one line per thing, one
+**Change** button each. Opened from My Desk (More) or with /team-settings.
 
-A private-server-style settings panel for each team. The Head (or the Ops Manager / Kian) changes the numbers
-inside Kian's limits; Supervisors can look. Opened from:
-- /team-settings (HQ only), the Team Settings button on the team's -leads guide card, and the Mentor's Head walkthrough.
-Weekly numbers start next Monday (posted in #staff-news that day); everything else applies at once.
-Every change: logged (Records > Team settings), a line in #management, and /undo for 7 days.
+The week is not here: it is the same for everybody. Every change is logged, and /undo works for 7 days.
+The try-out, the quiz and the cases live in the database only, because this code is public. `load_file` fills them all
+from one private file (/launch load).
 
-Also here: the chat counter (seated staff chatting in the main server's public channels; 1 per 2 minutes,
-a deleted message is taken off again).
-"""
+Also here: the message counter for the week (the main server's public channels, one per 2 minutes, a deleted message
+is taken off again)."""
 from __future__ import annotations
 
 import logging
+import random
 
 import discord
 from discord import app_commands
-from discord.ext import commands, tasks
+from discord.ext import commands
 
-from .. import cards, crew, db, records, teamset
-from ..core import channel, guarded
+from .. import cards, crew, records, teamset
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
-NONE = discord.AllowedMentions.none()
-EDIT = {"training": "Training plan", "quiz": "Team quiz", "promo": "Promotion", "hiring": "Hiring questions",
-        "chapter": "Team chapter (handbook)", "welcome": "Welcome line (Mentor DM)"}
+HINT = {"training": "How long it takes and what a Trainee does", "quiz": "A Trainee takes it on their desk",
+        "hiring": "Page 2 of the form", "tryout": "The small tasks before somebody joins",
+        "pen": "Made-up cases, until there are enough real ones", "chapter": "At the end of your pages",
+        "welcome": "In the first message a new person gets"}
 
 
-def team_name(team: str) -> str:
-    return hqmod.teams().get(team, team.upper())
+def go(*a, **k):
+    from .desk import GoButton
+    return GoButton(*a, **k)
 
 
-def monday_text(week: str) -> str:
-    a, _ = crew.week_bounds(week)
-    return f"<t:{int(a)}:D>"
+def state(team: str, key: str) -> str:
+    """What is set now, in a few words."""
+    v = teamset.get(team, key)
+    if key == "training":
+        n = len(v.get("steps") or [])
+        return f"{v['days']} days, watch {v['shadow']}, do {v['solo']}, then {n} step{'' if n == 1 else 's'} of your own"
+    if key in ("chapter", "welcome"):
+        return "Written" if v else "Not written yet"
+    n = len((v or {}).get({"quiz": "questions", "hiring": "questions", "tryout": "tasks", "pen": "cases"}[key]) or [])
+    if not n:
+        return "The normal questions" if key == "hiring" else "Nothing yet"
+    word = {"quiz": "question", "hiring": "question", "tryout": "task", "pen": "case"}[key]
+    return f"{n} {word}{'' if n == 1 else 's'}" + (f", {v.get('pass', 80)}% to pass" if key == "quiz" else "")
 
 
-def week_lines(team: str, now: float | None = None) -> str:
-    cur = teamset.week_targets(team, crew.this_week(now or db.now()))
-    out = [f"**{cur.get(k, 0)}** {teamset.COUNTERS[k][0].lower()}" + (" (days they did real work)" if k == "active_days" else "")
-           for k in teamset.COUNTERS if team in teamset.COUNTERS[k][2] and (cur.get(k) or k == "active_days")]
-    pend = teamset.pending_week(team, now)
-    if pend:
-        diff = [f"{teamset.COUNTERS[k][0].lower()} {cur.get(k, 0)} → {v}" for k, v in pend[1].items()
-                if cur.get(k, 0) != v and k in teamset.COUNTERS]
-        diff += [f"{teamset.COUNTERS[k][0].lower()} off" for k in cur if k not in pend[1] and k in teamset.COUNTERS]
-        if diff:
-            out.append(f"From {monday_text(pend[0])}: " + ", ".join(diff))
-    return "\n".join(out)
+def panel(team: str, note: str = "") -> cards.CardView:
+    rows = [cards.pick(f"**{name}**\n{state(team, key)}", go("edit", f"{team}.{key}", label="Change"))
+            for key, name in teamset.SECTIONS.items()]
+    return cards.CardView(cards.container(
+        cards.text(note) if note else None, cards.title(hqmod.teams().get(team, team)), *rows,
+        cards.row(go("was", team, label="What changed"), go("more", label="Back")),
+        cards.small("Made a mistake? `/undo` works for 7 days.")), timeout=900)
 
 
-def other_lines(team: str) -> list[tuple[str, str]]:
-    """The rest of the card, in full sentences (tester 2026-12-10: "shadow 2 · solo 3 · no quiz" confused a new Head)."""
-    t, q, p = teamset.get(team, "training"), teamset.get(team, "quiz"), teamset.get(team, "promo")
-    h, ch, w = teamset.get(team, "hiring"), teamset.get(team, "chapter"), teamset.get(team, "welcome")
-    nq, steps, words = len(q.get("questions") or []), len(t.get("steps") or []), teamset.words(ch)
-    train = [f"A new Trainee has **{t['days']} days** to finish.",
-             "A buddy (an experienced teammate) trains them:",
-             f"**Step 1.** The Trainee watches the buddy work, **{t['shadow']}** time{'s' if t['shadow'] != 1 else ''}.",
-             f"**Step 2.** The Trainee does the work alone, **{t['solo']}** time{'s' if t['solo'] != 1 else ''}. "
-             "The buddy checks each one."]
-    if steps:
-        train.append(f"Your team added **{steps}** step{'s' if steps != 1 else ''} of its own.")
-    train.append(f"Quiz: **{nq}** question{'s' if nq != 1 else ''}, pass at **{q.get('pass', 80)}%**." if nq
-                 else "No quiz yet. You can write one below.")
-    return [("Training a new Trainee", "\n".join(train)),
-            ("From Junior to Senior", f"After **{p['senior_green']}** green weeks.\n"
-                                      "A green week = the person reached every weekly number above."),
-            ("Hiring questions", f"Applicants answer **{len(h['questions'])}** questions you wrote."
-             if h and h.get("questions") else "Applicants answer the bot's standard questions. You can write your own below."),
-            ("Your team's own words",
-             ("Handbook page: **written** (" + str(words) + " words)." if words else "Handbook page: **not written yet**.")
-             + "\n" + ("Welcome line for new hires: **written**." if w else "Welcome line for new hires: **not written yet**."))]
+def pick_team() -> cards.CardView:
+    rows = [cards.pick(f"**{crew.NAMES[t]}**", go("team", t, label="Open")) for t in teamset.TEAMS]
+    return cards.CardView(cards.container(cards.title("Which department?"), *rows, cards.row(go("more", label="Back"))), timeout=900)
 
 
-def panel(uid: int, team: str, note: str | None = None) -> cards.CardView:
-    boss = hqmod.is_boss(uid)
-    can = teamset.may_edit(uid, team, boss)
-    lock = [teamset.SECTIONS[k] for k in teamset.SECTIONS if teamset.locked(team, k)]
-    parts = [cards.title(f"Team Settings · {team_name(team)}",
-                         "The rules for your team. " + ("Change them with the two menus at the bottom."
-                                                         if can else "Your Head sets them.")), cards.divider(),
-             cards.section("What each person does every week", week_lines(team))]
-    for h, b in other_lines(team):
-        parts += [cards.divider(), cards.section(h, b)]
-    if lock:
-        parts.append(cards.small("Locked by Kian: " + ", ".join(lock)))
-    if can:
-        parts.append(cards.row(WeekSelect(team)))
-        parts.append(cards.row(EditSelect(team)))
-        btns = [HistoryButton(team)]
-        if teamset.pending_week(team):
-            btns.insert(0, CancelButton(team))
-        if boss:
-            btns.append(LockButton(team))
-        parts.append(cards.row(*btns))
-        parts.append(cards.small("A new weekly number starts next Monday. Every other change starts right away. "
-                                 "Made a mistake? `/undo` works for 7 days. Kian's limits keep it fair."))
-    else:
-        parts.append(cards.small("Only your Head can change these."))
-    if note:
-        parts.insert(2, cards.text(note))
-    return cards.CardView(cards.container(*parts), timeout=900)
+def team_for(uid: int) -> str | None:
+    s = crew.get(uid)
+    return s.team if s and s.status == "active" and s.team in teamset.TEAMS else None
 
 
-async def saved(it: discord.Interaction, team: str, key: str, err: str | None) -> None:
-    """After a change: log it (Records + /undo + #management) and redraw the panel."""
-    if err:
-        return await it.response.send_message(err, ephemeral=True)
-    h = teamset.history(team, 1)[0]
-    line = f"{team_name(team)}: {teamset.describe(h)}"
-    records.add("setting", it.user.id, None, {"log_id": h["id"]}, line)
-    cog: TeamSettings | None = it.client.get_cog("TeamSettings")
-    try:
-        await it.response.edit_message(view=panel(it.user.id, team, f"Saved: {teamset.describe(h)}"))
-    except discord.HTTPException:
-        await it.response.send_message(f"Saved: {teamset.describe(h)}", ephemeral=True)
-    finally:   # answer first (3 s limit), then the slow channel post; it is logged even if the answer failed
-        if cog:
-            await cog.tell_management(f"**Team Settings changed**\n{line}\nBy <@{it.user.id}>\n"
-                                      "-# Wrong? `/undo` puts it back, for 7 days.")
+def may(uid: int, team: str) -> bool:
+    return teamset.may_edit(uid, team, hqmod.is_boss(uid))
 
 
-def _guard(it: discord.Interaction, team: str) -> str | None:
-    if not teamset.may_edit(it.user.id, team, hqmod.is_boss(it.user.id)):
-        return "Only the Head of this team, the Ops Manager or Kian can change it."
-    return None
+async def open_panel(it: discord.Interaction, team: str | None) -> None:
+    uid = it.user.id
+    team = team if team in teamset.TEAMS else team_for(uid)
+    if team is None and hqmod.is_boss(uid):
+        return await cards.show(it, pick_team())
+    if team is None or not may(uid, team):
+        return await cards.show(it, cards.note("This is for Heads", "", go("desk", label="Back")))
+    await cards.show(it, panel(team))
 
 
-# ---------------- weekly numbers ----------------
-class WeekSelect(discord.ui.Select):
-    def __init__(self, team: str):
-        cur = teamset.pending_week(team)
-        cur = cur[1] if cur else teamset.week_targets(team, crew.this_week())
-        opts = []
-        for k, (label, hint, teams) in teamset.COUNTERS.items():
-            if team in teams:
-                lo, hi = teamset.bounds(k if k in ("active_days", "chats") else "other")
-                opts.append(discord.SelectOption(label=f"{label}: {cur.get(k, 0)}", value=k,
-                                                 description=f"{hint} ({lo}-{hi})"[:100]))
-        super().__init__(placeholder="Change a weekly number", options=opts)
-        self.team = team
-
-    async def callback(self, it: discord.Interaction):
-        err = _guard(it, self.team)
-        if err:
-            return await it.response.send_message(err, ephemeral=True)
-        await it.response.send_modal(WeekModal(self.team, self.values[0]))
-
-
-class WeekModal(discord.ui.Modal):
-    def __init__(self, team: str, key: str):
-        super().__init__(title=f"{team_name(team)} · weekly number")
-        self.team, self.key = team, key
-        lo, hi = teamset.bounds(key if key in ("active_days", "chats") else "other")
-        pend = teamset.pending_week(team)
-        cur = (pend[1] if pend else teamset.week_targets(team, crew.this_week())).get(key, 0)
-        self.n = discord.ui.TextInput(label=f"{teamset.COUNTERS[key][0]} ({lo}-{hi}, 0 = off)"[:45],
-                                      default=str(cur), max_length=3)
-        self.add_item(self.n)
-
-    async def on_submit(self, it: discord.Interaction):
-        try:
-            v = int(str(self.n.value).strip())
-        except ValueError:
-            return await it.response.send_message("Type a number.", ephemeral=True)
-        await saved(it, self.team, "week", _guard(it, self.team) or
-                    teamset.set_week_value(self.team, self.key, v, it.user.id))
-
-
-class CancelButton(discord.ui.Button):
-    def __init__(self, team: str):
-        super().__init__(label="Cancel next week's change", style=discord.ButtonStyle.secondary)
-        self.team = team
-
-    async def callback(self, it: discord.Interaction):
-        err = _guard(it, self.team)
-        if err:
-            return await it.response.send_message(err, ephemeral=True)
-        teamset.cancel_pending_week(self.team, it.user.id)
-        await it.response.edit_message(view=panel(it.user.id, self.team, "Next week's change is cancelled."))
-
-
-class HistoryButton(discord.ui.Button):
-    def __init__(self, team: str):
-        super().__init__(label="History", style=discord.ButtonStyle.secondary)
-        self.team = team
-
-    async def callback(self, it: discord.Interaction):
-        rows = teamset.history(self.team, 10)
-        body = "\n".join(f"**<t:{int(r['at'])}:d>** {teamset.describe(r)}\n-# By <@{r['by_id']}>"
-                         + (". Undone later." if r["undone"] else "") for r in rows) or "No changes yet."
-        await it.response.send_message(f"**{team_name(self.team)}: the last changes**\n{body}"[:2000], ephemeral=True,
-                                       allowed_mentions=NONE)
-
-
-class LockButton(discord.ui.Button):
-    def __init__(self, team: str):
-        super().__init__(label="Lock / unlock", style=discord.ButtonStyle.danger)
-        self.team = team
-
-    async def callback(self, it: discord.Interaction):
-        if not hqmod.is_boss(it.user.id):
-            return await it.response.send_message("Only Kian locks settings.", ephemeral=True)
-        v = discord.ui.View(timeout=300)
-        v.add_item(LockSelect(self.team))
-        await it.response.send_message("Pick what to lock or unlock. A locked setting can't be changed by the Head.",
-                                       view=v, ephemeral=True)
-
-
-class LockSelect(discord.ui.Select):
-    def __init__(self, team: str):
-        super().__init__(placeholder="Lock or unlock", options=[
-            discord.SelectOption(label=f"{'Unlock' if teamset.locked(team, k) else 'Lock'}: {n}", value=k)
-            for k, n in teamset.SECTIONS.items()])
-        self.team = team
-
-    async def callback(self, it: discord.Interaction):
-        if not hqmod.is_boss(it.user.id):
-            return await it.response.send_message("Only Kian locks settings.", ephemeral=True)
-        k = self.values[0]
-        on = not teamset.locked(self.team, k)
-        teamset.set_lock(self.team, k, it.user.id, on)
-        teamset.log(self.team, k, {"lock": not on}, {"lock": on}, it.user.id)
-        await it.response.edit_message(content=f"{teamset.SECTIONS[k]} is now {'locked' if on else 'open'}.",
-                                        view=None)
-
-
-# ---------------- the other sections ----------------
-class EditSelect(discord.ui.Select):
-    def __init__(self, team: str):
-        super().__init__(placeholder="Change something else", options=[
-            discord.SelectOption(label=n, value=k) for k, n in EDIT.items()])
-        self.team = team
-
-    async def callback(self, it: discord.Interaction):
-        err = _guard(it, self.team)
-        k = self.values[0]
-        if not err and teamset.locked(self.team, k):
-            err = "Kian locked this setting."
-        if err:
-            return await it.response.send_message(err, ephemeral=True)
-        await it.response.send_modal({"training": TrainingModal, "quiz": QuizModal, "promo": PromoModal,
-                                      "hiring": HiringModal, "chapter": ChapterModal,
-                                      "welcome": WelcomeModal}[k](self.team))
-
-
-def _int(v: str, default: int) -> int:
+# ---------------------------------------------------------------- the forms
+def _int(v, default: int = -1) -> int:
     try:
         return int(str(v).strip())
     except ValueError:
         return default
 
 
-class TrainingModal(discord.ui.Modal):
-    def __init__(self, team: str):
-        super().__init__(title=f"{team_name(team)} · training plan")
-        self.team = team
-        t = teamset.get(team, "training")
-        b = {k: teamset.bounds(x) for k, x in (("days", "training_days"), ("shadow", "shadow"), ("solo", "solo"))}
-        self.days = discord.ui.TextInput(label=f"Days to finish ({b['days'][0]}-{b['days'][1]})", default=str(t["days"]),
-                                         max_length=2)
-        self.shadow = discord.ui.TextInput(label=f"Tasks they watch the buddy do ({b['shadow'][0]}-{b['shadow'][1]})",
-                                           default=str(t["shadow"]), max_length=2)
-        self.solo = discord.ui.TextInput(label=f"Tasks done alone, checked ({b['solo'][0]}-{b['solo'][1]})",
-                                         default=str(t["solo"]), max_length=2)
-        self.steps = discord.ui.TextInput(
-            label=f"Your own steps (one per line, max {teamset.MAX_STEPS})", style=discord.TextStyle.paragraph,
-            required=False, max_length=800, default="\n".join(s.get("text", "") for s in t.get("steps") or []),
-            placeholder="Watch the bug-report video\nSit in on one test session")
-        for x in (self.days, self.shadow, self.solo, self.steps):
-            self.add_item(x)
-
-    async def on_submit(self, it: discord.Interaction):
-        steps = [{"text": ln.strip()[:90], "kind": "buddy"} for ln in str(self.steps.value).splitlines() if ln.strip()]
-        v = {"days": _int(self.days.value, -1), "shadow": _int(self.shadow.value, -1), "solo": _int(self.solo.value, -1),
-             "steps": steps}
-        await saved(it, self.team, "training", _guard(it, self.team) or teamset.put(self.team, "training", v,
-                                                                                     it.user.id))
-
-
 def parse_quiz(text: str) -> list[dict]:
-    """One question per line: Question | right answer | wrong | wrong (2-4 answers; the bot shuffles them)."""
-    import random
+    """One question per line: question | right answer | wrong | wrong (2 to 4 answers, the bot mixes them)."""
     out = []
     for ln in text.splitlines():
         bits = [b.strip() for b in ln.split("|") if b.strip()]
-        if len(bits) < 3:
-            continue
-        q, opts = bits[0], bits[1:5]
-        order = list(range(len(opts)))
-        random.Random(q).shuffle(order)
-        out.append({"q": q[:200], "opts": [opts[i][:80] for i in order], "a": order.index(0)})
+        if len(bits) >= 3:
+            out.append(mixed(bits[0], bits[1:5]))
     return out
 
 
+def mixed(q: str, answers: list[str]) -> dict:
+    """The right answer comes first in what somebody typed. On the card it can be anywhere."""
+    order = list(range(len(answers)))
+    random.Random(q).shuffle(order)
+    return {"q": q[:200], "opts": [answers[i][:80] for i in order], "a": order.index(0)}
+
+
 def quiz_text(q: dict) -> str:
-    """Back to the typed form (right answer first, the rest as typed): undo parse_quiz's fixed shuffle."""
-    import random
+    """Back to the typed form, the right answer first."""
     lines = []
     for item in q.get("questions") or []:
         opts = list(item.get("opts") or [])
-        order = list(range(len(opts)))
-        random.Random(item.get("q", "")).shuffle(order)
-        typed = [""] * len(opts)
-        for shown, orig in enumerate(order):
-            typed[orig] = opts[shown]
-        lines.append(" | ".join([item.get("q", "")] + typed))
+        a = int(item.get("a", 0))
+        lines.append(" | ".join([item.get("q", "")] + opts[a:a + 1] + opts[:a] + opts[a + 1:]))
     return "\n".join(lines)
 
 
-class QuizModal(discord.ui.Modal):
-    def __init__(self, team: str):
-        super().__init__(title=f"{team_name(team)} · team quiz")
-        self.team = team
-        q = teamset.get(team, "quiz")
-        lo, hi = teamset.bounds("quiz_pass")
-        self.qs = discord.ui.TextInput(
-            label="One per line: question | right | wrong | wrong", style=discord.TextStyle.paragraph,
-            required=False, max_length=3000, default=quiz_text(q) or None,
-            placeholder="Where do bug reports go? | #qa-bugs | #general | DMs")
-        self.pas = discord.ui.TextInput(label=f"Pass mark in % ({lo}-{hi})", default=str(q.get("pass", 80)),
-                                        max_length=3)
-        self.add_item(self.qs)
-        self.add_item(self.pas)
-
-    async def on_submit(self, it: discord.Interaction):
-        qs = parse_quiz(str(self.qs.value))
-        v = {"questions": qs, "pass": _int(self.pas.value, 80)} if qs else None
-        await saved(it, self.team, "quiz", _guard(it, self.team) or teamset.put(self.team, "quiz", v, it.user.id))
+def parse_cases(text: str) -> list[dict]:
+    """One case per line: right | the work     or     wrong | the work | what was wrong with it"""
+    out = []
+    for ln in text.splitlines():
+        bits = [b.strip() for b in ln.split("|")]
+        if len(bits) >= 2 and bits[1]:
+            bad = bits[0].lower().startswith("w")
+            out.append({"title": "A piece of work", "body": bits[1][:700], "right": "back" if bad else "sign",
+                        "why": (bits[2] if len(bits) > 2 and bits[2] else "It was right.")[:300]})
+    return out
 
 
-class PromoModal(discord.ui.Modal):
-    def __init__(self, team: str):
-        super().__init__(title=f"{team_name(team)} · promotion")
-        self.team = team
-        lo, hi = teamset.bounds("senior_green")
-        self.n = discord.ui.TextInput(label=f"Green weeks for Junior → Senior ({lo}-{hi})",
-                                      default=str(teamset.get(team, "promo")["senior_green"]), max_length=2)
-        self.add_item(self.n)
-
-    async def on_submit(self, it: discord.Interaction):
-        await saved(it, self.team, "promo", _guard(it, self.team) or teamset.put(
-            self.team, "promo", {"senior_green": _int(self.n.value, -1)}, it.user.id))
+def cases_text(v: dict) -> str:
+    return "\n".join(f"wrong | {c['body']} | {c.get('why', '')}" if c["right"] == "back" else f"right | {c['body']}"
+                     for c in v.get("cases") or [])
 
 
-class HiringModal(discord.ui.Modal):
-    def __init__(self, team: str):
-        super().__init__(title=f"{team_name(team)} · hiring questions")
-        self.team = team
-        have = (teamset.get(team, "hiring") or {}).get("questions") or []
-        self.inputs = []
+class EditModal(discord.ui.Modal):
+    """One form per thing. What is there now is filled in already."""
+
+    def __init__(self, team: str, key: str):
+        super().__init__(title=f"{crew.SHORT.get(team, team)}: {teamset.SECTIONS[key]}"[:45], timeout=3600)
+        self.team, self.key = team, key
+        v = teamset.get(team, key)
+        self.f: dict[str, discord.ui.TextInput] = {}
+        getattr(self, f"_{key}")(v)
+
+    def line(self, name: str, ask: str, now="", small: str | None = None, long: bool = False, most: int = 100, need: bool = False):
+        x = discord.ui.TextInput(style=discord.TextStyle.paragraph if long else discord.TextStyle.short, required=need,
+                                 max_length=most, default=str(now or "")[:most] or None)
+        self.f[name] = x
+        self.add_item(discord.ui.Label(text=ask[:45], description=small[:100] if small else None, component=x))
+
+    def _training(self, v):
+        for name, ask, lim in (("days", "Days", "training_days"), ("shadow", "Tasks they watch", "shadow"),
+                               ("solo", "First tasks somebody looks at", "solo")):
+            lo, hi = teamset.bounds(lim)
+            self.line(name, ask, v[name], f"{lo} to {hi}", most=2, need=True)
+        self.line("steps", "Your own steps, one per line", "\n".join(s.get("text", "") for s in v.get("steps") or []),
+                  f"{teamset.MAX_STEPS} at most. Things they really do.", long=True, most=800)
+
+    def _quiz(self, v):
+        self.line("questions", "One question per line", quiz_text(v), "question | right answer | wrong | wrong", long=True, most=3500)
+        self.line("pass", "To pass, in %", v.get("pass", 80), "{} to {}".format(*teamset.bounds("quiz_pass")), most=3, need=True)
+
+    def _hiring(self, v):
+        have = (v or {}).get("questions") or []
         for i in range(5):
-            x = discord.ui.TextInput(label=f"Question {i + 1} (all empty = the standard ones)"[:45], required=False,
-                                     max_length=45, default=have[i]["q"] if i < len(have) else None)
-            self.inputs.append(x)
-            self.add_item(x)
+            self.line(str(i), f"Question {i + 1}", have[i]["q"] if i < len(have) else "", most=45,
+                      small="All empty = the normal questions." if i == 0 else None)
 
-    async def on_submit(self, it: discord.Interaction):
-        qs = [{"q": str(x.value).strip()} for x in self.inputs if str(x.value).strip()]
-        await saved(it, self.team, "hiring", _guard(it, self.team) or teamset.put(
-            self.team, "hiring", {"questions": qs} if qs else None, it.user.id))
+    def _tryout(self, v):
+        have = v.get("tasks") or []
+        for i in range(3):
+            self.line(str(i), f"Task {i + 1}", have[i]["q"] if i < len(have) else "", long=True, most=1000,
+                      small="Something small they can do in writing." if i == 0 else None)
+        self.line("good", "What does a good answer look like?", v.get("good", ""), "Only the people who read it see this.", long=True, most=1000)
+
+    def _pen(self, v):
+        self.line("cases", "One case per line", cases_text(v), "right | the work      or      wrong | the work | what was wrong",
+                  long=True, most=3800)
+
+    def _chapter(self, v):
+        self.line("text", "Your own words", v, f"{teamset.CHAPTER_WORDS} words at most. Short lines.", long=True, most=1000)
+
+    def _welcome(self, v):
+        self.line("text", "One friendly line", v, f"{teamset.WELCOME_WORDS} words at most.", most=200)
+
+    def value(self):
+        t = {k: str(x.value or "").strip() for k, x in self.f.items()}
+        if self.key == "training":
+            return {"days": _int(t["days"]), "shadow": _int(t["shadow"]), "solo": _int(t["solo"]),
+                    "steps": [{"text": s.strip()[:120], "kind": "buddy"} for s in t["steps"].splitlines() if s.strip()]}
+        if self.key == "quiz":
+            qs = parse_quiz(t["questions"])
+            return {"questions": qs, "pass": _int(t["pass"], 80)} if qs else None
+        if self.key == "hiring":
+            qs = [{"q": t[str(i)]} for i in range(5) if t[str(i)]]
+            return {"questions": qs} if qs else None
+        if self.key == "tryout":
+            ts = [{"q": t[str(i)]} for i in range(3) if t[str(i)]]
+            return {"tasks": ts, "good": t["good"]} if ts else None
+        if self.key == "pen":
+            cs = parse_cases(t["cases"])
+            return {"cases": cs} if cs else None
+        return t["text"] or None
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await cards.wait(interaction)
+        await interaction.client.get_cog("TeamSettings").save(interaction, self.team, self.key, self.value())
 
 
-class ChapterModal(discord.ui.Modal):
-    def __init__(self, team: str):
-        super().__init__(title=f"{team_name(team)} · your words in the handbook")
-        self.team = team
-        self.t = discord.ui.TextInput(label=f"Max {teamset.CHAPTER_WORDS} words, short lines", required=False,
-                                      style=discord.TextStyle.paragraph, max_length=1000,
-                                      default=teamset.get(team, "chapter") or None)
-        self.add_item(self.t)
-
-    async def on_submit(self, it: discord.Interaction):
-        v = str(self.t.value).strip() or None
-        await saved(it, self.team, "chapter", _guard(it, self.team) or teamset.put(self.team, "chapter", v, it.user.id))
-
-
-class WelcomeModal(discord.ui.Modal):
-    def __init__(self, team: str):
-        super().__init__(title=f"{team_name(team)} · welcome line")
-        self.team = team
-        self.t = discord.ui.TextInput(label=f"Said to every new hire (max {teamset.WELCOME_WORDS} words)",
-                                      required=False, max_length=200, default=teamset.get(team, "welcome") or None)
-        self.add_item(self.t)
-
-    async def on_submit(self, it: discord.Interaction):
-        v = str(self.t.value).strip() or None
-        await saved(it, self.team, "welcome", _guard(it, self.team) or teamset.put(self.team, "welcome", v, it.user.id))
-
-
-# ---------------- the open button (guide cards, Mentor) ----------------
 class OpenSettings(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:tset:open:(?P<team>[a-z]+)"):
+    """On cards from before the one-button desk."""
+
     def __init__(self, team: str):
-        super().__init__(discord.ui.Button(label="Team Settings", style=discord.ButtonStyle.primary,
-                                           custom_id=f"asbot:tset:open:{team}"))
+        super().__init__(discord.ui.Button(label="Team settings", style=discord.ButtonStyle.secondary, custom_id=f"asbot:tset:open:{team}"))
         self.team = team
 
     @classmethod
@@ -405,88 +221,49 @@ class OpenSettings(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
         await open_panel(it, self.team)
 
 
-def team_for(uid: int) -> str | None:
-    s = crew.get(uid)
-    return s.team if s and s.status == "active" and s.team in teamset.TEAMS else None
-
-
-async def open_panel(it: discord.Interaction, team: str | None) -> None:
-    team = team or team_for(it.user.id)
-    if team not in teamset.TEAMS:
-        return await it.response.send_message("Pick a team: `/team-settings team:QA`.", ephemeral=True)
-    if not teamset.may_view(it.user.id, team, hqmod.is_boss(it.user.id)):
-        return await it.response.send_message("Team Settings are for that team's Head and Supervisors.",
-                                              ephemeral=True)
-    await it.response.send_message(view=panel(it.user.id, team), ephemeral=True)
-
-
-def news_card(team: str, week: str) -> cards.CardView:
-    return cards.CardView(cards.container(
-        cards.title(f"{team_name(team)}: new weekly goals", f"From today ({monday_text(week)}), set by your Head."),
-        cards.divider(), cards.text(week_lines(team)),
-        cards.small(hqmod.hq_links("See where you stand on My Desk in {#duty_board}."))))
-
-
 class TeamSettings(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        self.monday.start()
 
-    def cog_unload(self):
-        self.monday.cancel()
+    async def go_edit(self, it: discord.Interaction, arg: str) -> None:
+        team, _, key = arg.partition(".")
+        if team not in teamset.TEAMS or key not in teamset.SECTIONS or not may(it.user.id, team):
+            return await open_panel(it, None)
+        await it.response.send_modal(EditModal(team, key))
 
-    def hq(self) -> discord.Guild | None:
-        gid = hqmod.conf().get("guild_id")
-        return self.bot.get_guild(int(gid)) if gid else None
+    async def go_was(self, it: discord.Interaction, arg: str) -> None:
+        if not may(it.user.id, arg):
+            return await open_panel(it, None)
+        rows = teamset.history(arg, 10)
+        body = "\n".join(f"<t:{int(r['at'])}:d> {teamset.describe(r)}\n-# By <@{r['by_id']}>" + (", taken back" if r["undone"] else "")
+                         for r in rows) or "Nothing yet."
+        await cards.show(it, cards.note("What changed", body[:3500], go("team", arg, label="Back")))
 
-    async def tell_management(self, text: str) -> None:
-        g = self.hq()
-        ch = channel(g, "management") if g else None
-        if ch:
-            try:
-                await ch.send(text, allowed_mentions=NONE)
-            except discord.HTTPException as e:
-                log.warning("tset mgmt: %s", e)
+    async def save(self, it: discord.Interaction, team: str, key: str, value) -> None:
+        uid = it.user.id
+        err = None if may(uid, team) else "Only the Head of this department, Kian or Dalz can change it."
+        err = err or teamset.put(team, key, value, uid)
+        if err:
+            return await cards.show(it, panel(team, f"Not saved. {err}"))
+        h = teamset.history(team, 1)[0]
+        line = f"{crew.SHORT.get(team, team)}: {teamset.describe(h)}"
+        records.add("setting", uid, None, {"log_id": h["id"]}, line)
+        await cards.show(it, panel(team, f"Saved: {teamset.SECTIONS[key]}."))
+        c = self.bot.get_cog("HQ")
+        if c:
+            await c.hq_log(f"Team settings, {line} · by <@{uid}>")
 
-    @app_commands.command(name="team-settings", description="Your team's weekly goals, training, quiz and more")
-    @app_commands.choices(team=[app_commands.Choice(name=n, value=k) for k, n in
-                                (("qa", "QA"), ("support", "Support"), ("media", "Media"))])
-    async def cmd(self, it: discord.Interaction, team: app_commands.Choice[str] | None = None):
-        await open_panel(it, team.value if team else None)
+    @app_commands.command(name="team-settings", description="For Heads: your training, quiz, try-out and questions")
+    async def cmd(self, it: discord.Interaction):
+        await open_panel(it, None)
 
-    # ---- Monday: new weekly goals go out in #staff-news ----
-    @tasks.loop(minutes=15)
-    @guarded
-    async def monday(self):
-        await self.post_news()
-
-    @monday.before_loop
-    async def _wait(self):
-        await self.bot.wait_until_ready()
-
-    async def post_news(self, now: float | None = None) -> int:
-        g = self.hq()
-        ch = channel(g, "crew_notices") if g else None
-        n = 0
-        for r in teamset.due_announcements(now):
-            if ch:
-                try:
-                    await ch.send(view=news_card(r["team"], r["week_from"]), allowed_mentions=NONE)
-                except discord.HTTPException as e:
-                    log.warning("tset news: %s", e)
-                    continue
-            teamset.mark_announced(r["team"], r["week_from"])
-            n += 1
-        return n
-
-    # ---- the chat counter ----
+    # ---------------------------------------------------------------- the week: messages in the main server
     def is_main(self, guild: discord.Guild | None) -> bool:
         return guild is not None and guild.id == getattr(self.bot, "guild_id", None)
 
     @commands.Cog.listener()
     async def on_message(self, m: discord.Message):
-        if m.author.bot or not self.is_main(m.guild) or m.type not in (discord.MessageType.default,
-                                                                        discord.MessageType.reply):
+        if m.author.bot or not self.is_main(m.guild) or m.type not in (discord.MessageType.default, discord.MessageType.reply):
             return
         s = crew.get(m.author.id)
         if not (s and s.status == "active"):
@@ -503,6 +280,35 @@ class TeamSettings(commands.Cog):
     async def on_raw_message_delete(self, p: discord.RawMessageDeleteEvent):
         if p.guild_id == getattr(self.bot, "guild_id", None):
             teamset.uncount_chat(p.message_id)
+
+
+# ---------------------------------------------------------------- everything at once, from one private file
+def load_file(text: str, by: int) -> list[str]:
+    """The try-outs, the quizzes and the cases from one YAML file that is not in this public code:
+        tryout: {qa: [{q, good, bad}]}    quiz: {qa: {pass, questions: [{q, opts, a}]}}    pen_test: {qa: [{work, answer, why}]}
+    Returns one line per thing: saved, or why not."""
+    import yaml
+    data = yaml.safe_load(text) or {}
+    out = []
+    for team in teamset.TEAMS:
+        new = {}
+        ts = (data.get("tryout") or {}).get(team) or []
+        if ts:
+            good = "\n".join(f"{i}. {str(t.get('good') or '').strip()} Not good: {str(t.get('bad') or '').strip()}"
+                             for i, t in enumerate(ts, 1))
+            new["tryout"] = {"tasks": [{"q": str(t["q"]).strip()} for t in ts], "good": good[:1000]}
+        qz = (data.get("quiz") or {}).get(team)
+        if qz:
+            new["quiz"] = {"pass": int(qz.get("pass", 80)), "questions": [
+                {"q": str(q["q"]), "opts": [str(x) for x in q["opts"]], "a": int(q["a"])} for q in qz.get("questions") or []]}
+        pen = (data.get("pen_test") or {}).get(team)
+        if pen:
+            new["pen"] = {"cases": [{"title": "A piece of work", "body": str(c["work"]), "right": str(c["answer"]),
+                                     "why": str(c.get("why") or "")} for c in pen]}
+        for key, v in new.items():
+            err = teamset.put(team, key, v, by)
+            out.append(f"{crew.SHORT.get(team, team)}, {teamset.SECTIONS[key]}: " + (f"not saved. {err}" if err else "saved"))
+    return out
 
 
 async def setup(bot):

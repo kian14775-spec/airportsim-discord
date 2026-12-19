@@ -16,15 +16,15 @@ import json
 
 from . import db
 
-STATES = {"new": "New", "reproduced": "Reproduced", "devs": "With devs", "fixed": "Fixed", "verified": "Verified",
-          "needs_info": "Needs info", "dup": "Duplicate", "closed": "Closed"}
+STATES = {"new": "New", "reproduced": "It's real", "devs": "With the developers", "fixed": "Fixed", "verified": "Tested",
+          "needs_info": "Needs info", "dup": "Same as another", "closed": "Closed"}
 OPEN = ("new", "reproduced", "devs", "fixed", "needs_info")
 VOTING = ("new", "reproduced", "needs_info")          # reproduce / can't / duplicate / confirm
-SEVERITY = {1: "S1: game-breaking, exploit or data loss", 2: "S2: a major feature is broken",
-            3: "S3: minor", 4: "S4: looks wrong (cosmetic)"}
+SEVERITY = {1: "1: the game breaks", 2: "2: a big thing doesn't work", 3: "3: a small problem",
+            4: "4: it only looks wrong"}
 SOURCES = {"tester": "a tester", "ticket": "a player ticket", "import": "the old QA server",
            "retest": "the old QA server (an old build: check it still happens)", "player": "a player post in #ideas",
-           "oldhub": "the old staff hub"}
+           "oldhub": "the old staff hub", "round": "a test round"}
 TAG_OF_STATE = {"new": "New", "reproduced": "Reproduced", "devs": "With devs", "fixed": "Fixed",
                 "verified": "Verified", "needs_info": "Needs info"}
 EXPLOIT_WORDS = ("exploit", "hack", "cheat", "dupe", "duping", "infinite money", "free robux")
@@ -57,7 +57,7 @@ def tables() -> None:
 
 def settings() -> dict:
     from .core import cfg
-    return {"repro_needed": 2, "solo_confirm_hours": 48, "cant_limit": 3, "needs_info_days": 7,
+    return {"repro_needed": 1, "cant_limit": 2, "needs_info_days": 7,
             **((cfg().get("hq") or {}).get("qa") or {})}
 
 
@@ -158,22 +158,19 @@ def vote(bid: int, uid: int, yes: bool) -> tuple[str | None, str | None]:
     return None, (state if state != r["state"] else None)
 
 
-def confirm_block(r, level: int, now: float) -> str | None:
-    """Why this person can't confirm it yet (None = they can). level: crew.LEVEL, 99 = Director / dev."""
-    from .crew import LEVEL
-    if r is None or r["state"] not in VOTING:
-        return "This bug isn't waiting to be confirmed."
-    if level < LEVEL["senior"]:
-        return "Senior QA and up confirm bugs. Press **I can reproduce** if it happens to you."
-    if level >= 99 or r["state"] == "reproduced":
-        return None
-    rep = jl(r["repro"])
-    hours = settings()["solo_confirm_hours"]
-    if rep and r["repro_at"] and now - r["repro_at"] >= hours * 3600:
-        return None   # small team: 1 tester + 48 h, a Senior may confirm alone
-    need = settings()["repro_needed"]
-    return (f"It needs {need} testers who can reproduce it first (or 1 tester and {hours} h waiting). "
-            f"Now: {len(rep)}.")
+def one_press(r, uid: int, level: int) -> bool:
+    """Two names already? A Senior who makes a tester's bug happen signs it with the same press. Kian and Dalz always."""
+    from .crew import LEVEL, get as seat
+    if level >= 99:
+        return True
+    rep = seat(r["reporter_id"]) if r["reporter_id"] else None
+    return level >= LEVEL["senior"] and r["source"] == "tester" and rep is not None and rep.user_id != uid
+
+
+def ask_again(bid: int, by: int, why: str) -> None:
+    """The Senior sent it back: the testers try it again and say more."""
+    _set(bid, state="new", repro="[]", repro_at=None)
+    log(bid, f"sent back: {why}"[:300], by)
 
 
 def is_exploit(r) -> bool:
@@ -183,7 +180,7 @@ def is_exploit(r) -> bool:
 
 def confirm(bid: int, severity: int, by: int, dev_item: int | None) -> None:
     _set(bid, state="devs", severity=max(1, min(4, severity)), dev_item=dev_item)
-    log(bid, f"confirmed {SEVERITY[max(1, min(4, severity))][:2]}, sent to the Dev Desk", by)
+    log(bid, f"signed as {SEVERITY[max(1, min(4, severity))][:1]}, sent to the developers", by)
 
 
 def sort_out(bid: int, state: str, by: int | None = None, *, dev_item: int | None = None,

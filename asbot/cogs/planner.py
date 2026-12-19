@@ -62,23 +62,10 @@ class Planner(commands.Cog):
             except Exception as e:  # noqa: BLE001  (one bad step never stops the rest)
                 log.exception("plan %s step %s", plan["id"], st)
                 out.append(f"Step {st} failed: {type(e).__name__}")
-        for st in plan.get("training") or []:
-            try:
-                out.append(await self.train(st, boss))
-            except Exception as e:  # noqa: BLE001
-                log.exception("plan %s step %s", plan["id"], st)
-                out.append(f"Step {st} failed: {type(e).__name__}")
-        hiring = self.bot.get_cog("Hiring")
-        for st in plan.get("apply") or []:      # the bot stands in for a tester who is away
-            try:
-                out.append(await hiring.stand_in_apply(int(st["user"]), st["team"]) if hiring else "Hiring is off.")
-            except Exception as e:  # noqa: BLE001
-                log.exception("plan %s step %s", plan["id"], st)
-                out.append(f"Step {st} failed: {type(e).__name__}")
         dev = self.bot.get_cog("DevDesk")
         for iid in plan.get("dev_back") or []:  # a dev item that is not for the developers goes back to the staff
             try:
-                out.append(await dev.send_back(int(iid), boss) if dev else "The Dev Desk is off.")
+                out.append(await dev.send_back(int(iid), boss) if dev else "The developers' desk is off.")
             except Exception as e:  # noqa: BLE001
                 log.exception("plan %s dev_back %s", plan["id"], iid)
                 out.append(f"Step dev_back {iid} failed: {type(e).__name__}")
@@ -120,47 +107,6 @@ class Planner(commands.Cog):
         if plan.get("posts"):
             out.append(f"{len(plan['posts'])} post(s) sent.")
         return out or ["Nothing to do."]
-
-
-    async def train(self, st: dict, boss: int) -> str:
-        """A Trainee whose buddy is away: start their training if it isn't on, and (checks / sign) do the buddy's or
-        the Supervisor's part as the Director. The trainee's own part (ID, team guide, quiz) stays theirs."""
-        from .. import crew, training as tr
-        from .growth import train_card, train_view
-        uid = int(st["user"])
-        grow = self.bot.get_cog("Growth")
-        s = crew.get(uid)
-        if grow is None or s is None or s.status != "active" or s.rank != "trainee":
-            return f"<@{uid}> isn't a Trainee: training step skipped."
-        r, did = tr.get(uid), []
-        if r is not None and r["state"] == "done":
-            return f"<@{uid}> already finished training."
-        if r is None or r["state"] != "on":
-            await grow.start_training(uid, s.team)
-            did.append("started")
-        if st.get("checks"):
-            n = 0
-            for kind in ("shadow", "solo"):
-                while tr.add_task(uid, kind, boss) is None:
-                    n += 1
-            for i in range(len(tr.steps_of(tr.get(uid)))):
-                n += tr.tick_step(uid, i, boss) is None
-            did.append(f"{n} buddy check(s) ticked")
-        if st.get("sign") and not tr.get(uid)["signoff"]:
-            err = tr.sign_off(uid, boss)
-            did.append(f"sign-off not yet ({err})" if err else "signed off")
-        await grow.after_check(uid)
-        r = tr.get(uid)
-        if r["state"] == "on":
-            await grow.dm(uid, content="Your training is moving: the Director did the buddy's part, so you are not "
-                                       "waiting on anyone for it. What is still open is below. You also find it "
-                                       "on My Desk: press **Training**.", embed=train_card(r, True),
-                          view=train_view(r, True))
-        linked, tz = tr.id_parts(uid)
-        half = " and ".join(w for w, ok in (("Roblox not linked with the bot", linked), ("time zone not set", tz)) if not ok)
-        left = [tr.SHORT[k] + (f" ({half})" if k == "id" else "") for k, ok in tr.status(r).items() if not ok]
-        return (f"Training <@{uid}>: {', '.join(did) or 'nothing to do'}. "
-                + (f"Still open: {', '.join(left)}." if left else "All checks done."))
 
 
 async def setup(bot):

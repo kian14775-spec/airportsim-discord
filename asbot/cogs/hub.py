@@ -1,4 +1,4 @@
-"""/help for members and /staff for the team: one tidy panel each instead of many commands.
+"""/help for members and /staff for the team: one tidy card each instead of many commands.
 The live staff card (with its report menu) lives in stats.py.
 """
 from __future__ import annotations
@@ -104,25 +104,23 @@ class AirlineKind(discord.ui.Select):
 
 
 # ---------------- staff: /staff ----------------
-ACTIONS = [("duty", "Staff Duty", "Your week, and for leads: give points, 30-day staff report"),
-           ("tickets", "Tickets", "Browse open and closed tickets, read transcripts"),
-           ("announce", "Post an announcement", "announcements, dev-logs or socials"),
-           ("status", "Game status", "All good, issues, down, maintenance"),
-           ("issues", "Known issues and next update", "What shows on the support card"),
-           ("contest", "Livery of the Month", "Start, end or refresh the board"),
-           ("event", "Plan an event", "Discord event, post, reminder and recap, all automatic"),
-           ("guide", "Staff guide", "How everything works, in plain words"),
-           ("member", "Look up a member", "Roblox link, tickets, strikes, timeline"),
-           ("warn", "Warn a member", "Give a strike; timeouts happen by themselves"),
-           ("answers", "Instant answers", "Add, see and remove the helper's answers"),
-           ("today", "Today's numbers", "Joins, visits, group, tickets so far today"),
-           ("stats", "Support numbers", "This month's tickets and ratings"),
-           ("health", "Bot health", "Latency and uptime")]
+# Everybody with a seat lands on My Desk. The tools are for Heads, Kian and Dalz (and the old staff until launch day).
+ACTIONS = [("announce", "Post an announcement", "In announcements, dev-logs or socials"),
+           ("status", "Game status", "All good, issues, down or maintenance"),
+           ("issues", "Known issues and the next update", "What the support card shows"),
+           ("event", "Plan an event", "The post, the reminder and the recap go by themselves"),
+           ("contest", "Livery of the Month", "Start it, end it, or draw the board again"),
+           ("member", "Look up a member", "Their Roblox name, tickets and warnings"),
+           ("tickets", "Find a ticket", "Open and closed ones"),
+           ("answers", "Help Center answers", "See them, add one, take one away"),
+           ("today", "Today's numbers", "Joins, visits and tickets so far"),
+           ("stats", "Support this month", "Tickets and ratings"),
+           ("health", "Is the bot okay?", "How fast it is, and since when it runs")]
 
 
 class StaffMenu(discord.ui.Select):
     def __init__(self):
-        super().__init__(placeholder="What do you want to do?", options=[
+        super().__init__(placeholder="Pick a tool", options=[
             discord.SelectOption(label=label, value=key, description=desc) for key, label, desc in ACTIONS])
 
     async def callback(self, interaction: discord.Interaction):
@@ -130,15 +128,9 @@ class StaffMenu(discord.ui.Select):
         if act == "tickets":
             from .. import ticketlist
             return await ticketlist.send(interaction)
-        if act == "duty":
-            from .duty import staff_panel
-            return await interaction.response.send_message(view=staff_panel(interaction.user), ephemeral=True)
         if act == "event":
             from .events import PlanModal
             return await interaction.response.send_modal(PlanModal())
-        if act == "guide":
-            from .duty import page_view
-            return await interaction.response.send_message(view=page_view("start"), ephemeral=True)
         if act == "announce":
             return await interaction.response.send_message("Where, and who gets pinged?",
                                                            view=AnnounceSetup(), ephemeral=True)
@@ -154,8 +146,6 @@ class StaffMenu(discord.ui.Select):
         if act == "today":   # 3 Roblox calls: answer first, they can take longer than Discord waits
             await interaction.response.defer(ephemeral=True, thinking=True)
             return await interaction.followup.send(view=await bot.get_cog("Stats").so_far(), ephemeral=True)
-        if act == "warn":
-            return await interaction.response.send_message("Who?", view=_private([WarnPick()]), ephemeral=True)
         if act == "answers":
             from .answers import list_card
             rows = db.q("SELECT * FROM faq ORDER BY hits DESC, id DESC")
@@ -231,18 +221,6 @@ class ContestView(discord.ui.View):
         await interaction.client.get_cog("Forums").contest_board()
 
 
-class WarnPick(discord.ui.UserSelect):
-    def __init__(self):
-        super().__init__(placeholder="Pick a member")
-
-    async def callback(self, interaction: discord.Interaction):
-        from .strikes import StrikeModal
-        member = interaction.guild.get_member(self.values[0].id)
-        if not member:
-            return await interaction.response.send_message("They're not in the server.", ephemeral=True)
-        await interaction.response.send_modal(StrikeModal(member))
-
-
 class AddAnswerButton(discord.ui.Button):
     def __init__(self):
         super().__init__(label="Add an answer", style=discord.ButtonStyle.success)
@@ -255,12 +233,12 @@ class AddAnswerButton(discord.ui.Button):
 class AnswerRemove(discord.ui.Select):
     def __init__(self, rows):
         super().__init__(placeholder="Remove an answer", options=[
-            discord.SelectOption(label=f"#{r['id']} · {r['keywords'][:80]}", value=str(r["id"])) for r in rows[:25]])
+            discord.SelectOption(label=f"{r['id']}: {r['keywords'][:80]}", value=str(r["id"])) for r in rows[:25]])
 
     async def callback(self, interaction: discord.Interaction):
         from .. import faq
         faq.remove(int(self.values[0]))
-        await interaction.response.send_message(f"Answer #{self.values[0]} removed.", ephemeral=True)
+        await interaction.response.send_message("It's gone. Players don't get it any more.", ephemeral=True)
 
 
 class MemberPick(discord.ui.UserSelect):
@@ -271,13 +249,13 @@ class MemberPick(discord.ui.UserSelect):
         m = self.values[0]
         link = db.one("SELECT * FROM links WHERE discord_id=?", m.id)
         tickets = db.q("SELECT id, status, rating FROM tickets WHERE user_id=? ORDER BY id DESC LIMIT 5", m.id)
-        roblox = (f"[{link['roblox_name']}](https://www.roblox.com/users/{link['roblox_id']}/profile) · "
+        roblox = (f"[{link['roblox_name']}](https://www.roblox.com/users/{link['roblox_id']}/profile), "
                   f"linked <t:{int(link['linked_at'])}:R>") if link else "Not linked"
         tl = ", ".join(f"{t['id']:04d}{' ★' + str(t['rating']) if t['rating'] else ''}" for t in tickets) or "None"
         joined = f"<t:{int(m.joined_at.timestamp())}:R>" if getattr(m, "joined_at", None) else "-"
         from .strikes import RemoveStrike, active, strikes_line
         e = ui.card(m.display_name, ui.kv(("Discord", m.mention), ("Roblox", roblox), ("Joined", joined),
-                                          ("Tickets", tl), ("Strikes", strikes_line(m.id))), thumb=m.display_avatar.url)
+                                          ("Tickets", tl), ("Warnings", strikes_line(m.id))), thumb=m.display_avatar.url)
         e.add_field(name="Timeline", value=names.swap(timeline.lines(m.id), 1024) or "Nothing yet.", inline=False)
         from ..transcripts import HistoryButton
         v = discord.ui.View(timeout=600)
@@ -305,11 +283,16 @@ class Hub(commands.Cog):
     @app_commands.default_permissions(moderate_members=True)
     @staff_only()
     async def staff(self, interaction: discord.Interaction):
+        from .. import crew
+        from .desk import GoButton
+        from .hq import can_work
+        u = interaction.user.id
+        desk, s = self.bot.get_cog("Desk"), crew.get(u)
+        if desk and s and s.status in ("active", "paused") and not desk.is_lead(u):
+            return await desk.open(interaction)
         view = cards.CardView(cards.container(
-            cards.title("Staff tools", "Pick what you want to do. Everything here only shows to you."),
-            cards.divider(),
-            cards.text("\n".join(f"**{label}** · {desc}" for _, label, desc in ACTIONS)),
-            cards.row(StaffMenu()), accent=ui.NEUTRAL), timeout=600)
+            cards.title("Tools", "Only you can see this."), cards.row(StaffMenu()),
+            cards.row(GoButton("desk", label="Open my desk", main=True)) if desk and can_work(u) else None), timeout=600)
         await interaction.response.send_message(view=view, ephemeral=True)
 
 

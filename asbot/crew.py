@@ -1,13 +1,13 @@
-"""Staff HQ seats and the chain of command (pure rules + the crew tables). cogs/hq.py does the Discord side.
+"""Staff HQ seats and who is above whom (pure rules + the crew tables). cogs/hq.py does the Discord side.
 
-A seat = one staff member: team (qa / support / media, none for the Ops Manager), rank, manager.
-The Director and Founders come from config (hq:), they are not seats.
+A seat = one staff member: a department (qa / support / media) and a rank.
 
-    trainee < junior < senior < supervisor < head < ops      (ops = Operations Manager)
+    trainee learns  <  junior ("Staff") does  <  senior signs  <  head runs it
 
-Who reports to whom (an empty seat is skipped, so a report never dead-ends):
-    Trainee / Junior / Senior -> their Supervisor -> Head of the team -> Ops Manager -> Director -> Founders
-    Supervisor -> Head -> Ops -> Director -> Founders;  Head -> Ops -> Director -> Founders;  Ops -> Director -> Founders
+Above someone: the Head of their department, then Kian, then the Founders. An empty seat is skipped, so nobody is ever
+without someone to ask. Kian and the Founders come from the config (hq:), they have no seat.
+Nobody changes a seat alone (asbot/signoff.py): the Head signs new people and Trainees who are ready, Kian or Dalz signs
+Seniors, Heads and leaving. `supervisor` and `ops` are ranks from before December 2026: no new ones, old ones still work.
 """
 from __future__ import annotations
 
@@ -19,10 +19,14 @@ from . import db
 
 RANKS = ["trainee", "junior", "senior", "supervisor", "head", "ops"]
 LEVEL = {r: i + 1 for i, r in enumerate(RANKS)}
-CREW_RANKS = ("trainee", "junior", "senior")          # have a Supervisor
 UNIQUE = ("head", "ops")                              # one per team / one in total
-RANK_NAMES = {"trainee": "Trainee", "junior": "Junior", "senior": "Senior", "supervisor": "Supervisor",
+RANK_NAMES = {"trainee": "Trainee", "junior": "Staff", "senior": "Senior", "supervisor": "Supervisor",
               "head": "Head", "ops": "Operations Manager"}
+VERBS = {"trainee": "Learns", "junior": "Does", "senior": "Signs", "supervisor": "Signs", "head": "Runs it"}
+NAMES = {"qa": "Quality Assurance", "support": "Player Support", "media": "Media & Communications"}   # the departments
+SHORT = {"qa": "QA", "support": "Support", "media": "Media"}              # short name of a department, in sentences
+NOW_RANKS = ("trainee", "junior", "senior", "head")                        # the ranks somebody can get today
+PERSON = {"qa": "QA Tester", "support": "Support Agent", "media": "Media Editor"}   # someone who works alone (junior)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS crew (user_id INTEGER PRIMARY KEY, team TEXT, rank TEXT NOT NULL, staff_no INTEGER NOT NULL,
@@ -45,7 +49,8 @@ CREATE TABLE IF NOT EXISTS hq_leave (id INTEGER PRIMARY KEY AUTOINCREMENT, user_
 """
 MIGRATIONS = ["ALTER TABLE crew ADD COLUMN agreed REAL",
               "ALTER TABLE hq_shifts ADD COLUMN auto INTEGER NOT NULL DEFAULT 0",   # v3 auto sign-on
-              "ALTER TABLE hq_shifts ADD COLUMN still REAL"]   # v4: "Yes, still on" time (never counts as work)
+              "ALTER TABLE hq_shifts ADD COLUMN still REAL",   # v4: "Yes, still on" time (never counts as work)
+              "ALTER TABLE hq_work ADD COLUMN back INTEGER NOT NULL DEFAULT 0"]   # v5: sent back = not finished yet
 _ready = False
 
 
@@ -78,13 +83,14 @@ class Seat:
         return LEVEL[self.rank]
 
 
-def title(team: str | None, rank: str, teams: dict[str, str]) -> str:
-    """'Senior QA', 'Junior Support', 'Content Trainee', 'QA Supervisor', 'Head of Content', 'Operations Manager'."""
+def title(team: str | None, rank: str, teams: dict[str, str] | None = None) -> str:
+    """'QA Trainee', 'Support Agent', 'Senior Media Editor', 'Head of QA'. (`teams` is not needed any more.)"""
     if rank == "ops":
         return "Operations Manager"
-    t = teams.get(team or "", team or "")
-    return {"trainee": f"{t} Trainee", "junior": f"Junior {t}", "senior": f"Senior {t}",
-            "supervisor": f"{t} Supervisor", "head": f"Head of {t}"}[rank]
+    t = SHORT.get(team or "", (teams or {}).get(team or "", team or "Staff"))
+    one = PERSON.get(team or "", f"{t} Staff")
+    return {"trainee": f"{t} Trainee", "junior": one, "senior": f"Senior {one}", "supervisor": f"{t} Supervisor",
+            "head": f"Head of {t}"}[rank]
 
 
 def staff_no_text(n: int) -> str:
@@ -161,10 +167,6 @@ def chain(user_id: int, seats: dict[int, Seat], director: list[int], founders: l
     if s is None or s.status != "active":
         return [lv for lv in top[1:] if lv] if user_id in director else [lv for lv in top if lv]
     levels: list[list[int]] = []
-    if s.rank in CREW_RANKS:
-        m = seats.get(s.manager_id) if s.manager_id else None
-        if m and m.status == "active" and m.rank == "supervisor" and m.team == s.team:
-            levels.append([m.user_id])
     if s.level < LEVEL["head"]:
         levels.append(heads_of(s.team, seats))
     if s.level < LEVEL["ops"]:
@@ -178,77 +180,30 @@ def manager(user_id: int, seats: dict[int, Seat], director: list[int], founders:
     return c[0][0] if c else None
 
 
-def crew_of(sup_id: int, seats: dict[int, Seat]) -> list[int]:
-    return [s.user_id for s in _active(seats) if s.manager_id == sup_id and s.rank in CREW_RANKS]
+# ---- who may change a seat ----
+NOW_RANKS = ("trainee", "junior", "senior", "head")
 
 
-def pick_supervisor(team: str, tz_min: int, seats: dict[int, Seat], max_crew: int,
-                    exclude: int | None = None) -> int | None:
-    """The Supervisor of that team with the smallest crew, then the closest time zone. None = no room
-    (the person then reports straight to the Head until a Supervisor seat is filled)."""
-    best = None
-    for s in _active(seats):
-        if s.rank != "supervisor" or s.team != team or s.user_id == exclude:
-            continue
-        n = len(crew_of(s.user_id, seats))
-        if n >= max_crew:
-            continue
-        diff = abs(s.tz_min - tz_min)
-        key = (n, min(diff, 1440 - diff), s.staff_no)
-        if best is None or key < best[0]:
-            best = (key, s.user_id)
-    return best[1] if best else None
-
-
-# ---- who may change a seat (the "who can press what" table) ----
-
-def can_seat(actor_id: int, actor: Seat | None, is_boss: bool, target: Seat | None,
-             team: str | None, rank: str) -> tuple[bool, str]:
-    """May `actor` put the target in (team, rank)? Bosses (Director, Founders) may do anything."""
+def can_seat(actor_id: int, is_boss: bool, team: str | None, rank: str) -> str | None:
+    """Why this person can't put someone in a seat by hand (None = they can). Everyone else's way is the normal road:
+    a form, the training, the test, each with two names."""
     if rank not in LEVEL:
-        return False, "Unknown rank."
-    if rank == "ops" and team:
-        return False, "The Ops Manager has no team."
+        return "Unknown rank."
     if rank != "ops" and not team:
-        return False, "Pick a team."
-    if target and target.user_id == actor_id and not is_boss:
-        return False, "Nobody changes their own seat."
-    if is_boss:
-        return True, ""
-    if actor is None or actor.status != "active":
-        return False, "Only a Head (in their own team), the Ops Manager or Kian can change someone's rank or team."
-    if rank in ("supervisor", "head", "ops"):
-        return False, "Only Kian can give someone the Supervisor, Head or Ops Manager rank."
-    now_level = target.level if target and target.status == "active" else 0
-    if actor.rank == "ops":
-        if now_level > LEVEL["senior"]:
-            return False, "Only Kian moves a Supervisor or Head."
-        return True, ""
-    if actor.rank == "head":
-        if team != actor.team or (target and target.status == "active" and target.team != actor.team):
-            return False, "Heads only change seats in their own team."
-        if now_level > LEVEL["senior"]:
-            return False, "Only Kian moves a Supervisor or Head."
-        return True, ""
-    if actor.rank == "supervisor":
-        ok = (target and target.status == "active" and target.manager_id == actor_id and target.rank == "trainee"
-              and rank == "junior" and team == target.team)
-        return (True, "") if ok else (False, "Supervisors can only promote their own Trainees to Junior.")
-    return False, "You can't change someone's rank or team. Ask the Head of the team (or Kian)."
+        return "Pick a department."
+    if rank == "ops" and team:
+        return "That seat has no department."
+    return None if is_boss else "Only Kian and Dalz do this by hand."
 
 
-def can_remove(actor_id: int, actor: Seat | None, is_boss: bool, target: Seat) -> tuple[bool, str]:
+def can_remove(actor_id: int, is_boss: bool, target: Seat, why: str = "stepped") -> str | None:
+    """Why this person can't end a seat alone (None = they can). Ending a seat for good needs two names, except when
+    the person left by themselves or it was a mistake."""
     if target.user_id == actor_id:
-        return False, "To leave, use Resign instead."
-    if is_boss:
-        return True, ""
-    if actor is None or actor.status != "active":
-        return False, "Only the Head of their team, the Ops Manager or Kian can remove someone."
-    if target.level > LEVEL["senior"]:
-        return False, "Only Kian removes a Supervisor, Head or the Ops Manager."
-    if actor.rank == "ops" or (actor.rank == "head" and actor.team == target.team):
-        return True, ""
-    return False, "Only the Head of their team, the Ops Manager or Kian can remove someone. Ask them."
+        return "To leave, press **Leave the team** on My Desk."
+    if not is_boss:
+        return "Ending a seat needs two names. Open My Desk, **My people**, and pick them."
+    return "This one needs two names. Open My Desk, **My people**, and pick them." if why == "fired" else None
 
 
 def roblox_clash(user_id: int, seats: dict[int, Seat]) -> str | None:
@@ -267,37 +222,13 @@ def roblox_clash(user_id: int, seats: dict[int, Seat]) -> str | None:
 
 
 def check_unique(team: str | None, rank: str, seats: dict[int, Seat], user_id: int) -> str | None:
-    """One Head per team, one Ops Manager. Returns the problem, or None."""
+    """One Head per department. Returns the problem, or None."""
     if rank not in UNIQUE:
         return None
     for s in _active(seats):
         if s.user_id != user_id and s.rank == rank and (rank == "ops" or s.team == team):
-            return f"That seat is taken by <@{s.user_id}>. Move them first."
+            return f"<@{s.user_id}> has that seat. Move them first."
     return None
-
-
-# ---- Raise it routing ----
-
-KINDS = {"normal": "Normal", "urgent": "Urgent (today)", "manager": "About my manager",
-         "dev": "Needs a game change", "sev1": "Emergency (SEV-1)"}
-
-
-def raise_targets(kind: str, level: int, user_id: int, seats: dict[int, Seat], director: list[int],
-                  founders: list[int], devs: list[int]) -> list[int]:
-    """Who gets a raise at `level` (0 = the raiser's manager). [] = nobody above (end of the line)."""
-    if kind == "dev":
-        return [d for d in devs if d != user_id] if level == 0 else []
-    if kind == "sev1":
-        if level > 0:
-            return []
-        out = list(director) + ops_of(seats) + [s.user_id for s in _active(seats) if s.rank == "head"]
-        return [u for u in dict.fromkeys(out) if u != user_id]
-    c = chain(user_id, seats, director, founders)
-    return c[level] if level < len(c) else []
-
-
-def start_level(kind: str) -> int:
-    return 1 if kind == "manager" else 0     # about my manager = privately one level above them
 
 
 # ---- storage ----
@@ -336,26 +267,24 @@ def log_seat(user_id: int, by_id: int, what: str, reason: str | None = None) -> 
            user_id, by_id, what, reason, db.now())
 
 
-WARN_KINDS = {"note": "Note", "warning": "Warning"}   # the staff file: a Note is private, a Warning is DM'd
+WARN_KINDS = {"note": "Note", "warning": "Warning"}   # a note is private, a warning has two names
 
 
 def warned_since(user_id: int, since: float) -> bool:
-    """A Warning in the staff file since then (blocks Junior -> Senior for 60 days, Staff of the Week for 30)."""
+    """A warning since then (then they can't become Senior yet)."""
     tables()
     return db.one("SELECT 1 FROM seat_log WHERE user_id=? AND what='Warning' AND at>=?", user_id, since) is not None
 
 
-def can_discipline(actor_id: int, target_id: int, seats: dict, is_boss: bool, director: list[int],
-                   founders: list[int]) -> bool:
-    """Notes / Warnings come from a Supervisor or higher who is above them in the chain (or Kian / Founders)."""
+def leads(actor_id: int, target_id: int, seats: dict, is_boss: bool) -> bool:
+    """May this person write a note, a warning or a pause about someone? Their Head, and Kian and Dalz for everyone."""
     if actor_id == target_id:
         return False
+    me, them = seats.get(actor_id), seats.get(target_id)
     if is_boss:
         return True
-    me = seats.get(actor_id)
-    if not me or me.status != "active" or me.level < LEVEL["supervisor"]:
-        return False
-    return any(actor_id in lv for lv in chain(target_id, seats, director, founders))
+    return bool(me and them and me.status == "active" and (me.rank == "ops" or me.rank == "head" and me.team == them.team)
+                and them.level < LEVEL["head"])
 
 
 def history(user_id: int, limit: int = 10) -> list:
@@ -371,17 +300,59 @@ def jload(text: str | None) -> list:
 
 
 # ---- the one requirement: active 3 days a week ----
-# A day counts when the person did one real piece of work: any Miles from real work (chat never counts),
-# or an HQ action (handled a raise, approved leave, changed a seat...). Weeks are ISO weeks, Monday UTC.
+# A day counts when the person handed in one finished task, signed something or helped a Trainee (table hq_work).
+# Chat never counts as a day. Weeks start on Monday, 00:00 UTC.
 
 NOT_WORK = {"chat_day", "manual"}
+HALF_WORK = {"tested", "answered"}       # a part of a task (one fix of a pack, one of 3 questions): no day by itself
 
 
 def work(user_id: int, kind: str, ref: str, at: float | None = None) -> None:
-    """Record one HQ action (idempotent by ref)."""
+    """Record one HQ action (idempotent by ref). Sent back and handed in again: it counts again."""
     tables()
-    db.run("INSERT OR IGNORE INTO hq_work(ref, user_id, kind, at) VALUES(?,?,?,?)", ref, user_id, kind, at or db.now())
+    db.run("INSERT INTO hq_work(ref, user_id, kind, at) VALUES(?,?,?,?) ON CONFLICT(ref) DO UPDATE SET back=0",
+           ref, user_id, kind, at or db.now())
     touch_shift(user_id, at or db.now(), kind)
+
+
+def unwork(ref: str, gone: bool = False) -> None:
+    """Work was sent back: it is no finished task until it is handed in again. The day still counts, except when it
+    was empty or fake (`gone`)."""
+    tables()
+    if gone:
+        db.run("DELETE FROM hq_work WHERE ref=?", ref)
+    else:
+        db.run("UPDATE hq_work SET back=1 WHERE ref=?", ref)
+
+
+# one finished task, for "20 finished tasks" on the way to Senior. Signing and seats are no tasks of your own.
+TASKS = {"fix_pack", "prove", "bug_report", "new_thing", "round", "session",          # Quality Assurance
+         "ticket", "questions", "ideas", "report", "check", "write",                  # Player Support
+         "news", "clip", "shot", "livery", "creator"}                                 # Media & Communications
+# Everything else in hq_work (signing, helping a Trainee, reading a form, training) is work for the week, but no task.
+
+
+def finished(user_id: int, since: float = 0, until: float | None = None) -> int:
+    """How many tasks this person finished (handed in and not sent back)."""
+    tables()
+    marks = ",".join("?" * len(TASKS))
+    return int(db.one(f"SELECT COUNT(*) n FROM hq_work WHERE user_id=? AND at>=? AND at<? AND back=0 AND kind IN ({marks})",
+                      user_id, since, until or db.now() + 1, *sorted(TASKS))["n"])
+
+
+def missed_weeks(user_id: int, week: str, n: int = 8) -> tuple[int, int]:
+    """(missed weeks in a row up to and with `week`, missed in the last n). Away weeks and weeks before they started
+    are not missed."""
+    s = get(user_id)
+    weeks = [week] + prev_weeks(week, n - 1)
+    flags = [bool(s and week_bounds(w)[0] >= s.since - 86400 and week_status(user_id, w) in ("amber", "red"))
+             for w in weeks]
+    row = 0
+    for f in flags:
+        if not f:
+            break
+        row += 1
+    return row, sum(flags)
 
 
 def _day(ts: float) -> str:
@@ -403,17 +374,11 @@ def this_week(ts: float | None = None) -> str:
 
 
 def active_days(user_id: int, week: str) -> list[str]:
-    """The days (YYYY-MM-DD, UTC) in that week with real work."""
+    """The days (YYYY-MM-DD, UTC) in that week with real work handed in."""
     tables()
     a, b = week_bounds(week)
-    days = {_day(r["at"]) for r in db.q("SELECT at FROM hq_work WHERE user_id=? AND at>=? AND at<?", user_id, a, b)}
-    try:
-        days |= {_day(r["at"]) for r in db.q(
-            "SELECT at FROM duty_points WHERE user_id=? AND at>=? AND at<? AND pts>0 AND kind NOT IN ('chat_day','manual')",
-            user_id, a, b)}
-    except Exception:  # noqa: BLE001  (no ledger yet)
-        pass
-    return sorted(days)
+    return sorted({_day(r["at"]) for r in db.q("SELECT at, kind FROM hq_work WHERE user_id=? AND at>=? AND at<?",
+                                               user_id, a, b) if r["kind"] not in HALF_WORK})
 
 
 def miles(user_id: int, since: float, until: float | None = None) -> int:
@@ -426,12 +391,12 @@ def miles(user_id: int, since: float, until: float | None = None) -> int:
 
 
 def need_days(team_quiet: bool = False) -> int:
-    return 2 if team_quiet else 3
+    return 3
 
 
 def quiet_week(team: str | None, week: str) -> bool:
-    """Set on Monday for the week that just ended (missions.mark_quiet): almost no work came in for that team."""
-    return bool(team) and bool(int(db.kv_get(f"quiet:{team}:{week}", 0) or 0))
+    """v5: never. There is always a task ready, so every week asks the same 3 days of everyone."""
+    return False
 
 
 def need_for(user_id: int, week: str) -> int:
@@ -479,11 +444,7 @@ def streak(user_id: int, upto: str | None = None, since: float = 0) -> int:
 
 
 # ---- leave ----
-# Up to 14 days = approved at once. 15-30 = the Supervisor (or the next level up). Over 30 = Kian.
-# No back-dating. 3+ leaves in 60 days = flagged to the approver.
-
-CATEGORIES = {"school": "School / exams", "holiday": "Holiday", "personal": "Personal", "other": "Other"}
-
+# Up to 14 days in 2 months = yes at once. More = the Head says yes first.
 
 def leave_check(start: str, end: str, today: str) -> tuple[str | None, int]:
     """(problem or None, length in days). Dates are YYYY-MM-DD."""
@@ -493,26 +454,22 @@ def leave_check(start: str, end: str, today: str) -> tuple[str | None, int]:
     except ValueError:
         return "Write dates like 2026-12-20.", 0
     if a < t:
-        return "Leave can't start in the past.", 0
+        return "Pick a day from today on.", 0
     if b < a:
         return "The last day is before the first day.", 0
     days = (b - a).days + 1
     if days > 120:
-        return "Leave over 120 days: talk to your Head instead (that's more like stepping back).", days
+        return "That is very long. Ask your Head about it.", days
     if (a - t).days > 60:
-        return "You can book leave up to 60 days ahead.", days
+        return "You can pick days up to 2 months ahead.", days
     return None, days
 
 
-def leave_approver(days: int) -> str:
-    return "auto" if days <= 14 else "supervisor" if days <= 30 else "director"
-
-
-AUTO_LEAVE_DAYS, AUTO_LEAVE_WINDOW = 14, 60   # v4: self-approved leave days allowed per 60 days
+AUTO_LEAVE_DAYS, AUTO_LEAVE_WINDOW = 14, 60   # so many days off in so many days need nobody's yes
 
 
 def auto_leave_used(user_id: int, now: float) -> int:
-    """Days of self-approved (auto) leave asked in the last 60 days."""
+    """Days off in the last 2 months that nobody had to say yes to."""
     tables()
     n = 0
     for r in db.q("SELECT start, end_day FROM hq_leave WHERE user_id=? AND created>=? AND status='approved' AND "
@@ -522,17 +479,8 @@ def auto_leave_used(user_id: int, now: float) -> int:
 
 
 def leave_approver_for(user_id: int, days: int, now: float) -> str:
-    """leave_approver, plus the cap: more than 14 self-approved days in 60 goes to the Supervisor."""
-    who = leave_approver(days)
-    if who == "auto" and auto_leave_used(user_id, now) + days > AUTO_LEAVE_DAYS:
-        return "supervisor"
-    return who
-
-
-def leaves_recent(user_id: int, now: float, window_days: int = 60) -> int:
-    tables()
-    return db.one("SELECT COUNT(*) n FROM hq_leave WHERE user_id=? AND created>=? AND status IN ('approved','pending')",
-                  user_id, now - window_days * 86400)["n"]
+    """"auto" = yes at once (14 days in 2 months), "head" = the Head says yes first."""
+    return "auto" if auto_leave_used(user_id, now) + days <= AUTO_LEAVE_DAYS else "head"
 
 
 def on_leave_now(user_id: int, today: str) -> dict | None:
@@ -554,9 +502,10 @@ def leave_days_in(user_id: int, a: float, b: float) -> int:
     return n
 
 
-# ---- shifts (Sign on / Sign off) ----
-IDLE_ASK_MIN, IDLE_GRACE_MIN, SHIFT_CAP_H = 45, 10, 4
-AUTO_END_MIN = 20          # v3: real work while signed off signs you on; that shift ends 20 min after the last action
+# ---- who is here now ----
+# Nobody signs on or off. Doing work = you are here, until 20 minutes after the last thing you did.
+SHIFT_CAP_H = 4
+AUTO_END_MIN = 20
 shift_listeners: list = []  # fn(user_id): an auto shift just started (cogs/desk.py gives On Duty + redraws)
 
 
@@ -566,8 +515,7 @@ def open_shift(user_id: int):
 
 
 def signed_on() -> list[int]:
-    """Everyone with an open shift, longest on first. THE one meaning of "on duty" for every picture and card
-    (2026-12-10: the Ops Center said 2 on duty and the Control Tower 1, because one of them wanted an active seat)."""
+    """Everyone who is here now, longest first. THE one meaning of "here now" for every picture and card."""
     tables()
     return [r["user_id"] for r in db.q("SELECT user_id FROM hq_shifts WHERE end_at IS NULL ORDER BY start")]
 

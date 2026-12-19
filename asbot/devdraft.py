@@ -116,8 +116,8 @@ class Draft:
     likely: tuple | None = None           # (code, title): an open item that is probably the same bug (not merged)
 
     def report(self) -> str:
-        lines = [f"Area: {self.area} · Device: {self.device}"
-                 + (f" · Where: {self.place}" if self.place else "") + (f" · Aircraft: {self.aircraft}" if self.aircraft else "")]
+        lines = [f"Area: {self.area}", f"Device: {self.device}", *([f"Where: {self.place}"] if self.place else []),
+                 *([f"Aircraft: {self.aircraft}"] if self.aircraft else [])]
         if len(self.problems) > 1:
             lines.append("Problems:\n" + "\n".join(f"{i}. {s}" for i, s in enumerate(self.problems, 1)))
         if self.steps:

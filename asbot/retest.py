@@ -3,11 +3,14 @@ cogs/retest.py. Kian, 2026-12-11: "when I mark a bug fixed it is forwarded to th
 through the ranks, so whoever hosts a test session sees exactly what has to be tested".
 
     A developer marks DEV-12 "Ready for update"  -> one check waits on the QA test board (To test).
-    A test session puts it on its checklist       -> In a session, until that session ends.
-    A tester tests it                             -> Passed: the dev card says who tested it, its QA bugs go Verified.
-                                                     Still broken: the item goes back to Doing with the tester's words.
-    The game updates                              -> the check stays ("live in the game") until someone tests it.
-                                                     Nobody did within 14 days: it leaves the board by itself.
+    A tester presses Test fixes                   -> they hold up to 5 that belong together (same part of the game,
+                                                     same place to test), for 48 hours.
+    They hand in what they saw                    -> Tested: it waits for a Senior's signature (asbot/signoff.py).
+    A Senior signs                                -> Works: the dev card says who tested and who signed, its QA bugs go
+                                                     Verified. Still broken: the item goes back to the developers.
+    A Senior sends it back                        -> the tester has it again, with one line what to do better.
+    The game updates                              -> the check stays ("live game") until someone tests it.
+                                                     Nobody did within 14 days: it leaves the board as Not tested.
     An item can come round again (round 2 = it failed the first time).
 
 An old report that already looks fixed (the Dev Desk clean-up of 2026-12-11) is a closed item with a check that
@@ -17,11 +20,15 @@ Only bugs and ideas are tested. An exploit stays private, a purchase fix and a q
 """
 from __future__ import annotations
 
+import json
 import re
 
 from . import db, devboard as dv
 
-STATES = {"wait": "To test", "pass": "Passed", "fail": "Still broken", "dropped": "Dropped"}
+STATES = {"wait": "To test", "tested": "Waits for a signature", "pass": "Works", "fail": "Still broken",
+          "dropped": "Not tested"}
+PACK = 5                         # fixes in one go
+HOLD_HOURS = 48                  # a pack nobody finishes goes back on the board
 KINDS = ("bug", "idea")
 SHOW_DAYS = 7                    # Passed / Still broken stay on the board this long
 STALE_DAYS = 14                  # live in the game and never tested: off the board
@@ -36,7 +43,13 @@ CREATE TABLE IF NOT EXISTS fix_checks (id INTEGER PRIMARY KEY AUTOINCREMENT, ite
     device TEXT, note TEXT, created REAL NOT NULL, done_at REAL);
 CREATE INDEX IF NOT EXISTS fix_checks_item ON fix_checks(item_id);
 """
-MIGRATIONS = ["ALTER TABLE fix_checks ADD COLUMN place TEXT NOT NULL DEFAULT ''"]   # where to test it, when not the usual
+MIGRATIONS = ["ALTER TABLE fix_checks ADD COLUMN place TEXT NOT NULL DEFAULT ''",   # where to test it, when not the usual
+              "ALTER TABLE fix_checks ADD COLUMN result TEXT",                      # pass / fail, before it is signed
+              "ALTER TABLE fix_checks ADD COLUMN held_by INTEGER",                  # who is testing it now
+              "ALTER TABLE fix_checks ADD COLUMN held_at REAL",
+              "ALTER TABLE fix_checks ADD COLUMN pack TEXT",                        # the pack it was tested in
+              "ALTER TABLE fix_checks ADD COLUMN skipped TEXT NOT NULL DEFAULT '[]'",   # people who couldn't test it
+              "ALTER TABLE fix_checks ADD COLUMN signed_by INTEGER"]
 _ready = False
 
 
@@ -65,8 +78,14 @@ def waiting_for(item_id: int):
     return db.one("SELECT * FROM fix_checks WHERE item_id=? AND state='wait' ORDER BY id DESC LIMIT 1", item_id)
 
 
+def unsigned(item_id: int):
+    """Tested, and now a Senior has to sign it."""
+    tables()
+    return db.one("SELECT * FROM fix_checks WHERE item_id=? AND state='tested' ORDER BY id DESC LIMIT 1", item_id)
+
+
 def latest(item_id: int):
-    """The last check that counts: waiting, passed or failed (a dropped one says nothing)."""
+    """The last check that counts: waiting, tested, passed or failed (a dropped one says nothing)."""
     tables()
     return db.one("SELECT * FROM fix_checks WHERE item_id=? AND state!='dropped' ORDER BY id DESC LIMIT 1", item_id)
 
@@ -97,7 +116,7 @@ def open_check(item_id: int, place: str = ""):
     """A check that waits for a tester (the one that already waits, else a new one). `place` = where to test it
     when that is not what the item's status says (an old report that looks fixed: "the test build")."""
     tables()
-    cur = waiting_for(item_id)
+    cur = waiting_for(item_id) or unsigned(item_id)
     if cur is not None:
         return cur
     n = db.one("SELECT COUNT(*) n FROM fix_checks WHERE item_id=? AND state!='dropped'", item_id)["n"]
@@ -113,7 +132,7 @@ def on_status(item_id: int) -> str | None:
     item = dv.get(item_id)
     if item is None:
         return None
-    cur = waiting_for(item_id)
+    cur = waiting_for(item_id) or unsigned(item_id)
     if item["status"] == "ready":
         last = latest(item_id)
         done = last is not None and last["state"] == "pass" and (last["done_at"] or 0) >= ready_since(item)
@@ -130,6 +149,8 @@ def on_status(item_id: int) -> str | None:
 def block(item, uid: int, level: int, strict: bool = True) -> str | None:
     """Why this person can't give a verdict on this fix (None = they can). level: crew level, 99 = Director / dev.
     strict=False: from a QA bug card, where a fix from before the test board has no check yet (record makes it)."""
+    if item is not None and item["status"] in TESTABLE and unsigned(item["id"]) is not None:
+        return "Somebody tested this one already. A Senior signs it now."
     if item is None or item["status"] not in TESTABLE or (strict and waiting_for(item["id"]) is None):
         return "This fix isn't waiting for a test (any more)."
     if level < 1:
@@ -140,13 +161,98 @@ def block(item, uid: int, level: int, strict: bool = True) -> str | None:
 
 
 def record(item_id: int, uid: int, passed: bool, note: str = "", device: str = "", session_id: int | None = None):
-    """A tester's verdict. Returns the check. (A fix tested from its QA bug card before it had a check gets one.)"""
+    """What a tester saw. Returns the check: it waits for a Senior's signature now. (A fix tested from its QA bug card
+    before it had a check gets one.)"""
     tables()
     cur = open_check(item_id)
-    db.run("UPDATE fix_checks SET state=?, by_id=?, note=?, device=?, done_at=?, session_id=COALESCE(?, session_id) "
-           "WHERE id=?", "pass" if passed else "fail", uid, " ".join((note or "").split())[:300],
-           device if device in DEVICES else "", db.now(), session_id, cur["id"])
+    db.run("UPDATE fix_checks SET state='tested', result=?, by_id=?, note=?, device=?, done_at=?, held_by=NULL, "
+           "pack=COALESCE(pack, ?), session_id=COALESCE(?, session_id) WHERE id=?", "pass" if passed else "fail", uid,
+           " ".join((note or "").split())[:300], device if device in DEVICES else "", db.now(), f"one:{cur['id']}",
+           session_id, cur["id"])
     return get(cur["id"])
+
+
+def finish(cid: int, by: int):
+    """A Senior signed: now the result counts. Returns the check."""
+    db.run("UPDATE fix_checks SET state=result, signed_by=?, done_at=? WHERE id=? AND state='tested'", by, db.now(), cid)
+    return get(cid)
+
+
+def again(cid: int, to: int | None) -> None:
+    """Sent back: the tester has it again (to=None: it was empty, so anybody else may take it)."""
+    c = get(cid)
+    if c is None or c["state"] != "tested":
+        return
+    skipped = dv.jl(c["skipped"]) + ([c["by_id"]] if to is None else [])
+    db.run("UPDATE fix_checks SET state='wait', result=NULL, by_id=NULL, held_by=?, held_at=?, pack=?, skipped=? "
+           "WHERE id=?", to, db.now(), c["pack"] if to else None, json.dumps(sorted(set(skipped))), cid)
+
+
+# ---------- a pack: up to 5 fixes that belong together ----------
+def held(uid: int) -> list:
+    """What this person still has to test: (check, item), in the order of their card."""
+    tables()
+    return _pairs(db.q("SELECT * FROM fix_checks WHERE held_by=? AND state='wait' ORDER BY id", uid))
+
+
+def pack_of(uid: int, pack: str) -> list:
+    """Every fix of one pack of this person: still to do and handed in."""
+    tables()
+    return _pairs(db.q("SELECT * FROM fix_checks WHERE pack=? AND (held_by=? OR by_id=?) ORDER BY id", pack, uid, uid))
+
+
+def free_for(uid: int, level: int) -> list:
+    """The fixes this person can take now: nobody else holds them, and they didn't say they can't test it."""
+    return [p for p in waiting() if p[0]["held_by"] in (None, uid) and uid not in dv.jl(p[0]["skipped"])
+            and block(p[1], uid, level) is None]
+
+
+def take_pack(uid: int, level: int, only: int | None = None, session_id: int | None = None) -> list:
+    """Hold the next pack (what they already hold comes first). The worst fix decides, the others are about the same
+    part of the game and in the same place. `only` = just this one dev item. In a test session: its own list first."""
+    mine = held(uid)
+    if mine and only is None:
+        return mine
+    free = [p for p in free_for(uid, level) if p[0]["held_by"] is None or p[1]["id"] == only]
+    if only is not None:
+        free = [p for p in free if p[1]["id"] == only]
+    if session_id:
+        free.sort(key=lambda p: p[0]["session_id"] != session_id)
+    if not free:
+        return mine
+    c0, i0 = free[0]
+    key = (dv.area_of(i0), where(i0, c0))
+    got = [p for p in free if (dv.area_of(p[1]), where(p[1], p[0])) == key][:PACK]
+    name = f"{uid}:{int(db.now())}:{c0['id']}"
+    for c, _i in got:
+        db.run("UPDATE fix_checks SET held_by=?, held_at=?, pack=? WHERE id=? AND state='wait'", uid, db.now(), name, c["id"])
+    return held(uid)
+
+
+def cant(item_id: int, uid: int) -> None:
+    """They couldn't test it (no such phone, can't find it): back on the board, and not shown to them again."""
+    c = waiting_for(item_id)
+    if c is not None:
+        db.run("UPDATE fix_checks SET held_by=NULL, held_at=NULL, pack=NULL, skipped=? WHERE id=?",
+               json.dumps(sorted(set(dv.jl(c["skipped"]) + [uid]))), c["id"])
+
+
+def let_go(uid: int) -> int:
+    """Give back what this person holds (they stop, go away or leave)."""
+    tables()
+    return db.changes("UPDATE fix_checks SET held_by=NULL, held_at=NULL, pack=NULL WHERE held_by=? AND state='wait'", uid)
+
+
+def pack_done(uid: int, pack: str | None) -> bool:
+    """The pack is a finished task: nothing of it is left, and at least one fix got a result. (What they couldn't
+    test or gave back is no longer in the pack.)"""
+    rows = pack_of(uid, pack) if pack else []
+    return bool(rows) and not any(c["state"] == "wait" for c, _ in rows)
+
+
+def to_sign() -> int:
+    tables()
+    return db.one("SELECT COUNT(*) n FROM fix_checks WHERE state='tested'")["n"]
 
 
 # ---------- test sessions ----------
@@ -229,44 +335,27 @@ def _pairs(rows) -> list:
 def waiting(free_only: bool = False) -> list:
     """(check, item) for everything that waits for a tester: the most urgent first, the oldest first."""
     tables()
+    db.run("UPDATE fix_checks SET held_by=NULL, held_at=NULL, pack=NULL WHERE state='wait' AND held_by IS NOT NULL AND "
+           "held_at<?", db.now() - HOLD_HOURS * 3600)          # a pack nobody finished: back on the board
     rows = db.q("SELECT * FROM fix_checks WHERE state='wait'" + (" AND session_id IS NULL" if free_only else "")
                 + " ORDER BY id")
     return sorted(_pairs(rows), key=lambda p: (p[1]["priority"], p[0]["created"]))
 
 
 def board(now: float | None = None) -> dict:
-    """The four columns of the QA test board, as (check, item) pairs."""
+    """The columns of the QA test board, as (check, item) pairs: to test, being tested, waits for a signature, done."""
     now = now or db.now()
     since = now - SHOW_DAYS * 86400
     wait = waiting()
+    sign = _pairs(db.q("SELECT * FROM fix_checks WHERE state='tested' ORDER BY done_at"))
     done = _pairs(db.q("SELECT * FROM fix_checks WHERE state IN ('pass','fail') AND done_at>=? ORDER BY done_at DESC",
                        since))
-    return {"wait": [p for p in wait if p[0]["session_id"] is None],
+    return {"wait": [p for p in wait if p[0]["held_by"] is None],
+            "now": [p for p in wait if p[0]["held_by"] is not None],
+            "sign": sign,
             "session": [p for p in wait if p[0]["session_id"] is not None],
             "pass": [p for p in done if p[0]["state"] == "pass"],
             "fail": [p for p in done if p[0]["state"] == "fail"]}
-
-
-def queue_for(uid: int, level: int, session_id: int | None = None) -> list:
-    """The fixes this person can test, in the order to do them: (check, item). In a session: its own list first.
-    Else: the ones on no session's list first. (A session's list is a plan, not a lock: anyone may test sooner.)"""
-    rows = waiting()
-    if session_id:
-        rows = [p for p in rows if p[0]["session_id"] == session_id] + \
-               [p for p in rows if p[0]["session_id"] != session_id]
-    else:
-        rows = [p for p in rows if p[0]["session_id"] is None] + [p for p in rows if p[0]["session_id"] is not None]
-    return [p for p in rows if block(p[1], uid, level) is None]
-
-
-def next_for(uid: int, level: int, after: int = 0, session_id: int | None = None):
-    """The fix this person should test next: (check, item), or None. `after` = the one just skipped (Another one)."""
-    ok = queue_for(uid, level, session_id)
-    ids = [p[1]["id"] for p in ok]
-    if after in ids:
-        i = ids.index(after)
-        ok = ok[i + 1:] + ok[:i]
-    return ok[0] if ok else None
 
 
 def last_fail(item_id: int):
@@ -296,7 +385,7 @@ def where(item, check=None) -> str:
     """Where a tester finds the fix."""
     if check is not None and check["place"]:
         return check["place"]
-    return "live in the game" if item["status"] == "shipped" else "in the next update (test build)"
+    return "live game" if item["status"] == "shipped" else "test game"
 
 
 def line(item_id: int) -> str:
@@ -306,12 +395,17 @@ def line(item_id: int) -> str:
         return ""
     if c["state"] == "wait":
         return (f"On the checklist of test session #{c['session_id']}." if c["session_id"]
-                else "Waiting for a QA test.")
+                else f"<@{c['held_by']}> is testing it now." if c["held_by"] else "Waiting for a QA test.")
     who = f"<@{c['by_id']}>" if c["by_id"] else "a tester"
     on = f" on {c['device']}" if c["device"] else ""
+    if c["state"] == "tested":
+        return (f"{who} tested it{on}: {'it works' if c['result'] == 'pass' else 'still broken'}. "
+                "Waiting for a Senior's signature.")
+    signed = f" Signed by <@{c['signed_by']}>." if c["signed_by"] else ""
     if c["state"] == "pass":
-        return f"Tested by {who}{on}, <t:{int(c['done_at'])}:d>: it works." + (f" “{c['note']}”" if c["note"] else "")
-    return f"Still broken, says {who}{on}: {c['note'] or 'no note'}"
+        return (f"Tested by {who}{on}, <t:{int(c['done_at'])}:d>: it works." + (f" “{c['note']}”" if c["note"] else "")
+                + signed)
+    return f"Still broken, says {who}{on}: {c['note'] or 'no note'}{signed}"
 
 
 def tested(item_id: int) -> bool:
@@ -321,8 +415,8 @@ def tested(item_id: int) -> bool:
 
 def counts() -> dict:
     tables()
-    out = {"wait": 0, "pass": 0, "fail": 0}
-    for r in db.q("SELECT state, COUNT(*) n FROM fix_checks WHERE state IN ('wait','pass','fail') GROUP BY state"):
+    out = {"wait": 0, "tested": 0, "pass": 0, "fail": 0}
+    for r in db.q("SELECT state, COUNT(*) n FROM fix_checks WHERE state IN ('wait','tested','pass','fail') GROUP BY state"):
         out[r["state"]] = r["n"]
     return out
 

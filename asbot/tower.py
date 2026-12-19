@@ -1,17 +1,15 @@
-"""Control Tower (Staff HQ, step 7): the rules for incidents. cogs/tower.py does Discord.
+"""Safety desk: the rules for incidents. cogs/tower.py does Discord.
 
-One incident = one live card in HQ #control-tower that grows instead of new messages: SEV-1..4, a timeline
-(Detected -> Contained by the bot -> Claimed -> Resolved), the evidence, and buttons Claim / Undo / Ban / Escalate /
-Resolve / ?.
-SEV-1  raid, anti-nuke (a staff account or bot deleting / banning in bulk), a staff member banning too fast:
-       pages Kian, the Ops Manager, every Head and the on-duty handlers by DM.
-SEV-2  a hacked account or scammer: pages on-duty Senior Support+ (nobody on: the Head of Support, then Ops).
-SEV-3  member reports (right-click a message -> Apps -> Report message) and honeypot catches: a card, the on-duty
-       Support crew is mentioned once.
-SEV-4  noise (auto-timeouts): no card, counted on the status card.
-Who: Support Junior+ handles SEV-3, Senior+ SEV-1/2; Heads, the Ops Manager and Kian handle anything. Only the
-claimer acts on a claimed card (Supervisor+ may step in). Claimed and idle 30 min = back in the queue.
-Bans through the bot only: 5 an hour per person, the 6th freezes them for 24 h and opens a SEV-1.
+One incident = one live card in #safety-desk that grows instead of new messages: what happened, the proof, and at most
+four buttons. How bad it is (sev) is a number in here and a word on the card:
+    1 very serious  a raid, somebody deletes or bans a lot, a staff account that looks hacked: Kian, Dalz, every Head
+                    and whoever is here get a DM
+    2 serious       a hacked account or a scammer: the Senior Support who are here, else the Head, else Kian and Dalz
+    3 small         a member's report, a hacked account that was caught: a card, the Support people who are here get a ping
+    4 noise         short automatic time-outs: no card, only a number on the live card
+Who: Player Support from Staff up takes the small ones, a Senior the others; Heads, Kian and Dalz take anything. Only who
+took a card can press its buttons, a Senior or Head may step in. Taken and nothing pressed for 30 minutes = free again.
+A ban needs two names: a Senior asks, the Head signs (asbot/signoff.py, kind `ban`). More than 5 an hour = stopped.
 """
 from __future__ import annotations
 
@@ -29,14 +27,14 @@ CREATE TABLE IF NOT EXISTS tower_incidents (id INTEGER PRIMARY KEY AUTOINCREMENT
 """
 _ready = False
 MIN = 60
-KINDS = {   # kind -> (SEV, name, what Undo does or None)
-    "raid": (1, "Raid", "End lockdown"),
-    "nuke": (1, "Anti-nuke", "Give roles back"),
-    "staff_nuke": (1, "Staff account hacked?", "Give roles back"),
-    "ban_spree": (1, "Too many bans", "Unfreeze"),
-    "hacked": (2, "Hacked account or scammer", "Remove timeout"),
-    "report": (3, "Member report", "Remove timeout"),
-    "honeypot": (3, "Honeypot catch", None),        # a softban: they can rejoin, nothing to undo
+KINDS = {   # kind -> (how bad, name, what the undo button does or None)
+    "raid": (1, "A raid", "Open the server again"),
+    "nuke": (1, "Somebody deletes or bans a lot", "Give the roles back"),
+    "staff_nuke": (1, "A staff account looks hacked", "Give the roles back"),
+    "ban_spree": (1, "Too many bans", "Let them ban again"),
+    "hacked": (2, "A hacked account or a scammer", "Let them chat again"),
+    "report": (3, "A member reported something", "Let them chat again"),
+    "honeypot": (3, "A hacked account, caught", None),        # they can join again, nothing to undo
 }
 BANNABLE = {"nuke", "hacked", "report", "honeypot"}
 NOISE_KEY = "tower_noise:"          # + YYYY-MM-DD -> auto-timeouts that day (SEV-4)
@@ -135,25 +133,32 @@ def can_handle(uid: int, sev: int, seats: dict, is_boss: bool) -> bool:
     return s.level >= crew.LEVEL["junior" if sev >= 3 else "senior"]
 
 
-def can_override(uid: int, seats: dict, is_boss: bool) -> bool:
-    """Act on a card someone else claimed: Support Supervisor+, any Head, Ops, Kian."""
-    if is_boss:
-        return True
+def is_lead(uid: int, seats: dict) -> bool:
+    """Senior Support, or a Head."""
     s = seats.get(uid)
     return bool(s and s.status == "active" and (s.rank in ("head", "ops") or
-                                                (s.team == "support" and s.rank == "supervisor")))
+                                                (s.team == "support" and s.level >= crew.LEVEL["senior"])))
+
+
+def can_override(uid: int, seats: dict, is_boss: bool) -> bool:
+    """Act on a card somebody else took."""
+    return is_boss or is_lead(uid, seats)
+
+
+WHO = {1: "A Senior or the Head takes this one.", 2: "A Senior or the Head takes this one.",
+       3: "Player Support takes this one, after the training."}
 
 
 def may_act(uid: int, inc, seats: dict, is_boss: bool) -> str | None:
-    """Undo / Ban / Escalate / Resolve on a card: None = allowed, else why not."""
+    """Undo / Ban / More serious / Done on a card: None = allowed, else why not."""
     if inc is None or inc["status"] == "resolved":
-        return "This one is already resolved."
+        return "This one is done already."
     if not can_handle(uid, inc["sev"], seats, is_boss):
-        return "SEV-1 and SEV-2 are for Senior Support and up." if inc["sev"] <= 2 else "Support Juniors and up handle these."
+        return WHO[min(3, inc["sev"])]
     if inc["status"] != "claimed":
-        return "Claim it first, so two people don't do the same thing."
+        return "Press **I'll take it** first, so two people don't do the same thing."
     if inc["claimed_by"] != uid and not can_override(uid, seats, is_boss):
-        return f"<@{inc['claimed_by']}> has it. A Supervisor or Head can step in."
+        return f"<@{inc['claimed_by']}> has it. A Senior or Head can step in."
     return None
 
 
@@ -170,7 +175,7 @@ def can_undo(inc, lockdown_on: bool) -> bool:
 
 
 def can_undo_sev1(uid: int, seats: dict, is_boss: bool) -> bool:
-    """Giving roles back after an anti-nuke, unfreezing: only Kian, a Founder or the Ops Manager."""
+    """Giving roles back, letting somebody ban again: only Kian and Dalz."""
     s = seats.get(uid)
     return is_boss or bool(s and s.status == "active" and s.rank == "ops")
 
@@ -179,13 +184,13 @@ def can_undo_sev1(uid: int, seats: dict, is_boss: bool) -> bool:
 def claim(iid: int, uid: int, now: float) -> str | None:
     inc = get(iid)
     if inc is None or inc["status"] == "resolved":
-        return "This one is already resolved."
+        return "This one is done already."
     if inc["status"] == "claimed":
         return "You have it already." if inc["claimed_by"] == uid else f"<@{inc['claimed_by']}> has it."
     if not db.changes("UPDATE tower_incidents SET status='claimed', claimed_by=?, claimed_at=?, touched=?, "
                       "first_claim=COALESCE(first_claim, ?) WHERE id=? AND status='open'", uid, now, now, now, iid):
-        return "Someone claimed it a moment ago."
-    add_log(iid, f"Claimed by <@{uid}>", now)
+        return "Somebody was faster."
+    add_log(iid, f"<@{uid}> took it", now)
     return None
 
 
@@ -193,7 +198,7 @@ def unclaim(iid: int, uid: int, now: float) -> str | None:
     if not db.changes("UPDATE tower_incidents SET status='open', claimed_by=NULL WHERE id=? AND status='claimed' "
                       "AND claimed_by=?", iid, uid):
         return "You don't have this one."
-    add_log(iid, f"Put back in the queue by <@{uid}>", now)
+    add_log(iid, f"<@{uid}> gave it back", now)
     return None
 
 
@@ -210,7 +215,7 @@ def idle(now: float) -> list[int]:
                   cut):
         if db.changes("UPDATE tower_incidents SET status='open', claimed_by=NULL WHERE id=? AND status='claimed'",
                       r["id"]):
-            add_log(r["id"], f"Back in the queue: <@{r['claimed_by']}> was idle {settings()['idle_min']} min", now)
+            add_log(r["id"], f"Free again: nothing from <@{r['claimed_by']}> for {settings()['idle_min']} minutes", now)
             out.append(r["id"])
     return out
 
@@ -218,10 +223,10 @@ def idle(now: float) -> list[int]:
 def escalate(iid: int, uid: int, now: float) -> str | None:
     inc = get(iid)
     if inc["sev"] <= 1:
-        return "It's already SEV-1."
+        return "It is very serious already."
     db.run("UPDATE tower_incidents SET sev=? WHERE id=?", inc["sev"] - 1, iid)
     touch(iid, now)
-    add_log(iid, f"Escalated to SEV-{inc['sev'] - 1} by <@{uid}>", now)
+    add_log(iid, f"<@{uid}> made it {SEV_WORD[inc['sev'] - 1]}", now)
     return None
 
 
@@ -229,7 +234,7 @@ def mark_undone(iid: int, uid: int, now: float) -> bool:
     if not db.changes("UPDATE tower_incidents SET undone=1 WHERE id=? AND undone=0", iid):
         return False
     touch(iid, now)
-    add_log(iid, f"{KINDS[get(iid)['kind']][2]}: undone by <@{uid}>", now)
+    add_log(iid, f"<@{uid}>: {KINDS[get(iid)['kind']][2].lower()}", now)
     return True
 
 
@@ -237,7 +242,7 @@ def resolve(iid: int, uid: int, note: str, now: float) -> bool:
     if not db.changes("UPDATE tower_incidents SET status='resolved', resolved_by=?, resolved_at=?, note=? "
                       "WHERE id=? AND status!='resolved'", uid, now, note.strip()[:300], iid):
         return False
-    add_log(iid, f"Resolved by <@{uid}>: {note.strip()[:150]}", now)
+    add_log(iid, f"Done by <@{uid}>: {note.strip()[:150]}", now)
     crew.work(uid, "incident", f"incident:{iid}", now)
     return True
 
@@ -291,30 +296,27 @@ SEV_WORD = {1: "very serious", 2: "serious", 3: "small"}
 
 
 def sev_text(sev: int) -> str:
-    """"SEV-2 (serious)": the number alone means nothing to a new staff member."""
-    return f"SEV-{sev} ({SEV_WORD[sev]})" if sev in SEV_WORD else f"SEV-{sev}"
+    return SEV_WORD.get(sev, "small").capitalize()
 
 
 def on_duty(seats: dict) -> set[int]:
-    """Signed-on people with an active seat: who can be paged for an incident. For "how many are on duty" on a
-    card or picture use crew.signed_on(), the same list the Ops Center shows."""
+    """The people with a running seat who are here now (they did something in the last hour)."""
     return {u for u, s in seats.items() if s.status == "active" and crew.open_shift(u)}
 
 
-def page_targets(sev: int, seats: dict, director: list[int], founders: list[int]) -> list[int]:
-    """Who gets a DM for a new (or escalated) incident."""
+def page_targets(sev: int, seats: dict, bosses: list[int]) -> list[int]:
+    """Who gets a DM for a new (or more serious) incident."""
     duty = [u for u in on_duty(seats) if can_handle(u, sev, seats, False)]
+    heads = [s.user_id for s in seats.values() if s.status == "active" and s.rank in ("head", "ops")]
     if sev <= 1:
-        heads = [u for s in seats.values() if s.status == "active" and s.rank == "head" for u in [s.user_id]]
-        top = director or founders
-        return list(dict.fromkeys(top + crew.ops_of(seats) + heads + duty))
+        return list(dict.fromkeys(bosses + heads + duty))
     if sev == 2:
-        return duty or crew.heads_of("support", seats) or crew.ops_of(seats)
+        return duty or crew.heads_of("support", seats) or bosses
     return []
 
 
 def mention_targets(sev: int, seats: dict) -> list[int]:
-    """SEV-3: the on-duty Support crew is mentioned once on the new card."""
+    """A small one: the Support people who are here get one ping on the new card."""
     return sorted(u for u in on_duty(seats) if can_handle(u, sev, seats, False)) if sev >= 3 else []
 
 
@@ -325,12 +327,12 @@ def note_noise(now: float) -> None:
 
 
 def red_hours(cov: list[int]) -> str:
-    """'02-06, 14' style list of UTC hours nobody was signed on (over the last 4 weeks)."""
+    """'02-06, 14' style list of UTC hours nobody was here (over the last 4 weeks)."""
     hrs = [h for h, n in enumerate(cov) if n == 0]
     if not hrs:
         return "none"
     if len(hrs) == 24:
-        return "every hour (nobody signed on yet)"
+        return "every hour (nobody was here yet)"
     out, start = [], hrs[0]
     for a, b in zip(hrs, hrs[1:] + [None]):
         if b != a + 1:
@@ -364,11 +366,3 @@ def yesterday(now: float) -> dict:
     return out
 
 
-def digest(now: float) -> str | None:
-    """One line for Kian's Your day DM."""
-    rows = open_list()
-    if not rows:
-        return None
-    oldest = (now - min(r["opened"] for r in rows)) / 3600
-    s1 = sum(1 for r in rows if r["sev"] == 1)
-    return f"{len(rows)} open" + (f" ({s1} SEV-1)" if s1 else "") + f". The oldest is {oldest:.0f} hours old."

@@ -9,7 +9,7 @@ has nothing to type. A plan:
       seats:                          # in order, through the same code as /seat set and /seat remove, as the Director
         - {remove: 123, why: mistake}             # why: mistake / stepped / fired (fired = the 180-day wait)
         - {remove: 123, why: mistake, force: true}   # force = skip the permission check (the Director's own seat)
-        - {set: 456, team: support, rank: supervisor}
+        - {set: 456, team: support, rank: senior}
       posts:
         - {channel: 789, pin: true, text: "..."}  # people mentioned in the text are pinged
       jobs: [bug_export]                          # one-off jobs (asbot/jobs/): read or tidy live data, once
@@ -86,14 +86,6 @@ def check(plans: list[dict]) -> list[str]:
                     bad.append(f"{pid}: unknown team {team!r}")
             else:
                 bad.append(f"{pid}: a seat step needs set or remove")
-        for st in p.get("training") or []:
-            if not str(st.get("user") or "").isdigit():
-                bad.append(f"{pid}: a training step needs user")
-            if set(st) - {"user", "checks", "sign"}:
-                bad.append(f"{pid}: unknown training keys {sorted(set(st) - {'user', 'checks', 'sign'})}")
-        for st in p.get("apply") or []:
-            if not str(st.get("user") or "").isdigit() or st.get("team") not in ("qa", "support", "media"):
-                bad.append(f"{pid}: an apply step needs user and team (qa / support / media)")
         for iid in p.get("dev_back") or []:
             if not str(iid).isdigit():
                 bad.append(f"{pid}: dev_back needs dev item numbers (7 for DEV-7)")

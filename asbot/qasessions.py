@@ -1,10 +1,9 @@
-"""QA test sessions (Staff HQ #test-sessions, step 5b): the rules + the table. cogs/qasessions.py does Discord.
+"""Test sessions: everyone in QA tests the same thing together. The rules + the table; cogs/qasessions.py does Discord.
 
-A session: what we test (+ build), when, how long, how many testers, a checklist.
-    planned --(start time)--> live (a thread with roll call) --(start + minutes)--> ended (debrief)   | cancelled
+A session: what we test, when, how long, how many people, a list.
+    planned --(start time)--> live (a thread with **I'm here**) --(start + minutes)--> ended (what came out)   | cancelled
 Reminders: a DM 24 h before (only if it was planned well before that) and 15 min before.
-Miles (rule `test_session`) only for testers who answered the roll call AND logged a bug in the session,
-tested a fix in it or pressed "I tested the list". Joining alone earns nothing.
+It counts as a task only for who pressed I'm here AND reported a bug in it, tested a fix in it or did the whole list.
 
 Fixes (asbot/retest.py): a checklist line that starts with a dev item ("DEV-12 Cargo door won't close") puts that
 fix on the session's list. The Plan form starts filled with the fixes that wait, so the host sees what to test.
@@ -159,10 +158,10 @@ def end_time(r) -> float:
 def join(sid: int, uid: int) -> str | None:
     r = get(sid)
     if r is None or r["state"] not in ("planned", "live"):
-        return "This session is over."
+        return "It's over."
     j = jl(r["joined"])
     if uid in j:
-        return "You're already in. See you there!"
+        return "You're on the list already. See you there!"
     if len(j) >= r["slots"]:
         return "It's full. Watch this channel for the next one."
     _set(sid, joined=j + [uid])
@@ -173,19 +172,19 @@ def leave(sid: int, uid: int) -> str | None:
     r = get(sid)
     j = jl(r["joined"]) if r else []
     if r is None or r["state"] != "planned" or uid not in j:
-        return "You aren't in this session." if r and r["state"] == "planned" else "You can't leave it now."
+        return "You weren't on the list." if r and r["state"] == "planned" else "It started already."
     _set(sid, joined=[x for x in j if x != uid])
     return None
 
 
 def here(sid: int, uid: int) -> str | None:
-    """Roll call. Walk-ins count too (they're added to the joined list)."""
+    """I'm here. Somebody who didn't join first counts too (they're added to the list)."""
     r = get(sid)
     if r is None or r["state"] != "live":
-        return "Roll call is only open while the session is live."
+        return "It isn't on right now."
     p = jl(r["present"])
     if uid in p:
-        return "You're already on the roll call."
+        return "You pressed it already. Now press **Test fixes**."
     j = jl(r["joined"])
     _set(sid, present=p + [uid], joined=j if uid in j else j + [uid])
     return None
@@ -194,7 +193,7 @@ def here(sid: int, uid: int) -> str | None:
 def tested(sid: int, uid: int) -> str | None:
     r = get(sid)
     if r is None or r["state"] != "live":
-        return "This only works while the session is live."
+        return "It isn't on right now."
     if uid not in jl(r["present"]):
         return "Press **I'm here** first."
     d = jl(r["done"])
@@ -206,7 +205,7 @@ def tested(sid: int, uid: int) -> str | None:
 def cancel(sid: int) -> str | None:
     r = get(sid)
     if r is None or r["state"] != "planned":
-        return "Only a planned session can be cancelled."
+        return "It started already."
     _set(sid, state="cancelled")
     return None
 
@@ -240,7 +239,7 @@ def due(now: float) -> list[tuple[int, str]]:
 
 
 def debrief(sid: int) -> dict:
-    """Who came, who didn't, the bugs logged in it, the fixes tested in it, and who earns the session Miles."""
+    """Who came, who didn't, the bugs logged in it, the fixes tested in it, and who gets a task for it."""
     from . import devboard as dv, qa, retest
     r = get(sid)
     joined, present, done = jl(r["joined"]), jl(r["present"]), jl(r["done"])

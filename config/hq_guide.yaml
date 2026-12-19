@@ -1,105 +1,87 @@
-# Staff HQ texts (asbot/hqguide.py + cogs/hqguide.py post them). The handbook lives in config/handbook.yaml.
-# {#key} = a clickable link to that HQ channel (layout/hq.yaml key). Edit here, the bot updates the posts by itself.
-# v4 text diet: a guide is 3 short lines (what / who / you). Only describe what the bot really does. No prizes.
+# The other Staff HQ texts: the card in #start-here, the Staff Agreement, "your job" per rank and the few guide cards
+# (asbot/hqguide.py, asbot/mentor.py, cogs/hqguide.py). The handbook lives in config/handbook.yaml.
+# {#key} = a link to that Staff HQ channel (layout/hq.yaml). Edit here, the bot updates its cards by itself.
+# Kid-simple words, one fact per line. Only what the bot really does. Nothing Kian or Dalz must hand out.
 
 start:
-  title: Staff HQ
-  intro: "Where Airport Simulator's staff work. Players never come here."
-  steps_title: Your setup
-  steps:
-    - "The **mentor bot** DMs you a setup, one step at a time."
-    - "Lost it? Open My Desk in {#duty_board} and press **Finish setup**. The bot sends it again."
-    - "Everything is also here: the agreement, your profile, the handbook."
-  small: "Everything opens privately. Stuck? Ask in {#crew_room}."
+  title: Welcome to the team
+  text: "Press **Start**. The bot shows you one thing to do.\nDo it, and it shows you the next.\nThat's all you need to know."
+  small: "Stuck? Write in {#crew_room}. Something really bad? Press **Emergency** on your desk."
 
 agreement:
-  title: Crew Agreement
-  version: 1          # raise it after changing a promise: everyone signs the new one (the Mentor walks them through)
-  intro: "5 promises every staff member makes."
+  title: Our promises
+  version: 2          # raise it after changing a promise: everyone says yes to the new ones (1 was the Crew Agreement)
+  changed: "We changed how staff works, and our promises too. Same team, simpler rules."
   sections:
-    - ["Confidential", "Nothing from Staff HQ leaves Staff HQ. No screenshots, no leaks."]
-    - ["Respect", "Calm and fair with players and staff, even when they aren't. As staff, you speak for the game."]
-    - ["Staff powers", "Only for the job. Never for you, your friends or a grudge. Involved? Pass it on."]
-    - ["Talking to players", "Only through the bot's tickets and cards. Never ask for a password. Staff never need one."]
-    - ["Your commitment", "Meet your team's weekly goals, take leave when you need it, raise problems one step up. Keep DMs from this server on."]
-  done: "Thanks! Your team's channels are open. Next: your team's chapter in {#handbook}."
-  already: "You agreed on {date}. Your channels are open."
+    - ["Secret stays secret", "Nothing from Staff HQ, tickets or the test game leaves them. No screenshots, no leaks. Your parents may always know what you do here."]
+    - ["Kind and honest", "Be kind, also to people who aren't. Never say you tested something you didn't."]
+    - ["Two names", "Big things need a second name. Never sign your own work, or a friend's."]
+    - ["Players", "Only in public channels and tickets. No DMs, calls or friend requests. Never ask for a password or private details."]
+    - ["Safe", "Staff work is never a call or a private chat. Only the bot sends you DMs about it. Somebody asks anyway? Tell Kian or Dalz."]
+    - ["Your time", "Finish a task on 3 days a week. Press **I'm away** when life is busy. Keep DMs from this server on."]
 
-# One guide card per channel ({#key} links work here too). what / who / todo, one short line each.
+# One line per department and rank: "You're in. QA Trainee. Test fixes with your buddy."
+jobs:
+  qa:
+    trainee: Test fixes with your buddy.
+    junior: Test fixes, prove bugs, try new things before players get them.
+    senior: Check the tests of others and sign them. Test the hard ones yourself.
+    head: The team tests everything in time.
+  support:
+    trainee: Answer tickets and questions with your buddy.
+    junior: Tickets, questions in the chat, and ideas.
+    senior: Sign long time-outs and new answers. Help with the hard tickets.
+    head: Every player gets an answer. You sign bans.
+  media:
+    trainee: Write patch notes and make clips with your buddy.
+    junior: Patch notes, clips, pictures and creators.
+    senior: Check what others made and sign it. Then it goes out.
+    head: Everyone knows about every update. You sign pings and creators.
+
+# What is new with a rank, on the card somebody gets when they move up.
+powers:
+  trainee:
+    - "Your buddy shows you the job and looks at your first tasks."
+    - "Ask anything. Nobody expects you to know it yet."
+  junior:
+    - "You work on your own now."
+    - "Big things you hand in get a second name from a Senior."
+    - "Your desk shows the way to Senior."
+  senior:
+    - "You sign the work of others. It waits on your desk, and it counts for your week."
+    - "Never your own work, never a friend's."
+    - "You can be a buddy now. The bot tells you when a Trainee is yours."
+  head:
+    - "You run the department: the work, the people, the next update."
+    - "What waits for your name is always first on your desk."
+    - "Somebody has to leave? You ask, Kian or Dalz signs."
+    - "Your people, hiring, training and quiz: press **More**."
+  ops:
+    - "You help every department, and you sign like a Head."
+    - "What waits for your name is always first on your desk."
+    - "Your people, hiring, training and quiz: press **More**."
+
+# Guide cards. Only where a channel doesn't explain itself.
 guides:
-  crew_notices:
-    title: About this channel
-    what: "News for all staff: promotions, Staff of the Week, new weekly goals."
-    who: "Only the bot and Kian post."
-    todo: "Read it. Your own things come by DM."
-  crew_room:
-    title: About this channel
-    what: "The staff room."
-    who: "Everyone on staff."
-    todo: "Ask, share, say hi. Player info stays in tickets."
-  qa_leads:
-    title: About this channel
-    what: "QA leaders' cards: approvals, hiring, the Monday crew report."
-    who: "QA Supervisors and the Head of QA."
-    todo: "Answer the cards. Plan test sessions. Heads: **Team Settings** below."
-    plan_session: true
-    settings: qa
-  support_leads:
-    title: About this channel
-    what: "Support leaders' cards: approvals, hiring, low ratings, the Monday crew report."
-    who: "Support Supervisors and the Head of Support."
-    todo: "Answer the cards. Heads: **Team Settings** below."
-    settings: support
-  media_leads:
-    title: About this channel
-    what: "Content leaders' cards: approvals, hiring, the Monday crew report."
-    who: "Content Supervisors and the Head of Content."
-    todo: "Answer the cards. Submissions are approved in {#media_desk}. Heads: **Team Settings** below."
-    settings: media
-  control_tower:
-    title: How the Control Tower works
-    what: "Live safety incidents in the main server, one card each."
-    who: "Support and Management. SEV means how serious: SEV-1 is the worst, SEV-3 the smallest. Juniors take SEV-3. Seniors take SEV-1 and SEV-2."
-    todo: "**Claim**, act, **Resolve** with one line. Solved cards tidy away; `/records` keeps them."
-  ops_log:
-    title: About this channel
-    what: "Every staff and bot action, in order. Nothing is deleted."
-    who: "Management and Kian."
-    todo: "Check who did what. Spot a mistake? Raise it."
-  member_log:
-    title: About this channel
-    what: "Deleted and edited messages in the main server, joins and leaves."
-    who: "Support and Management."
-    todo: "Check reports with it. Never share it."
   management:
-    title: About this channel
-    what: "Where the people who run the teams plan together."
-    who: "Heads, the Ops Manager and Kian."
-    todo: "Cross-team talk. Team Settings changes land here. **Records** below."
+    title: The room for everyone who leads
+    text: "Talk about big decisions here.\nWhat you must sign is on your desk. Need to look something up? Pick it below."
     records: true
-  dev_desk:
-    title: How the Dev Desk works
-    what: "Every bug and idea for the game. Items arrive by themselves."
-    who: "Kian and Dalz."
-    todo: "**Next bug** hands you one. **Ready for update** sends the fix to QA: {#test_board}."
-  test_board:
-    title: How the test board works
-    what: "Every fix that waits for a test. They arrive by themselves from the developers."
-    who: "The QA team."
-    todo: "**Test a fix**, try it in the game, then **It works** or **Still broken**."
 
-# Pinned "how this works" posts in forums that have no queue card of their own.
+# The pinned post on top of a forum: what happens there, in three steps.
 forum_guides:
   media_desk:
-    title: How the content desk works
+    title: How this works
     sections:
-      - ["Send", "Post it on your account, then **Submit content** and paste the link."]
-      - ["Next", "A Supervisor approves it. Then the bot shares it in #socials in the main server.\nNot approved? They DM you why.\nSending counts as an active day."]
+      - ["1. Make it", "Press **Start**. The bot gives you a task."]
+      - ["2. Hand it in", "Your clip, picture or text gets its own post here."]
+      - ["3. A Senior signs", "Then the bot posts it in the main server."]
   staff_files:
-    title: How staff files work
+    title: How private tickets work
     sections:
-      - ["What", "One post per staff member: Notes, Warnings, leave, seat changes."]
-      - ["Who", "Kian only. Heads use `/records`."]
+      - ["What", "Tickets about somebody on staff, and tickets about danger. Only Kian and Dalz see them."]
+      - ["Answer", "Write in the post. The player gets it. A line that starts with // stays here."]
+      - ["Danger", "The bot sends the emergency numbers at once, and both of you get a message."]
   dev_board:
     title: How the dev board works
     sections:
@@ -107,61 +89,3 @@ forum_guides:
       - ["You", "Press the buttons on a post. Delete one you don't need: it closes."]
       - ["Tools", "- **Edit**: rewrite it.\n- **Merge**: two reports of one bug become one.\n- **Split**: one report with two bugs becomes two.\n- **Copy brief**: the item as plain text."]
       - ["Fixed", "**Ready for update** sends the fix to QA. Their result shows on the post."]
-
-# One worked example per forum, posted as the 2nd message inside its pinned how-to post (one pin per forum, so it
-# never sinks). thread = the kv key that holds that how-to post's id. Made-up content, clearly an example.
-examples:
-  qa_bugs:
-    thread: qa_guide_thread
-    title: "Example: a perfect bug report"
-    intro: Made up, so you can copy the shape. Yours comes from the Log a bug form.
-    sections:
-      - ["Title", "A320 cargo door stays open after landing at La Palma"]
-      - ["Steps", "1. Spawn an A320 at any La Palma gate.\n2. Fly a circuit and land on runway 01.\n3. At the gate, open the cargo door from the ground crew menu, then press Close."]
-      - ["What happens / what should happen", "Close does nothing: the door stays open until you respawn. It should close like at every other airport."]
-      - ["Device + how often", "PC · every time (3 of 3 tries)"]
-      - ["Proof", "A 20-second clip, added as a reply right after posting."]
-  help_desk:
-    thread: desk_help_desk
-    title: "Example: a good ticket reply"
-    intro: Made up. The shape works for every ticket.
-    sections:
-      - ["The player wrote", "\"i bought the 737 gamepass but i dont have it\""]
-      - ["A good reply", "Hi! Sorry about that, let's sort it out. Could you send a screenshot of the purchase from your Roblox transaction history, and your Roblox username? Then I'll check it right away."]
-      - ["Why it's good", "Friendly, no blame, one clear ask, says what happens next. Never ask for a password or login."]
-      - ["Then", "Waiting on them? The ticket shows Waiting. Solved? Press **Close** and pick how it was solved."]
-  reports:
-    thread: desk_reports
-    title: "Example: a good report decision"
-    intro: Made up. Every report goes through the same 3 steps.
-    sections:
-      - ["The report", "\"This person keeps pinging everyone in #general\" + 3 screenshots."]
-      - ["1. Check", "The screenshots match {#member_log} (deleted messages show there). It's 6 pings in 2 minutes."]
-      - ["2. Act", "Timeout 1 hour. Reason: *Spam pings in #general, 6 in 2 min (report 0012)*."]
-      - ["3. Close", "Note: *Checked the chat log, timed out 1 h.* The reporter gets a thank-you by the bot."]
-  appeals:
-    thread: desk_appeals
-    title: "Example: a good appeal decision"
-    intro: Made up. Never decide an appeal about a punishment you gave yourself.
-    sections:
-      - ["The appeal", "\"I was banned for spamming links but my account was hacked.\""]
-      - ["Check", "{#ops_log} shows the ban and its reason. The links match a hacked-account pattern, and they say 2-step verification is on now."]
-      - ["Decide", "**Accept**: unban. Note: *Hacked-account link spam; account secured. Unbanned.* Not sure? Raise it to your Head first."]
-  dev_board:
-    thread: "guide:dev_board"
-    title: "Example: a good dev item"
-    intro: Made up. Items come from tickets, QA and Raise it, already in this shape.
-    sections:
-      - ["Title", "Pushback tug gets stuck after a full pushback (B737, La Palma)"]
-      - ["Steps", "1. B737 at gate 3.\n2. Request pushback, let it finish.\n3. The tug stays attached; Disconnect does nothing."]
-      - ["Reports", "4 tickets + QA-12 (reproduced by 2 testers)."]
-      - ["Priority", "**P2** (next update): many players hit it, and respawning is a workaround."]
-  media_desk:
-    thread: "guide:media_desk"
-    title: "Example: a good submission"
-    intro: Made up. Submit content asks for exactly this.
-    sections:
-      - ["Link", "Your post, already live on your own account."]
-      - ["Note", "15 s short: pushback and takeoff at sunset, with the new lights from Saturday's update."]
-      - ["Where", "TikTok"]
-      - ["Why it's good", "Live already, shows the newest update, one clear idea, nothing from test builds or Staff HQ."]

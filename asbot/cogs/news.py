@@ -4,7 +4,7 @@ from __future__ import annotations
 import discord
 from discord.ext import commands, tasks
 
-from .. import db
+from .. import crew, db, signoff
 from ..core import channel, embed, game_stats, guarded, log, log_staff, role
 from ..ui import BAD, BRAND, GOOD, WAIT
 
@@ -29,53 +29,65 @@ def all_issues() -> list[str]:
     return status().get("issues", []) + [i for i in auto if i not in status().get("issues", [])]
 
 
-class AnnounceModal(discord.ui.Modal, title="New announcement"):
-    head = discord.ui.TextInput(label="Title", max_length=200)
-    body = discord.ui.TextInput(label="Message", style=discord.TextStyle.paragraph, max_length=4000)
-    image = discord.ui.TextInput(label="Image link (optional)", required=False, max_length=500)
+def may_ping(uid: int) -> bool:
+    """A ping for everyone: Kian and Dalz alone, and the Head of Media & Communications. All others get a signature first."""
+    from . import hq as hqmod
+    s = crew.get(uid)
+    return hqmod.is_boss(uid) or bool(s and s.status == "active" and s.rank == "head" and s.team == "media")
 
-    def __init__(self, target: discord.TextChannel, ping: discord.Role | None, title: str = "", body: str = ""):
-        super().__init__()
-        self.target, self.ping = target, ping
-        self.head.default = title[:200] or None
-        self.body.default = body[:4000] or None
+
+def post_embed(title: str, body: str, image: str, by: str) -> discord.Embed:
+    e = embed(title, body)
+    if (image or "").startswith("http"):
+        e.set_image(url=image)
+    e.set_footer(text=f"Posted by {by}")
+    return e
+
+
+class AnnounceModal(discord.ui.Modal, title="New announcement"):
+    def __init__(self, where: str, ping: str):
+        super().__init__(timeout=1800)
+        self.where, self.ping = where, ping
+        self.head = discord.ui.TextInput(max_length=200)
+        self.body = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=4000)
+        self.image = discord.ui.TextInput(required=False, max_length=500)
+        self.add_item(discord.ui.Label(text="Title", component=self.head))
+        self.add_item(discord.ui.Label(text="Message", component=self.body))
+        self.add_item(discord.ui.Label(text="Link to a picture", component=self.image, description="You can leave this empty."))
 
     async def on_submit(self, interaction: discord.Interaction):
-        e = embed(self.head.value, self.body.value)
-        if self.image.value.startswith("http"):
-            e.set_image(url=self.image.value)
-        e.set_footer(text=f"Posted by {interaction.user.display_name}")
-        v = ConfirmPost(self.target, self.ping, e)
-        where = f"{self.target.mention}" + (f" and ping {self.ping.mention}" if self.ping else "")
-        await interaction.response.send_message(f"Preview. This will post in {where}:", embed=e, view=v,
-                                                ephemeral=True)
+        data = {"where": self.where, "ping": self.ping, "head": self.head.value, "body": self.body.value, "image": self.image.value}
+        alone = not PINGS.get(self.ping) or may_ping(interaction.user.id)
+        where = f"#{self.where}" + (f", and it pings {self.ping}" if PINGS.get(self.ping) else "")
+        await interaction.response.send_message(
+            f"This goes in **{where}**." + ("" if alone else "\nIt pings people, so the Head of Media & Communications signs it first."),
+            embed=post_embed(data["head"], data["body"], data["image"], interaction.user.display_name),
+            view=ConfirmPost(data, alone), ephemeral=True)
 
 
 class ConfirmPost(discord.ui.View):
-    def __init__(self, target, ping, e):
+    def __init__(self, data: dict, alone: bool):
         super().__init__(timeout=600)
-        self.target, self.ping, self.e = target, ping, e
+        self.data, self.alone = data, alone
         self.done = False   # a second click (or a click while posting) does nothing
+        self.post.label = "Post it" if alone else "Hand it in"
 
-    @discord.ui.button(label="Post it", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Post it", style=discord.ButtonStyle.primary)
     async def post(self, interaction: discord.Interaction, _):
         if self.done:
             return await interaction.response.defer()
         self.done = True
         self.stop()
-        await interaction.response.edit_message(content="Posting...", embed=None, view=None)
-        try:
-            msg = await self.target.send(content=self.ping.mention if self.ping else None, embed=self.e,
-                                         allowed_mentions=discord.AllowedMentions(roles=[self.ping] if self.ping else []))
-        except discord.HTTPException as err:
-            return await interaction.edit_original_response(content=f"Couldn't post: {err.text or err}")
-        if self.target.is_news():
-            try:
-                await msg.publish()
-            except discord.HTTPException:
-                pass
-        await interaction.edit_original_response(content=f"Posted: {msg.jump_url}")
-        await log_staff(interaction.guild, f"{interaction.user.mention} posted in {self.target.mention}", kind="Bot")
+        u, d = interaction.user, self.data
+        if not self.alone:
+            signoff.add("ping", f"ping:{u.id}:{int(db.now())}", u.id, d["head"], f"In **#{d['where']}**. It pings **{d['ping']}**.\n"
+                        + "\n".join("> " + x for x in d["body"][:1400].splitlines()), team="media", extra=d)
+            return await interaction.response.edit_message(content="Handed in. It goes out when it's signed.", embed=None, view=None)
+        await interaction.response.edit_message(content="One moment.", embed=None, view=None)
+        url, why = await interaction.client.get_cog("News").send_post(d, u.display_name)
+        await interaction.edit_original_response(content=f"Posted: {url}" if url else f"It didn't work. {why}")
+        if url:
+            await log_staff(interaction.guild, f"{u.mention} posted in **#{d['where']}**", kind="Bot")
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, _):
@@ -83,7 +95,7 @@ class ConfirmPost(discord.ui.View):
             return await interaction.response.defer()
         self.done = True
         self.stop()
-        await interaction.response.edit_message(content="Cancelled.", embed=None, view=None)
+        await interaction.response.edit_message(content="Nothing was posted.", embed=None, view=None)
 
 
 class News(commands.Cog):
@@ -100,11 +112,38 @@ class News(commands.Cog):
         return self.bot.get_guild(self.bot.guild_id)
 
     async def start_announce(self, interaction: discord.Interaction, where: str, ping: str = "none"):
-        target = channel(interaction.guild, TARGETS[where])
+        if channel(interaction.guild, TARGETS[where]) is None:
+            return await interaction.response.send_message("The bot can't find that channel.", ephemeral=True)
+        await interaction.response.send_modal(AnnounceModal(where, ping))
+
+    async def send_post(self, d: dict, by: str) -> tuple[str | None, str]:
+        """Post an announcement. Returns (its link or None, why not)."""
+        g = self.guild
+        target = channel(g, TARGETS[d["where"]]) if g else None
         if target is None:
-            return await interaction.response.send_message("That channel isn't set up.", ephemeral=True)
-        r = role(interaction.guild, PINGS[ping]) if PINGS.get(ping) else None
-        await interaction.response.send_modal(AnnounceModal(target, r))
+            return None, "The bot can't find that channel."
+        ping = role(g, PINGS[d["ping"]]) if PINGS.get(d["ping"]) else None
+        try:
+            msg = await target.send(content=ping.mention if ping else None, embed=post_embed(d["head"], d["body"], d.get("image") or "", by),
+                                    allowed_mentions=discord.AllowedMentions(roles=[ping] if ping else []))
+        except discord.HTTPException as err:
+            return None, str(err.text or err)
+        if target.is_news():
+            try:
+                await msg.publish()
+            except discord.HTTPException:
+                pass
+        return msg.jump_url, ""
+
+    async def signed_ping(self, row, by: int) -> str | None:
+        """The Head of Media & Communications said yes: the bot posts it."""
+        d = signoff.data(row)
+        u = self.bot.get_user(row["maker"])
+        url, why = await self.send_post(d, u.display_name if u else "the team")
+        if url is None:
+            return f"Signed, but the bot couldn't post it: {why}"
+        await log_staff(self.guild, f"<@{row['maker']}> posted in **#{d['where']}**, signed by <@{by}>", kind="Bot")
+        return f"It's out: {url}"
 
     async def set_state(self, state: str):
         s = status()

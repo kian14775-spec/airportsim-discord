@@ -1,11 +1,12 @@
-"""Staff HQ #bug-reports (step 5a): one post per bug with a card that says what to press. Rules: asbot/qa.py.
+"""Staff HQ #bug-reports: one post per bug, with one card that says what to press. Rules: asbot/qa.py.
 
-- Testers make a post in #bug-reports (or press **Log a bug** on the pinned guide); support staff press **Send to QA**
-  on a player's bug ticket; `/qa import` copies the open bugs from the old QA server once (reporter kept).
-- Card buttons: I can reproduce · Can't reproduce · Duplicate · Confirm (Senior QA+, picks S1-S4 -> a Dev Desk item,
-  P = S, S1 = instant DM to the devs) · after the fix: Fixed for me · Still broken.
-- The Dev Desk drives Fixed: an item marked Ready / Shipped makes its bugs Fixed and pings the testers to re-test;
-  Won't fix closes them. Every reporter (players too) gets the Dev Desk's "fixed" DM on update day.
+The road (two names on every bug):
+    A tester reports it (form or a post), Support sends a player's bug from a ticket (**Send to QA**).
+    Another tester tries it: **It happens for me too** (and how bad it is) or **Not for me**.
+    A Senior signs (asbot/cogs/signoff.py): it goes to the developers. A 1 (the game breaks) goes to them at once.
+    Fixed: it waits on #test-board like every fix. Tested and signed: done.
+The Dev Desk drives Fixed: an item marked Ready / Shipped makes its bugs Fixed; Won't fix closes them. Every reporter
+(players too) gets the Dev Desk's "fixed" DM on update day. `/qa import` copies the old QA server's open bugs once.
 """
 from __future__ import annotations
 
@@ -16,22 +17,19 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, devboard as dv, devdraft, devgate, points, qa, retest, ui
+from .. import cards, crew, db, devboard as dv, devdraft, devgate, qa, retest, signoff, ui
 from ..core import cfg, channel, guarded, log, main_guild_id
 from . import hq as hqmod
 
 NONE = discord.AllowedMentions.none()
 SKIP_TAGS = {"Fixed", "Duplicate", "Rejected", "Cannot reproduce"}   # old QA server posts that are done
-HINT = {"new": "Testers: try this bug in the game. If it happens to you too, press **I can reproduce**. If not, press "
-               "**Can't reproduce**. When {need} testers say it happens (the reporter does not count), the bug is "
-               "marked Reproduced.",
-        "reproduced": "Senior QA and up: press **Confirm**, pick how bad it is, and it goes to the devs.",
-        "needs_info": "{cant} testers couldn't make it happen. Reporter: add steps or a clip in this post. "
-                      "Closes by itself {when} unless someone can reproduce it.",
-        "devs": "With the devs. You re-test it when they've fixed it.",
-        "fixed": "The devs fixed it. Test it on the newest build, then press one.",
-        "verified": "Fixed and re-tested. Thanks, everyone!",
-        "dup": "Same bug as {orig}. Closed.",
+HINT = {"new": "Try it in the game. Then press one.",
+        "reproduced": "It's real. A Senior signs it, then the developers get it.",
+        "needs_info": "{cant} testers couldn't make it happen. Add better steps or a clip. It closes {when} by itself.",
+        "devs": "The developers have it now.",
+        "fixed": "The developers fixed it. Test it, then press one.",
+        "verified": "Fixed, tested and signed.",
+        "dup": "The same bug as {orig}.",
         "closed": "Closed. {note}"}
 
 
@@ -68,47 +66,35 @@ def dev_link(r) -> str | None:
 
 
 def card_view(r) -> cards.CardView:
+    """What to do with this bug: one line, and the buttons that fit right now."""
     st, s = r["state"], qa.settings()
     rep, nor = qa.jl(r["repro"]), qa.jl(r["norepro"])
-    head = f"**Status:** {qa.STATES[st]}" + (f"\n**How bad:** {qa.SEVERITY[r['severity']]}" if r["severity"] else "")
-    lines = [head, f"**Reported by:** {people(qa.jl(r['reporters'])) or 'unknown'}", f"**Came from:** {source_text(r)}"]
-    if rep or nor:
-        lines.append(f"**Can reproduce:** {people(rep) or 'nobody yet'}" + (f"\n**Can't reproduce:** {people(nor)}" if nor else ""))
-    if r["dev_item"]:
-        lines.append(f"**Dev Desk:** {dv.code(r['dev_item'])}")
     when = f"<t:{int(r['state_at'] + s['needs_info_days'] * 86400)}:R>"
-    hint = HINT[st].format(need=s["repro_needed"], cant=len(nor), when=when,
-                           orig=qa.code(r["dup_of"]) if r["dup_of"] else "another bug", note=r["note"] or "")
-    parts = [cards.title(f"{qa.code(r['id'])} · {r['title']}"), cards.text("\n".join(lines)), cards.small(hint)]
-    if st in qa.VOTING:
-        parts.append(cards.row(QAButton("yes", r["id"]), QAButton("no", r["id"]), QAButton("dup", r["id"]),
-                               QAButton("ok", r["id"])))
+    hint = HINT[st].format(cant=len(nor), when=when, orig=qa.code(r["dup_of"]) if r["dup_of"] else "another bug",
+                           note=r["note"] or "")
+    small = [f"Happens for {people(rep)}" if rep else "", f"Not for {people(nor)}" if nor else "",
+             f"How bad: {qa.SEVERITY[r['severity']]}" if r["severity"] else ""]
+    parts = [cards.title(f"{qa.code(r['id'])} {r['title']}", hint)]
+    if any(small):
+        parts.append(cards.small("\n-# ".join(x for x in small if x)))
+    if st in ("new", "needs_info"):
+        parts.append(cards.row(QAButton("yes", r["id"]), QAButton("no", r["id"]), QAButton("dup", r["id"])))
+    elif st == "reproduced":
+        parts.append(cards.row(QAButton("ok", r["id"]), QAButton("dup", r["id"])))
     elif st == "fixed":
         parts.append(cards.row(QAButton("works", r["id"]), QAButton("broken", r["id"])))
-    if st in ("devs", "fixed") and dev_link(r):
-        parts.append(cards.row(discord.ui.Button(label=f"Open {dv.code(r['dev_item'])}", url=dev_link(r))))
-    return cards.CardView(cards.container(*parts, accent=ui.SLATE))
+    return cards.CardView(cards.container(*parts))
 
 
 def guide_view() -> cards.CardView:
-    s = qa.settings()
+    """The pinned post in #bug-reports: how a bug goes from new to fixed."""
     return cards.CardView(cards.container(
-        cards.title("How to report a bug", "One bug = one post. Press **Report a bug**: the form asks for everything "
-                    "the devs need."),
-        cards.section("A good report", "- **One bug** per report.\n- The **steps** in order.\n"
-                      "- What **happened** and what **should** have happened.\n- Your **device**.\n"
-                      "- **How often** it happens.\n- A **clip** or screenshot if you can."),
-        cards.section("Then", f"**Test others' bugs:** try the bug yourself. It happened to you too? Press "
-                      f"**I can reproduce**. It did not? Press **Can't reproduce**.\n"
-                      f"When {s['repro_needed']} testers could repeat it (never the reporter), the bug is "
-                      f"**Reproduced**.\n"
-                      f"**Senior QA and up** confirm it and pick how bad it is: S1 (the worst) to S4 (it only looks "
-                      f"wrong). That sends it to the developers.\n"
-                      f"**Re-test fixes:** when it's fixed you get a ping. Press **Fixed for me** or **Still broken**. "
-                      f"Every fix that waits for a test is on the test board."),
-        cards.small("Exploits: report them here and pick the worst severity. Never post them in a public channel. "
-                    "The whole QA guide is in the handbook."),
-        cards.row(LogButton(), _help("hb_qa")), accent=ui.SLATE))
+        cards.title("How bugs work", "Found one? Press **Report a bug**. The form asks for everything."),
+        cards.section("1. New", "Somebody else makes it happen again."),
+        cards.section("2. Real", "A Senior signs it. Then the developers get it."),
+        cards.section("3. Fixed", "Somebody tests the fix, and a Senior signs that it's gone."),
+        cards.row(LogButton(), _help("hb_qa_bug")),
+        cards.small("A way to cheat? Never post it here. Press **Emergency** on your desk.")))
 
 
 # ---------- buttons + forms ----------
@@ -119,12 +105,12 @@ def _help(topic: str):
     return HelpButton(topic)
 
 class QAButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qab:(?P<act>[a-z]+):(?P<id>\d+)"):
-    LABELS = {"yes": ("I can reproduce", discord.ButtonStyle.success),
-              "no": ("Can't reproduce", discord.ButtonStyle.secondary),
-              "dup": ("Duplicate", discord.ButtonStyle.secondary),
-              "ok": ("Confirm", discord.ButtonStyle.primary),
-              "works": ("Fixed for me", discord.ButtonStyle.success),
-              "broken": ("Still broken", discord.ButtonStyle.danger)}
+    LABELS = {"yes": ("It happens for me too", discord.ButtonStyle.primary),
+              "no": ("Not for me", discord.ButtonStyle.secondary),
+              "dup": ("Same as another", discord.ButtonStyle.secondary),
+              "ok": ("Sign", discord.ButtonStyle.primary),
+              "works": ("It works", discord.ButtonStyle.primary),
+              "broken": ("Still broken", discord.ButtonStyle.secondary)}
 
     def __init__(self, act: str, bid: int):
         label, style = self.LABELS[act]
@@ -142,24 +128,24 @@ class QAButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qab:(
         if r is None:
             return await interaction.response.send_message("This bug isn't tracked any more.", ephemeral=True)
         if lv < 1:
-            return await interaction.response.send_message("These buttons are for the QA team.", ephemeral=True)
-        if self.act in ("yes", "no"):   # v4: a vote needs a one-line note (no proof-free clicks)
+            return await interaction.response.send_message("These buttons are for Quality Assurance.", ephemeral=True)
+        if self.act in ("yes", "no"):   # a vote needs a one-line note (no proof-free clicks)
             if r["state"] not in qa.VOTING:
-                return await interaction.response.send_message("This bug isn't open for testing.", ephemeral=True)
-            return await interaction.response.send_modal(VoteModal(self.bid, self.act == "yes"))
+                return await interaction.response.send_message("This bug isn't open for testing (any more).", ephemeral=True)
+            if interaction.user.id in qa.jl(r["reporters"]):
+                return await interaction.response.send_message("You reported this one, so someone else tries it.",
+                                                               ephemeral=True)
+            return await interaction.response.send_modal(VoteModal(self.bid, self.act == "yes", interaction.user.id))
         if self.act == "dup":
             if r["state"] not in qa.VOTING:
                 return await interaction.response.send_message("This bug isn't open.", ephemeral=True)
             return await interaction.response.send_modal(DupModal(self.bid))
-        if self.act == "ok":
-            block = qa.confirm_block(r, lv, db.now())
-            if block:
-                return await interaction.response.send_message(block, ephemeral=True)
-            v = discord.ui.View(timeout=600)
-            for n in qa.SEVERITY:
-                v.add_item(SevButton(self.bid, n))
-            text = "How bad is it?\n" + "\n".join(f"**{v_}**" for v_ in qa.SEVERITY.values())
-            return await interaction.response.send_message(text, view=v, ephemeral=True)
+        if self.act == "ok":            # **Sign** on the card: the same signing card as on My Desk
+            row = signoff.open_for("bug_real", f"bug:{self.bid}")
+            if row is None:
+                return await interaction.response.send_message("Nothing to sign here yet. Someone has to try it first.",
+                                                               ephemeral=True)
+            return await interaction.client.get_cog("Signing").open_one(interaction, row["id"])
         item = dv.get(r["dev_item"]) if r["dev_item"] else None
         block = qa.verify_block(r, uid, lv, item["owner"] if item else None)
         if block:
@@ -168,55 +154,61 @@ class QAButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qab:(
         if rt is not None and item is not None and item["status"] in retest.TESTABLE and retest.wanted(item):
             return await rt.ask(interaction, item, self.act == "works")   # one road for every test of a fix
         qa.verify(self.bid, uid, self.act == "works")
-        crew.work(uid, "qa", f"qa:{self.bid}:verify:{uid}")
-        await interaction.response.send_message("Thanks for re-testing!", ephemeral=True)
+        crew.work(uid, "prove", f"qa:{self.bid}:verify:{uid}")
+        await interaction.response.send_message("Saved. Thank you.", ephemeral=True)
         await cog.after_verify(self.bid, uid, self.act == "works")
 
 
-class VoteModal(discord.ui.Modal, title="What did you try?"):
-    note = discord.ui.TextInput(label="Device + what you did", min_length=10, max_length=200,
-                                placeholder="PC, A320 at La Palma gate 3, closed the cargo door twice")
+class VoteModal(discord.ui.Modal):
+    """It happens for me too (and how bad it is) / Not for me: both need one line about what they did."""
 
-    def __init__(self, bid: int, yes: bool):
-        super().__init__(title="I can reproduce" if yes else "Can't reproduce")
+    def __init__(self, bid: int, yes: bool, uid: int = 0):
+        super().__init__(title="It happens for me too" if yes else "Not for me", timeout=1800)
         self.bid, self.yes = bid, yes
+        self.bad = None
+        if yes:
+            self.bad = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=v, value=str(k))
+                                                      for k, v in qa.SEVERITY.items()])
+            self.add_item(discord.ui.Label(text="How bad is it?", component=self.bad))
+        self.note = discord.ui.TextInput(min_length=10, max_length=300, style=discord.TextStyle.paragraph,
+                                         placeholder="PC, A320 at La Palma gate 3. Closed the cargo door 3 times: 3 of 3.")
+        self.add_item(discord.ui.Label(text="What did you do, and what did you see?",
+                                       description="Say your device, the plane and how often.", component=self.note))
+        self.proof = discord.ui.FileUpload(required=False, max_values=2)
+        self.add_item(discord.ui.Label(text="Picture or clip (if you have one)", component=self.proof))
 
     async def on_submit(self, interaction: discord.Interaction):
         cog: QA = interaction.client.get_cog("QA")
         uid = interaction.user.id
+        await cards.wait(interaction)
         err, _ = qa.vote(self.bid, uid, self.yes)
         if err:
-            return await interaction.response.send_message(err, ephemeral=True)
-        qa.log(self.bid, f"note: {str(self.note).strip()[:200]}", uid)
-        crew.work(uid, "qa", f"qa:{self.bid}:vote:{uid}")
-        await interaction.response.send_message(
-            "Thanks for testing! Miles come when the bug's result matches your check.", ephemeral=True)
+            return await cog.back_to_desk(interaction, err)
+        note = " ".join(str(self.note).split())[:300]
+        qa.log(self.bid, f"note: {note}", uid)
+        crew.work(uid, "prove", f"qa:{self.bid}:vote:{uid}")
+        files = await got_files(self.proof)
+        await cog.say_in_post(self.bid, f"<@{uid}>: {'it happens for me too' if self.yes else 'not for me'}.\n> {note}", files)
+        text = "Saved. Thank you."
+        if self.yes:
+            text = await cog.it_happens(self.bid, interaction.user, int(self.bad.value or 3), note)
         await cog.refresh(self.bid)
+        await cog.back_to_desk(interaction, text)
 
 
-class SevButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qas:(?P<id>\d+):(?P<s>[1-4])"):
-    def __init__(self, bid: int, sev: int):
-        super().__init__(discord.ui.Button(label=f"S{sev}", custom_id=f"asbot:qas:{bid}:{sev}",
-                                           style=discord.ButtonStyle.danger if sev == 1 else
-                                           discord.ButtonStyle.secondary))
-        self.bid, self.sev = bid, sev
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["id"]), int(match["s"]))
-
-    async def callback(self, interaction: discord.Interaction):
-        cog: QA = interaction.client.get_cog("QA")
-        block = qa.confirm_block(qa.get(self.bid), level(interaction.user.id), db.now())
-        if block:
-            return await interaction.response.edit_message(content=block, view=None)
-        await interaction.response.edit_message(content="Sending it to the devs...", view=None)
-        text = await cog.confirm(self.bid, self.sev, interaction.user)
-        await interaction.edit_original_response(content=text)
+async def got_files(field, most: int = 2) -> list:
+    out = []
+    for a in list(field.values or [])[:most]:
+        try:
+            if a.size <= 10 * 1024 * 1024:
+                out.append(await a.to_file())
+        except (discord.HTTPException, AttributeError) as e:
+            log.warning("bug file: %s", e)
+    return out
 
 
-class DupModal(discord.ui.Modal, title="Duplicate of which bug?"):
-    other = discord.ui.TextInput(label="The original bug's number", placeholder="QA-12", max_length=12)
+class DupModal(discord.ui.Modal, title="Same as which bug?"):
+    other = discord.ui.TextInput(label="The number of the first one", placeholder="QA-12", max_length=12)
 
     def __init__(self, bid: int):
         super().__init__()
@@ -248,10 +240,10 @@ class LogModal(discord.ui.Modal, title="Report a bug"):
     def __init__(self, session_id: int | None = None):
         super().__init__()
         self.session_id = session_id   # logged from a test session thread (counts in that session's debrief)
-        self.what = discord.ui.TextInput(label="What's broken? (short title)", max_length=90,
+        self.what = discord.ui.TextInput(label="What is broken?", max_length=90,
                                          placeholder="Cargo door won't close at La Palma stand 4")
         self.steps = discord.ui.TextInput(
-            label="Steps, what happened, what should happen", style=discord.TextStyle.paragraph, min_length=15,
+            label="The steps, and what you saw", style=discord.TextStyle.paragraph, min_length=15,
             max_length=1500, placeholder="1. Land the A320 at La Palma\n2. Open the cargo door at stand 4\n"
                                          "Happened: it won't close\nShould: it closes when I press Close")
         self.device = discord.ui.Select(options=[discord.SelectOption(label=d) for d in DEVICES])
@@ -261,27 +253,21 @@ class LogModal(discord.ui.Modal, title="Report a bug"):
         self.add_item(self.steps)
         self.add_item(discord.ui.Label(text="Device", component=self.device))
         self.add_item(discord.ui.Label(text="How often does it happen?", component=self.often))
-        self.add_item(discord.ui.Label(text="Screenshot or clip (optional)", component=self.proof,
-                                       description="Up to 3 files. A clip helps the most."))
+        self.add_item(discord.ui.Label(text="Picture or clip (if you have one)", component=self.proof,
+                                       description="A clip helps the most."))
 
     async def on_submit(self, interaction: discord.Interaction):
         cog: QA = interaction.client.get_cog("QA")
         device = (self.device.values or ["Not said"])[0]
         often = (self.often.values or ["Not said"])[0]
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        files = []
-        for a in list(self.proof.values or [])[:3]:
-            try:
-                files.append(await a.to_file())
-            except (discord.HTTPException, AttributeError) as e:
-                log.warning("bug proof file: %s", e)
+        await cards.wait(interaction)
+        files = await got_files(self.proof, 3)
         r = qa.add(self.what.value, report_body(self.steps.value, device, often), reporter=interaction.user.id,
                    source="tester", session_id=self.session_id)
         th = await cog.post_bug(r["id"], files=files)
-        crew.work(interaction.user.id, "qa", f"qa:{r['id']}:logged")
-        await interaction.followup.send(f"Reported as {qa.code(r['id'])}" + (f": {th.mention}" if th else ".")
-                                        + ("" if files else " Add a clip or screenshot in the post if you have one."),
-                                        ephemeral=True)
+        crew.work(interaction.user.id, "bug_report", f"qa:{r['id']}:logged")
+        await cog.back_to_desk(interaction, f"Saved as {qa.code(r['id'])}" + (f": {th.mention}" if th else ".")
+                               + " Another tester tries it now.")
 
 
 def post_link(bid: int) -> str:
@@ -299,12 +285,10 @@ def ideas_link() -> str:
 def qa_gate_view(tid: int, chk: devgate.Check) -> cards.CardView:
     """What staff see when the bot does not send a ticket to QA by itself: why, and what to do instead."""
     return cards.CardView(cards.container(
-        cards.title("Not sent to QA", chk.why),
-        cards.section("QA testers only get", "- game bugs that a tester can try to repeat"),
-        cards.section("What to do", devgate.todo(chk, "Send to QA", ideas_link())),
-        cards.divider(),
+        cards.title("Is it really a bug?", chk.why),
+        cards.section("Do this", devgate.todo(chk, ideas_link())),
         cards.row(QAGateButton(tid)),
-        cards.small("Sure it is a game bug? One press sends it. The bot writes the report.")))
+        cards.small("You are sure the game is broken? Press the button, and QA gets it.")))
 
 
 class QAGateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qag:(?P<tid>\d+)"):
@@ -335,7 +319,7 @@ class LogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qalo
 
     async def callback(self, interaction: discord.Interaction):
         if level(interaction.user.id) < 1:
-            return await interaction.response.send_message("This is for the QA team.", ephemeral=True)
+            return await cards.show(interaction, cards.note("This is for Quality Assurance"))
         await interaction.response.send_modal(LogModal())
 
 
@@ -344,7 +328,7 @@ class QA(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         qa.tables()
-        bot.add_dynamic_items(QAButton, SevButton, LogButton, QAGateButton)
+        bot.add_dynamic_items(QAButton, LogButton, QAGateButton)
         self.loop.start()
 
     def cog_unload(self):
@@ -353,18 +337,76 @@ class QA(commands.Cog):
     def hq(self) -> discord.Guild | None:
         return self.bot.get_guild(hq_id()) if hq_id() else None
 
-    async def pay_votes(self, bid: int, real: bool) -> None:
-        """v4: Miles for a repro check only when it matched the result (confirmed = the yes votes were right,
-        closed as can't-reproduce = the no votes were right)."""
+    # ---------- two names ----------
+    async def back_to_desk(self, it: discord.Interaction, text: str) -> None:
+        """After a press: My Desk with the next step, in the same private card."""
+        desk = self.bot.get_cog("Desk")
+        if desk is not None:
+            return await desk.open(it, text)
+        await cards.show(it, cards.CardView(cards.container(cards.text(text))))
+
+    async def say_in_post(self, bid: int, text: str, files=()) -> None:
         r = qa.get(bid)
-        if r is None:
+        if r is None or not r["thread_id"]:
             return
-        for uid in qa.jl(r["repro"] if real else r["norepro"]):
-            user = getattr(self.bot, "get_user", lambda _u: None)(uid) or discord.Object(uid)
-            try:
-                points.award(user, "bug_confirmed", f"qabug:{bid}:{uid}", note=r["title"][:80])
-            except Exception as e:  # noqa: BLE001
-                log.warning("qa miles %s: %s", uid, e)
+        try:
+            th = self.bot.get_channel(r["thread_id"]) or await self.bot.fetch_channel(r["thread_id"])
+            await th.send(text[:1900], files=list(files), allowed_mentions=NONE)
+        except discord.HTTPException as e:
+            log.warning("qa bug %s note: %s", bid, e)
+
+    async def it_happens(self, bid: int, user: discord.abc.User, sev: int, note: str) -> str:
+        """Somebody made it happen: a Senior signs it now. (A Senior who tried a tester's bug did that already.)"""
+        r, uid = qa.get(bid), user.id
+        if r["state"] != "reproduced":
+            return "Saved. Thank you."
+        if signoff.open_for("bug_real", f"bug:{bid}") is not None:
+            return "Saved. A Senior signs it now."
+        if qa.one_press(r, uid, level(uid)):
+            return await self.confirm(bid, sev, user)
+        if sev == 1:
+            await self.confirm(bid, 1, user)            # the game breaks: the developers get it at once
+        link = f"https://discord.com/channels/{hq_id()}/{r['thread_id']}" if r["thread_id"] else None
+        signoff.add("bug_real", f"bug:{bid}", uid, f"{qa.code(bid)} {r['title']}",
+                    f"How bad: {qa.SEVERITY[sev]}\n> {note}", team="qa", link=link, skip=qa.jl(r["reporters"]),
+                    extra={"bug": bid, "sev": sev, "work": [f"qa:{bid}:vote:{uid}"], "task": f"qa:{bid}:vote:{uid}"})
+        return "Saved. It's a 1, so the developers have it already." if sev == 1 else "Saved. A Senior signs it now."
+
+    async def signed_bug_real(self, row, by: int) -> str | None:
+        """A Senior signed (cogs/signoff.py), with how bad it is."""
+        info = signoff.data(row)
+        r, sev = qa.get(info["bug"]), int(info.get("sev") or 3)
+        if r is None:
+            return None
+        if r["state"] in qa.VOTING:
+            return await self.confirm(r["id"], sev, discord.Object(by))
+        if r["dev_item"] and r["severity"] != sev:      # a 1 went out at once, and the Senior says otherwise
+            db.run("UPDATE qa_bugs SET severity=? WHERE id=?", sev, r["id"])
+            dv.set_priority(r["dev_item"], sev, by)
+            dd = self.bot.get_cog("DevDesk")
+            if dd:
+                await dd.changed(r["dev_item"])
+            await self.refresh(r["id"])
+        return None
+
+    async def back_bug_real(self, row, by: int, reason: str) -> str | None:
+        """Not clear yet: the testers try again. (**It isn't a bug** on that form closes it.)"""
+        info = signoff.data(row)
+        r = qa.get(info["bug"])
+        if r is None:
+            return None
+        if info.get("void"):
+            qa.close(r["id"], reason or "It isn't a bug.", by)
+            if r["dev_item"]:
+                dv.set_status(r["dev_item"], "wontfix", by, reason or "QA: it isn't a bug")
+                dd = self.bot.get_cog("DevDesk")
+                if dd:
+                    await dd.changed(r["dev_item"])
+        elif r["state"] in qa.VOTING:
+            qa.ask_again(r["id"], by, reason)
+        await self.say_in_post(r["id"], f"<@{by}>: {reason}")
+        await self.refresh(r["id"])
+        return None
 
     def forum(self) -> discord.ForumChannel | None:
         g = self.hq()
@@ -433,7 +475,7 @@ class QA(commands.Cog):
         except discord.HTTPException as e:
             log.warning("qa post %s: %s", thread.id, e)
         if thread.owner_id:
-            crew.work(thread.owner_id, "qa", f"qa:{r['id']}:logged")
+            crew.work(thread.owner_id, "bug_report", f"qa:{r['id']}:logged")
 
     async def confirm(self, bid: int, sev: int, by: discord.abc.User) -> str:
         r = qa.get(bid)
@@ -449,11 +491,9 @@ class QA(commands.Cog):
         have = dv.jl(item["reporters"])
         db.run("UPDATE dev_items SET reporters=? WHERE id=?", json.dumps(list(dict.fromkeys(have + reps))), item["id"])
         qa.confirm(bid, sev, by.id, item["id"])
-        crew.work(by.id, "qa", f"qa:{bid}:confirm")
-        await self.pay_votes(bid, True)
         await self.refresh(bid)
-        return (f"Confirmed as **S{sev}** and " + (f"added to {dv.code(item['id'])} (same bug)." if merged else
-                                                   f"sent to the devs as {dv.code(item['id'])}."))
+        return (f"Signed. It's the same as {dv.code(item['id'])}, so they belong together now." if merged else
+                f"Signed. The developers have it as {dv.code(item['id'])}.")
 
     async def dev_changed(self, item_id: int) -> None:
         """Called by the Dev Desk when an item changes."""
@@ -462,17 +502,6 @@ class QA(commands.Cog):
             return
         for bid in qa.dev_changed(item["status"], item_id, item["reason"]):
             await self.refresh(bid)
-            r = qa.get(bid)
-            if r["state"] == "fixed" and r["thread_id"]:
-                testers = qa.jl(r["repro"])
-                try:
-                    th = self.bot.get_channel(r["thread_id"]) or await self.bot.fetch_channel(r["thread_id"])
-                    await th.send(f"The devs fixed this. {people(testers) if testers else 'QA'}: re-test it on the "
-                                  "newest build and press **Fixed for me** or **Still broken** on the card. "
-                                  "It is on the test board too.",
-                                  allowed_mentions=discord.AllowedMentions(users=True))
-                except discord.HTTPException as e:
-                    log.warning("qa fixed ping %s: %s", bid, e)
 
     async def after_verify(self, bid: int, uid: int, works: bool, relay: bool = True) -> None:
         """A fix was re-tested. relay=False: the test board (cogs/retest.py) already did the Dev Desk side."""
@@ -485,29 +514,25 @@ class QA(commands.Cog):
                 dd = self.bot.get_cog("DevDesk")
                 if dd:
                     await dd.changed(item["id"])
-        if works:   # everyone who reproduced it gets credit now it's really fixed
-            g = self.hq()
-            for t in qa.jl(r["repro"]):
-                m = g.get_member(t) if g else None
-                if m:
-                    points.award(m, "bug_fixed", f"qafixed:{bid}:{t}", note=r["title"][:80])
 
     async def send_from_ticket(self, it: discord.Interaction, tid: int, force: bool = False) -> None:
         """The **Send to QA** press on a ticket: the bot checks it is a game bug, writes the report from what the
-        member wrote and copies their screenshots. Nobody types anything (same as Send to devs)."""
+        player wrote and copies their screenshots. Nobody types anything."""
         from . import tickets as tk
-        if not it.response.is_done():
-            await it.response.defer(ephemeral=True, thinking=True)
+        await cards.wait(it)
+
+        async def say(head: str, text: str = "", *buttons):
+            await cards.show(it, cards.note(head, text, *buttons))
         t = tk.ticket(tid)
         tk_cog = self.bot.get_cog("Tickets")
         if t is None or tk_cog is None:
-            return await it.followup.send("That ticket is gone.", ephemeral=True)
+            return await say("That ticket is gone")
         no = tk_cog.may_handle(it.user, t)
         if no:
-            return await it.followup.send(no, ephemeral=True)
+            return await say("Not this time", no)
         old = db.kv_get(f"ticket_qa:{tid}")
         if old and qa.get(old):
-            return await it.followup.send(f"Already sent as {qa.code(old)}{post_link(old)}.", ephemeral=True)
+            return await say("QA has it already", f"It's **{qa.code(old)}**{post_link(old)}")
         dev = self.bot.get_cog("DevDesk")
         d = tk.card_data(tid)
         if dev is not None:
@@ -515,34 +540,33 @@ class QA(commands.Cog):
         else:
             said, shots = "\n".join(str(d.get(k) or "").strip() for k in ("problem", "extra")).strip(), []
         chk = devgate.check(said)
-        if chk.kind in ("purchase", "exploit"):          # never on the QA board: money and exploits stay with the devs
-            return await it.followup.send(view=cards.CardView(cards.container(
-                cards.title("Not sent to QA", chk.why),
-                cards.section("What to do", "1. Press **Send to devs** on this ticket.\n"
-                                            "2. The developers get it in private. QA testers do not see it."))),
-                ephemeral=True)
+        if chk.kind in ("purchase", "exploit"):          # never on the QA board: money and cheating go to Kian and Dalz
+            return await say("This one isn't for QA", f"{chk.why}\nPick **Hand it in to Kian and Dalz** in the menu on the ticket. "
+                                                      "Only they see it.")
         if not chk.ok and not force:
-            return await it.followup.send(view=qa_gate_view(tid, chk), ephemeral=True)
+            return await cards.show(it, qa_gate_view(tid, chk))
         files = await dev.shot_files(shots) if dev is not None else []
         prof = (d.get("profile") or {}).get("roblox") or {}
         player = f"{prof.get('name')} (`{prof['id']}`)" if prof.get("id") else ""
-        note = "" if chk.ok else f"**Bot check:** it did not look like a game bug. <@{it.user.id}> sent it anyway."
-        text = await self.from_ticket(t, said, "", it.user, files=files, player=player, note=note)
-        await it.followup.send(text, ephemeral=True)
-        if text.startswith("Sent to QA") and isinstance(it.channel, discord.Thread):
+        bid, text = await self.from_ticket(t, said, "", it.user, files=files, player=player)
+        if bid is None:
+            return await say("Not sent", text)
+        await say("QA has it", text)
+        if isinstance(it.channel, discord.Thread):
             try:
-                await it.channel.send(f"{it.user.mention}: {text}", allowed_mentions=NONE)
+                await it.channel.send(f"{it.user.mention} sent it to QA. {text}", allowed_mentions=NONE)
             except discord.HTTPException:
                 pass
+        await tk_cog.refresh(tid)
 
     async def from_ticket(self, t, problem: str, extra: str, by: discord.abc.User, files=(), player: str = "",
-                          note: str = "") -> str:
-        """A player's ticket becomes a bug card with the player as the reporter. The bot writes the report."""
+                          note: str = "") -> tuple[int | None, str]:
+        """A player's ticket becomes a bug card with the player as the reporter. Returns (its number or None, a line)."""
         old = db.kv_get(f"ticket_qa:{t['id']}")
         if old and qa.get(old):
-            return f"Already sent as {qa.code(old)}{post_link(old)}."
+            return None, f"It's there already, as **{qa.code(old)}**{post_link(old)}"
         if self.forum() is None:
-            return "The QA desk (#bug-reports in Staff HQ) isn't set up."
+            return None, "The bot can't find #bug-reports in Staff HQ."
         said = (problem or "").strip() + (f"\n{extra.strip()}" if (extra or "").strip() else "")
         d = devdraft.draft(said)
         title = d.title if d.title != "Untitled" else "Player bug"
@@ -550,12 +574,10 @@ class QA(commands.Cog):
                    ticket_id=t["id"], by=by.id)
         th = await self.post_bug(r["id"], files=files)
         if th is None:
-            return "Couldn't make the QA post. Try again in a minute."
+            return None, "The bot couldn't make the post. Try again in a minute."
         db.kv_set(f"ticket_qa:{t['id']}", r["id"])
-        shots = (f" and attached **{len(files)}** screenshot{'s' if len(files) != 1 else ''}" if files else "")
-        where = f": {th.mention}" if getattr(th, "mention", None) else ""
-        return (f"Sent to QA as {qa.code(r['id'])}{where}. The bot wrote the report{shots}. "
-                "The player gets a DM when it's fixed in an update.")
+        where = f" {th.mention}" if getattr(th, "mention", None) else ""
+        return r["id"], (f"It's **{qa.code(r['id'])}**{where} now. The bot wrote the report, and tells the player when it's fixed.")
 
     async def ensure_guide(self) -> None:
         forum = self.forum()
@@ -570,14 +592,14 @@ class QA(commands.Cog):
                 th = None
         try:
             if th is None:
-                made = await forum.create_thread(name="How to report a bug", view=guide_view(),
+                made = await forum.create_thread(name="How bugs work", view=guide_view(),
                                                  allowed_mentions=NONE)
                 th = made.thread
                 db.kv_set("qa_guide_thread", th.id)
             else:
                 await th.get_partial_message(th.id).edit(view=guide_view())
-                if th.name != "How to report a bug":
-                    await th.edit(name="How to report a bug")
+                if th.name != "How bugs work":
+                    await th.edit(name="How bugs work")
             if not th.flags.pinned:
                 await th.edit(pinned=True)
         except discord.HTTPException as e:
@@ -710,8 +732,7 @@ class QA(commands.Cog):
             await self.ensure_guide()
             await self.import_v3()
         for bid in qa.stale_needs_info(db.now()):
-            qa.close(bid, f"Nobody could reproduce it in {qa.settings()['needs_info_days']} days.")
-            await self.pay_votes(bid, False)
+            qa.close(bid, f"Nobody could make it happen in {qa.settings()['needs_info_days']} days.")
             await self.refresh(bid)
 
     @loop.before_loop
@@ -724,7 +745,7 @@ class QA(commands.Cog):
     @group.command(name="import", description="Copy the open bugs from the old QA server into #bug-reports (once)")
     async def qa_import(self, interaction: discord.Interaction, go: bool = False):
         if not (hqmod.is_boss(interaction.user.id) or interaction.user.id in hqmod.devs()):
-            return await interaction.response.send_message("Kian and Dalz only.", ephemeral=True)
+            return await cards.show(interaction, cards.note("Only for Kian and Dalz"))
         await interaction.response.defer(ephemeral=True, thinking=True)
         todo, err = await self.import_list()
         if err:

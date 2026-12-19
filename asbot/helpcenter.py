@@ -83,10 +83,25 @@ def load() -> dict:
     if _cache.get("mtime") != mtime:
         with open(PATH, encoding="utf-8") as f:
             data = yaml.safe_load(f)
+        better = db.kv_get("hc_text") or {}          # what Support changed and a Senior signed (set_text)
+        for a in data["answers"]:
+            a["text"] = better.get(a["id"], a["text"]) if "text" in a else better.get(a["id"], "")
         data["by_id"] = {a["id"]: a for a in data["answers"]}
         _cache.clear()
         _cache.update(mtime=mtime, data=data, index=_build_index(data))
     return _cache["data"]
+
+
+def set_text(aid: str, text: str, by: int) -> bool:
+    """A better text for one answer, signed by a Senior. Players see it at once, also after a restart."""
+    if get(aid) is None or not text.strip():
+        return False
+    db.kv_set("hc_text", {**(db.kv_get("hc_text") or {}), aid: text.strip()[:1800]})
+    _cache.clear()
+    resume = globals().get("unpause")
+    if resume:
+        resume(aid)
+    return True
 
 
 def settings() -> dict:

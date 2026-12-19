@@ -1,12 +1,13 @@
-"""The dev board gate (Kian, 2026-12-10): only what a developer must fix in the game goes to the developers.
+"""Is it really a bug? (Kian, 2026-12-10): only what is broken in the game goes to QA and the developers.
 
-Staff press one button on a ticket. Before anything is sent, the bot reads what the member wrote and decides:
-- a game bug, a lost purchase or an exploit  -> it goes straight to the dev board, every field filled in by the bot
-- a question, an idea, a thank-you            -> it does NOT go by itself: the bot says why and what to do instead.
-  Staff can still say "it is a game bug" or "only a developer knows this" with one more press (no typing).
+Support presses one button on a ticket (**Send to QA**). Before anything is sent, the bot reads what the player wrote:
+- a game bug                        -> QA gets it, the bot writes the report
+- a purchase or a way to cheat      -> never to QA: Support hands it in to Kian and Dalz
+- a question, an idea, a thank-you  -> it does NOT go by itself: the bot says why and what to do instead. Support can
+  still say "it is a game bug" with one more press (no typing).
 
 No AI: plain word rules (asbot/devdraft.py finds what sounds broken; asbot/helpcenter.py knows the answers players
-already get). Pure rules here, the buttons live in asbot/cogs/devdesk.py.
+already get). Pure rules here, the buttons live in asbot/cogs/qa.py.
 """
 from __future__ import annotations
 
@@ -26,10 +27,10 @@ ASKING = re.compile(r"^\s*(?:(?:hi|hey|hello|yo|pls|please|so|um+|ok|okay)[\s,!.
 WHY = {
     "bug": "It sounds like something in the game is broken.",
     "purchase": "It is about a purchase that went wrong.",
-    "exploit": "It is about an exploit or cheating.",
-    "question": "Nothing in it sounds broken. It reads like a question.",
+    "exploit": "It is about cheating.",
+    "question": "Nothing sounds broken. It reads like a question.",
     "idea": "It asks for something new in the game. That is an idea, not a bug.",
-    "empty": "The member has not said what is wrong yet.",
+    "empty": "The player hasn't said what is wrong yet.",
 }
 
 
@@ -63,20 +64,18 @@ def check(text: str) -> Check:
 
 
 TODO = {
-    "question": "1. Answer the member yourself in this ticket.{hc}\n2. Not sure of the answer? Ask your Supervisor "
-                "or Head.",
-    "idea": "1. Tell the member to post it in {ideas}. Players vote there and the developers read it.\n"
-            "2. Then close the ticket.",
-    "empty": "1. Ask the member what goes wrong, and what they did just before.\n2. Then press **{button}** again.",
+    "question": "1. Answer the player yourself.{hc}\n2. You don't know it? Press **Ask for help** on your desk.",
+    "idea": "1. Tell the player to post it in {ideas}. Players vote there, and the developers read it.\n2. Close the ticket.",
+    "empty": "1. Ask what goes wrong, and what they did just before.\n2. Then press **Send to QA** again.",
 }
 
 
-def todo(chk: Check, button: str, ideas: str = "**#ideas**") -> str:
-    """What staff do instead, as a short numbered list. `button` = the ticket button they pressed, `ideas` = the
-    #ideas channel as a clickable link when the caller knows the main server."""
+def todo(chk: Check, ideas: str = "**#ideas**") -> str:
+    """What staff do instead, as a short numbered list. `ideas` = the #ideas channel as a clickable link when the
+    caller knows the main server."""
     title = answer_title(chk.answer)
-    hc = f"\n   The Help Center has an answer that fits: **{title}**." if title else ""
-    return TODO.get(chk.kind, TODO["question"]).format(hc=hc, button=button, ideas=ideas)
+    hc = f"\n   The bot knows an answer: **{title}**." if title else ""
+    return TODO.get(chk.kind, TODO["question"]).format(hc=hc, ideas=ideas)
 
 
 def answer_title(aid: str | None) -> str:

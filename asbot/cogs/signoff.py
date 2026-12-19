@@ -1,0 +1,292 @@
+"""Two names, the Discord side (the rules are in asbot/signoff.py): one private card where a Senior or a Head signs,
+the reminder DM, and the clock that moves a waiting thing one step up.
+
+What happens after a signature belongs to the feature that asked for it. Its cog has these methods (both optional):
+    async def signed_<kind>(self, row, by: int) -> str | None            e.g. Retest.signed_fix
+    async def back_<kind>(self, row, by: int, reason: str) -> str | None
+The line they return is shown to the signer. A kind without a method just gets signed.
+"""
+from __future__ import annotations
+
+import logging
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+
+from .. import cards, crew, db, names, qa, signoff
+from ..core import guarded, switch
+from . import hq as hqmod
+
+log = logging.getLogger(__name__)
+FAKE = ("It was empty or fake", "Then it doesn't count as work.")
+VOID_OK = {"fix": FAKE, "task": FAKE, "look": FAKE, "bug_real": ("It isn't a bug", "Then the bug is closed.")}
+
+
+def short(text: str, n: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+
+def quote(text: str, n: int = 350) -> str:
+    """Somebody's own words on a card."""
+    text = (text or "").strip()
+    text = text if len(text) <= n else text[:n - 1].rstrip() + "…"
+    return "\n".join("> " + line for line in text.splitlines() if line.strip())
+
+
+def waits(n: int) -> str:
+    return "Nothing else waits for you." if n <= 0 else f"{n} more wait{'s' if n == 1 else ''} for you."
+
+
+class SignButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:sig:(?P<act>ok|no|else|all|open):(?P<sid>\d+)"):
+    def __init__(self, act: str, sid: int = 0, label: str | None = None):
+        k = None
+        if sid and act in ("ok", "no"):
+            r = signoff.get(sid)
+            k = signoff.KINDS.get(r["kind"]) if r else None
+        words = {"ok": k.yes if k else "Sign", "no": k.no if k else "Send back", "else": "Someone else",
+                 "all": "Sign all", "open": "Start"}
+        style = discord.ButtonStyle.primary if act in ("ok", "all", "open") else discord.ButtonStyle.secondary
+        super().__init__(discord.ui.Button(label=label or words[act], style=style, custom_id=f"asbot:sig:{act}:{sid}"))
+        self.act, self.sid = act, sid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["act"], int(match["sid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: Signing = interaction.client.get_cog("Signing")
+        await cog.press(interaction, self.act, self.sid)
+
+
+class BackPick(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:sigb:(?P<sid>\d+)"):
+    """A pack of tested fixes: pick the one that goes back."""
+
+    def __init__(self, sid: int, rows=()):
+        opts = [discord.SelectOption(label=short(f"{i}. {r['title']}", 95), value=str(r["id"]))
+                for i, r in enumerate(rows, 1)]
+        super().__init__(discord.ui.Select(custom_id=f"asbot:sigb:{sid}", placeholder="Send one back",
+                                           options=opts or [discord.SelectOption(label="-", value="0")]))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["sid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: Signing = interaction.client.get_cog("Signing")
+        await cog.press(interaction, "no", int(self.item.values[0]) if self.item.values else 0)
+
+
+class BackModal(discord.ui.Modal):
+    """Sending something back needs one clear line, so the other person knows what to do."""
+
+    def __init__(self, cog: "Signing", r):
+        k = signoff.KINDS[r["kind"]]
+        super().__init__(title=k.no[:45], timeout=900)
+        self.cog, self.sid = cog, r["id"]
+        self.why = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=5, max_length=400,
+                                        placeholder="Like: which phone did you use? Add one line.")
+        self.add_item(discord.ui.Label(text="What should they change?", description="One kind, clear line. They read it.",
+                                       component=self.why))
+        self.fake = None
+        if r["kind"] in VOID_OK:
+            self.fake = discord.ui.Checkbox()
+            text, small = VOID_OK[r["kind"]]
+            self.add_item(discord.ui.Label(text=text, component=self.fake, description=small))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await self.cog.send_back(interaction, self.sid, str(self.why), bool(self.fake and self.fake.value))
+
+
+class BadModal(discord.ui.Modal, title="It's real"):
+    """Signing a bug: how bad it is. What the tester said is picked already."""
+
+    def __init__(self, cog: "Signing", r):
+        super().__init__(timeout=900)
+        self.cog, self.sid = cog, r["id"]
+        now = str(signoff.data(r).get("sev") or 3)
+        self.bad = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=v, value=str(k), default=str(k) == now)
+                                                  for k, v in qa.SEVERITY.items()])
+        self.add_item(discord.ui.Label(text="How bad is it?", component=self.bad))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        signoff.set_data(self.sid, sev=int(self.bad.value or 3))
+        await self.cog.press(interaction, "yes", self.sid)
+
+
+class Signing(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        signoff.tables()
+        bot.add_dynamic_items(SignButton, BackPick)
+        self.loop.start()
+
+    def cog_unload(self):
+        self.loop.cancel()
+
+    # ---------------------------------------------------------------- the card
+    def card(self, uid: int, rows: list, notice: str = "", left: int = 0) -> cards.CardView:
+        """One thing to sign (or one pack of fixes by the same person)."""
+        a = rows[0]
+        k = signoff.KINDS[a["kind"]]
+        maker = names.who(a["maker"]) if a["maker"] else "the bot"
+        parts = [cards.small(notice) if notice else None]
+        if len(rows) == 1:
+            parts.append(cards.title(signoff.data(a).get("what") or k.what))
+            about = f"\nAbout {names.who(a['about'])}" if a["about"] and a["about"] != a["maker"] else ""
+            parts.append(cards.text(f"**{a['title']}**\nFrom {maker}{about}" + (f"\n{a['body']}" if a["body"] else "")))
+            parts.append(cards.small(k.look) if k.look else None)
+            btns = [SignButton("ok", a["id"]), SignButton("no", a["id"])]
+            if a["kind"] not in ("paused", "look", "watch", "step", "ready"):
+                btns.append(SignButton("else", a["id"]))
+            if a["link"]:
+                btns.append(discord.ui.Button(label="Open it", url=a["link"]))
+            parts.append(cards.row(*btns))
+        else:
+            parts.append(cards.title(f"{len(rows)} tested fixes", f"All by {maker}"))
+            parts += [cards.text(f"**{i}. {r['title']}**\n{r['body']}") for i, r in enumerate(rows, 1)]
+            parts.append(cards.small(k.look))
+            parts.append(cards.row(SignButton("all", a["id"], label=f"Sign all {len(rows)}"), SignButton("else", a["id"])))
+            parts.append(cards.row(BackPick(a["id"], rows)))
+        parts.append(cards.small(waits(left)))
+        return cards.CardView(cards.container(*parts), timeout=900)
+
+    def next_rows(self, uid: int) -> tuple[list, int]:
+        q = signoff.queue(uid)
+        rows = signoff.group(q)
+        return rows, len(q) - len(rows)
+
+    async def open_one(self, it: discord.Interaction, sid: int) -> None:
+        """One certain thing (**Sign** on a bug's own card)."""
+        r = signoff.get(sid)
+        why = signoff.block(r, it.user.id)
+        if why:
+            return await it.response.send_message(why, ephemeral=True)
+        await cards.show(it, self.card(it.user.id, [r], "", max(0, len(signoff.queue(it.user.id)) - 1)))
+
+    async def open(self, it: discord.Interaction, notice: str = "") -> None:
+        """The next thing to sign, else back to My Desk."""
+        rows, left = self.next_rows(it.user.id)
+        if rows:
+            return await cards.show(it, self.card(it.user.id, rows, notice, left))
+        desk = self.bot.get_cog("Desk")
+        if desk is not None:
+            return await desk.open(it, notice or "Nothing to sign right now.")
+        await cards.show(it, cards.CardView(cards.container(cards.text(notice or "Nothing to sign right now."))))
+
+    # ---------------------------------------------------------------- pressing
+    async def press(self, it: discord.Interaction, act: str, sid: int) -> None:
+        if act == "open":
+            return await self.open(it)
+        r = signoff.get(sid)
+        if r is None:
+            return await self.open(it, "That one is gone.")
+        why = signoff.block(r, it.user.id)
+        if why:
+            return await self.open(it, why)
+        if act == "no":
+            if signoff.KINDS[r["kind"]].ask_why:
+                return await it.response.send_modal(BackModal(self, r))
+            return await self.send_back(it, sid, "")
+        if act == "ok" and r["kind"] == "bug_real":
+            return await it.response.send_modal(BadModal(self, r))
+        if act == "else":
+            err = signoff.pass_on(sid, it.user.id)
+            return await self.open(it, err or "OK, someone else gets it.")
+        await cards.wait(it)
+        rows = [r]
+        if act == "all":
+            rows = [x for x in signoff.queue(it.user.id) if x["kind"] == "fix" and x["maker"] == r["maker"]][:5]
+        said = [await self.sign(x, it.user.id) for x in rows]
+        n = len(rows)
+        await self.open(it, next((s for s in said if s), None) or ("Signed. Thank you." if n == 1 else f"{n} signed. Thank you."))
+
+    async def send_back(self, it: discord.Interaction, sid: int, reason: str, void: bool = False) -> None:
+        await cards.wait(it)
+        err = signoff.send_back(sid, it.user.id, reason, void)
+        if err:
+            return await self.open(it, err)
+        r = signoff.get(sid)
+        said = await self.effect("back", r, it.user.id, reason)
+        if r["kind"] in signoff.AGAIN or r["kind"] == "look":
+            await self.tell_back(r, it.user.id, reason)
+        await self.open(it, said or ("Sent back. They know why." if reason else "OK."))
+
+    async def sign(self, r, by: int) -> str | None:
+        """Sign one thing and let its feature do the rest. Returns a line for the signer, if there is one."""
+        err = signoff.sign(r["id"], by)
+        if err:
+            return err
+        r = signoff.get(r["id"])
+        said = await self.effect("signed", r, by)
+        grow = self.bot.get_cog("Growth")
+        if grow is not None:
+            await grow.task_signed(r, by)               # one of a Trainee's first 3 tasks?
+        if signoff.KINDS[r["kind"]].tell and r["maker"]:
+            await self.dm(r["maker"], "Signed", f"**{r['title']}**\n{names.who(by)} said yes.")
+        return said
+
+    async def effect(self, what: str, r, by: int, *more) -> str | None:
+        for cog in list(self.bot.cogs.values()):
+            fn = getattr(cog, f"{what}_{r['kind']}", None)
+            if fn is not None:
+                try:
+                    return await fn(r, by, *more)
+                except Exception:  # noqa: BLE001  (the signature stands, the rest can be done again)
+                    log.exception("%s %s", what, r["kind"])
+                    return "Saved, but something after it went wrong. Tell Kian."
+        return None
+
+    # ---------------------------------------------------------------- DMs
+    async def dm(self, uid: int, head: str, text: str, button: discord.ui.Item | None = None):
+        hq = self.bot.get_cog("HQ")
+        if hq is None:
+            return None
+        view = cards.CardView(cards.container(cards.title(head, text), cards.row(button) if button else None))
+        return await hq.dm(uid, view=view)
+
+    async def tell_back(self, r, by: int, reason: str) -> None:
+        from .desk import GoButton
+        await self.dm(r["maker"], "Sent back", f"**{r['title']}**\n{quote(reason)}\n{names.who(by)} looked at it."
+                      + ("" if r["kind"] == "look" else " Fix it and hand it in again."),
+                      None if r["kind"] == "look" else GoButton("again", r["id"], label="Do it again"))
+
+    async def remind(self, now: float | None = None) -> int:
+        """One DM for everything that waits for someone, not one per thing."""
+        now = now or db.now()
+        n = 0
+        for uid, rows in signoff.to_tell(now).items():
+            rows = sorted(rows, key=lambda r: (not signoff.KINDS[r["kind"]].player, r["made_at"]))
+            lines = "\n".join(f"- {signoff.KINDS[r['kind']].what}: {short(r['title'], 60)}" for r in rows[:4])
+            more = f"\n- and {len(rows) - 4} more" if len(rows) > 4 else ""
+            head = "1 thing waits for your name" if len(rows) == 1 else f"{len(rows)} things wait for your name"
+            await self.dm(uid, head, lines + more, SignButton("open"))
+            signoff.told(uid, rows, now)
+            n += 1
+        return n
+
+    @tasks.loop(minutes=5)
+    @guarded
+    async def loop(self):
+        if not switch("crew_work"):
+            return
+        signoff.step_up()
+        await self.remind()
+
+    @loop.before_loop
+    async def _ready(self):
+        await self.bot.wait_until_ready()
+
+    @app_commands.command(name="sign", description="What waits for your name")
+    async def sign_cmd(self, interaction: discord.Interaction):
+        s = crew.get(interaction.user.id)
+        if not (hqmod.is_boss(interaction.user.id) or (s and s.status == "active")):
+            return await interaction.response.send_message("This is for staff.", ephemeral=True)
+        await self.open(interaction)
+
+
+async def setup(bot):
+    gid = hqmod.conf().get("guild_id")
+    if gid:
+        await bot.add_cog(Signing(bot), guilds=[discord.Object(int(gid))])

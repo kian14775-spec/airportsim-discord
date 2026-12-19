@@ -121,13 +121,13 @@ def weekly_card(end: dt.date) -> cards.CardView:
     rating = f"{sum(rated) / len(rated):.1f}" if rated else "-"
     tops: dict[str, int] = {}
     for r in rows:
-        lbl = cardd[r["id"]].get("first") or "no instant answer"
+        lbl = cardd[r["id"]].get("first") or "no Help Center answer"
         tops[lbl] = tops.get(lbl, 0) + 1
     top = "\n".join(f"**{n}x** {lbl}" for lbl, n in sorted(tops.items(), key=lambda x: -x[1])[:5]) or "No tickets."
     gaps = [r for r in rows if not cardd[r["id"]].get("first")]
     gap_text = ("\n".join(f"`{r['id']:04d}` {(cardd[r['id']].get('problem') or '-')[:70]}" for r in gaps[:5])
                 + "\n-# Turn the common ones into answers: `?answer words | fix` or **Save fix** on a ticket"
-                if gaps else "Every ticket had an instant answer.")
+                if gaps else "Every ticket had a Help Center answer.")
     slow = sorted((r for r in rows if r["first_reply"]), key=lambda r: -(r["first_reply"] - (r["handed"] or r["created"])))
     slow_text = "\n".join(f"`{r['id']:04d}` {round((r['first_reply'] - (r['handed'] or r['created'])) / 60)} min"
                           + (f" · {names.who(r['claimed_by'])}" if r["claimed_by"] else "") for r in slow[:3]) or "-"
@@ -142,7 +142,7 @@ def weekly_card(end: dt.date) -> cards.CardView:
                                        [("Rating", rating)])),
         cards.divider(),
         cards.section("Top problems", top),
-        cards.section("No instant answer yet", gap_text),
+        cards.section("No Help Center answer yet", gap_text),
         cards.divider(),
         cards.section("Slowest first replies", slow_text),
         cards.section("Closed by", team_text),

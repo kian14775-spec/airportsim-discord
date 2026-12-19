@@ -1,13 +1,16 @@
-"""Trainee training (Staff HQ, step 6a): a buddy + 5 checks in 14 days. cogs/growth.py does Discord.
+"""A Trainee's 14 days with a buddy (the rules; My Desk shows one step at a time, cogs/growth.py does the Discord side).
 
-    1 ID set up (time zone + Roblox linked)    2 read the team guide ("Got it")
-    3 shadow 2 real tasks with the buddy (the buddy presses)    4 do 3 tasks alone, the buddy checks them (presses)
-    5 a 10-minute sign-off chat with the Supervisor (the Supervisor presses, after 1-4)
-Buddy = a Senior in the same team, closest time zone, max 2 trainees each; no Senior free (fresh start day 1) = the
-trainee's Supervisor, then the Head, no cap. A buddy with no HQ activity for 3 days = the trainee gets a new buddy.
-Day 14 not done = one automatic 7-day extension; day 21 = a "not continuing?" card to the Supervisor.
-All 5 done = graduated: the buddy gets Miles + the MENTOR stamp. Trainee -> Junior then waits for 2 green weeks
-(asbot/growth.py makes the Ready card).
+    read    the pages of their department, then **Got it**
+    watch   watch their buddy do 2 real tasks (the buddy says yes)
+    solo    their own first 3 tasks (the buddy says yes, or whoever signs that kind of task)
+    steps   the department's own steps, from Team Settings (the buddy says yes)
+    quiz    the department's quiz, when it has one
+    ready   the buddy says "ready", then the Head signs: from then on they work alone
+
+Every yes is a line on somebody's list (asbot/signoff.py). Something handed in that nobody looked at yet never blocks:
+the next step opens already.
+Buddy = a Senior of the department with the closest time zone (2 Trainees at most). No Senior free = the Head.
+A buddy who did nothing for 3 days = a new buddy. Not done after 14 days = 7 more, by itself. After that the Head is asked.
 """
 from __future__ import annotations
 
@@ -15,15 +18,12 @@ import json
 
 from . import crew, db
 
-CHECKS = {"id": "Set up your ID: time zone + Roblox linked",
-          "guide": "Read your team guide and press Got it",
-          "shadow": "Watch your buddy do {n} real tasks. Your buddy ticks each one",
-          "solo": "Do {n} tasks alone. Your buddy checks and ticks each one",
-          "steps": "Your team's own steps ({n}). Your buddy ticks them",
-          "quiz": "Pass your team's quiz (you need {n}%)",
-          "signoff": "Last step: a 10-minute talk with your Supervisor. They tick it"}
-SHORT = {"id": "time zone and Roblox link", "guide": "team guide", "shadow": "tasks watched with the buddy",
-         "solo": "tasks done alone", "steps": "the team's own steps", "quiz": "team quiz", "signoff": "final talk"}
+PARTS = ("read", "watch", "solo", "steps", "quiz", "ready")
+WORDS = {"read": "Read the pages of your department", "watch": "Watch your buddy do {n} tasks",
+         "solo": "Do {n} tasks. Your buddy looks at each one", "steps": "Your department's {n} steps",
+         "quiz": "Pass the quiz", "ready": "Your buddy and your Head say: ready"}
+COL = {"watch": "shadow", "solo": "solo"}
+SOLO = ("fix", "bug_real", "task", "reply", "answer", "news", "post", "partner")   # signed = one of the first 3 tasks
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS hq_training (user_id INTEGER PRIMARY KEY, team TEXT NOT NULL, buddy_id INTEGER,
@@ -31,8 +31,8 @@ CREATE TABLE IF NOT EXISTS hq_training (user_id INTEGER PRIMARY KEY, team TEXT N
     shadow TEXT NOT NULL DEFAULT '[]', solo TEXT NOT NULL DEFAULT '[]', signoff REAL, signoff_by INTEGER,
     state TEXT NOT NULL DEFAULT 'on', late_sent INTEGER NOT NULL DEFAULT 0, ended REAL);
 """
-# v4 Team Settings: the team's plan is copied in when training starts (a Head's change never moves the goalposts
-# for someone already training): plan = {days, shadow, solo, steps:[{text}], quiz:{questions, pass}}
+# The department's plan is copied in when training starts (a Head's change never moves the goalposts for someone
+# who is in it already): plan = {days, shadow, solo, steps:[{text}], quiz:{questions, pass}}
 MIGRATIONS = ["ALTER TABLE hq_training ADD COLUMN plan TEXT", "ALTER TABLE hq_training ADD COLUMN ticks TEXT",
               "ALTER TABLE hq_training ADD COLUMN quiz REAL"]
 _ready = False
@@ -54,7 +54,7 @@ def tables() -> None:
 def settings() -> dict:
     from .core import cfg
     t = (cfg().get("hq") or {}).get("training") or {}
-    return {"days": 14, "extend_days": 7, "shadow": 2, "solo": 3, "buddy_max": 2, "buddy_quiet_days": 3, **t}
+    return {"days": 14, "extend_days": 7, "shadow": 2, "solo": 3, "buddy_max": 2, "buddy_quiet_days": 3, "more": 2, **t}
 
 
 def plan_of(r) -> dict:
@@ -65,7 +65,7 @@ def plan_of(r) -> dict:
 
 
 def settings_for(r) -> dict:
-    """The rules for this one trainee: the bot's defaults, then their team's plan as it was when they started."""
+    """The rules for this one Trainee: the bot's defaults, then their department's plan as it was when they started."""
     p = plan_of(r)
     return {**settings(), **{k: int(p[k]) for k in ("days", "shadow", "solo") if k in p}}
 
@@ -99,13 +99,19 @@ def get(uid: int):
     return db.one("SELECT * FROM hq_training WHERE user_id=?", uid)
 
 
+def running(uid: int):
+    """Their training, when they are in it now."""
+    r = get(uid)
+    return r if r is not None and r["state"] == "on" else None
+
+
 def active() -> list:
     tables()
     return db.q("SELECT * FROM hq_training WHERE state='on'")
 
 
 def load() -> dict[int, int]:
-    """How many trainees each buddy has now."""
+    """How many Trainees each buddy has now."""
     out: dict[int, int] = {}
     for r in active():
         if r["buddy_id"]:
@@ -115,31 +121,27 @@ def load() -> dict[int, int]:
 
 def _set(uid: int, **cols) -> None:
     keys = ", ".join(f"{k}=?" for k in cols)
-    db.run(f"UPDATE hq_training SET {keys} WHERE user_id=?", *[json.dumps(v) if isinstance(v, list) else v
+    db.run(f"UPDATE hq_training SET {keys} WHERE user_id=?", *[json.dumps(v) if isinstance(v, (list, dict)) else v
                                                               for v in cols.values()], uid)
 
 
 # ---------- the buddy ----------
 def pick_buddy(team: str, tz_min: int, seats: dict, load_now: dict[int, int], buddy_max: int,
                trainee: int, exclude: tuple[int, ...] = ()) -> int | None:
-    """A Senior in the team with room, closest time zone (then fewest trainees, then longest seated).
-    None free -> the trainee's Supervisor, then the team's Head (no cap: fresh start day 1)."""
+    """A Senior of the department with room, closest time zone first. No Senior free = the Head (no limit)."""
     skip = set(exclude) | {trainee}
-    seniors = [s for s in seats.values() if s.status == "active" and s.team == team and s.rank == "senior"
-               and s.user_id not in skip and load_now.get(s.user_id, 0) < buddy_max]
+    ok = [s for s in seats.values() if s.status == "active" and s.team == team and s.user_id not in skip]
+    seniors = [s for s in ok if s.rank in ("senior", "supervisor") and load_now.get(s.user_id, 0) < buddy_max]
     if seniors:
-        seniors.sort(key=lambda s: (abs(s.tz_min - tz_min), load_now.get(s.user_id, 0), s.since, s.user_id))
-        return seniors[0].user_id
-    me = seats.get(trainee)
-    sup = seats.get(me.manager_id) if me and me.manager_id else None
-    if sup and sup.status == "active" and sup.user_id not in skip:
-        return sup.user_id
-    heads = [u for u in crew.heads_of(team, seats) if u not in skip]
-    return heads[0] if heads else None
+        def far(s):
+            d = abs(s.tz_min - tz_min)
+            return min(d, 1440 - d)
+        return min(seniors, key=lambda s: (far(s), load_now.get(s.user_id, 0), s.since, s.user_id)).user_id
+    return next((s.user_id for s in ok if s.rank == "head"), None)
 
 
 def start(uid: int, team: str, buddy: int | None, now: float | None = None) -> None:
-    """A new Trainee seat: training starts (again, if they were a trainee before)."""
+    """A new Trainee: training starts (again, if they were one before)."""
     tables()
     now = now or db.now()
     plan = team_plan(team)
@@ -158,59 +160,114 @@ def stop(uid: int, why: str = "stopped") -> None:
         _set(uid, state=why, ended=db.now())
 
 
-# ---------- the 5 checks ----------
+def trainees_of(uid: int, seats: dict | None = None) -> list:
+    """The Trainees this person is the buddy of."""
+    return [r for r in active() if r["buddy_id"] == uid]
+
+
+# ---------- how far they are ----------
 def id_parts(uid: int) -> tuple[bool, bool]:
-    """(Roblox linked with this bot, time zone set): the two halves of the ID check."""
+    """(Roblox linked with this bot, time zone set)."""
     return db.one("SELECT 1 FROM links WHERE discord_id=?", uid) is not None, bool(db.kv_get(f"tz_set:{uid}"))
-
-
-def id_done(uid: int) -> bool:
-    return all(id_parts(uid))
 
 
 def ticks_of(r) -> list[int]:
     return jl(r["ticks"]) if "ticks" in r.keys() else []
 
 
-def status(r) -> dict[str, bool]:
-    """The checks for this trainee (5, plus the team's own steps / quiz when the team has them)."""
+def parts(r) -> list[tuple[str, int, int]]:
+    """[(part, done, needed)] in order. A part that this department doesn't have is left out."""
     st = settings_for(r)
-    out = {"id": id_done(r["user_id"]), "guide": bool(r["guide"]), "shadow": len(jl(r["shadow"])) >= st["shadow"],
-           "solo": len(jl(r["solo"])) >= st["solo"]}
-    steps = steps_of(r)
-    if steps:
-        out["steps"] = len(set(ticks_of(r))) >= len(steps)
     q = quiz_of(r)
+    out = [("read", int(bool(r["guide"])), 1),
+           ("watch", min(len(jl(r["shadow"])), st["shadow"]), st["shadow"]),
+           ("solo", min(len(jl(r["solo"])), st["solo"]), st["solo"]),
+           ("steps", len({i for i in ticks_of(r) if i < len(steps_of(r))}), len(steps_of(r)))]
     if q:
-        out["quiz"] = r["quiz"] is not None and r["quiz"] >= int(q.get("pass", 80))
-    out["signoff"] = bool(r["signoff"])
-    return out
+        out.append(("quiz", int(r["quiz"] is not None and r["quiz"] >= int(q.get("pass", 80))), 1))
+    out.append(("ready", int(bool(r["signoff"])), 1))
+    return [p for p in out if p[2] > 0]
+
+
+def status(r) -> dict[str, bool]:
+    return {k: have >= need for k, have, need in parts(r)}
+
+
+def total(r) -> tuple[int, int]:
+    """(done, all) over every part: 4 of 11."""
+    p = parts(r)
+    return sum(h for _k, h, _n in p), sum(n for _k, _h, n in p)
 
 
 def lines(r) -> list[str]:
-    st, s = settings_for(r), status(r)
-    st = {**st, "steps": len(steps_of(r)), "quiz": int(quiz_of(r).get("pass", 80))}
+    """The whole list, ticked."""
     out = []
-    for k in s:
-        n = st.get(k, 0)
-        have = len(jl(r[k])) if k in ("shadow", "solo") else len(set(ticks_of(r))) if k == "steps" else None
-        extra = f" ({have} of {n} done)" if have is not None and not s[k] else ""
-        out.append(f"{'✓' if s[k] else '○'} {CHECKS[k].format(n=n)}{extra}")
-    if "steps" in s:
-        done = set(ticks_of(r))
-        out += [f"   {'✓' if i in done else '·'} {t}" for i, t in enumerate(steps_of(r))]
+    for k, have, need in parts(r):
+        ok = have >= need
+        more = f" ({have} of {need})" if need > 1 and not ok else ""
+        out.append(f"{'✓' if ok else '○'} {WORDS[k].format(n=need)}{more}")
+        if k == "steps" and not ok:
+            out += [f"   {'✓' if i in ticks_of(r) else '○'} {t}" for i, t in enumerate(steps_of(r))]
     return out
 
 
+# ---------- what waits for somebody's yes ----------
+def task_ref(row) -> str:
+    """Which task a signature belongs to: five fixes of one pack are one task."""
+    from . import signoff
+    d = signoff.data(row)
+    return d.get("task") or (d.get("work") or [row["ref"]])[0]
+
+
+def handed_in(uid: int) -> dict[str, set]:
+    """Handed in, and nobody looked at it yet: {"watch": {...}, "solo": {...}, "steps": {0, 2}, "ready": {...}}."""
+    from . import signoff
+    out: dict[str, set] = {"watch": set(), "solo": set(), "steps": set(), "ready": set()}
+    for x in signoff.of_maker(uid):
+        if x["kind"] == "watch":
+            out["watch"].add(x["ref"])
+        elif x["kind"] == "step":
+            out["steps"].add(int(signoff.data(x).get("idx", -1)))
+        elif x["kind"] == "ready":
+            out["ready"].add(x["ref"])
+        elif x["kind"] in SOLO:
+            out["solo"].add(task_ref(x))
+    if signoff.open_for("step_two", f"step_two:{uid}") is not None:
+        out["ready"].add("step_two")
+    return out
+
+
+def next_part(r) -> tuple[str, int, int] | None:
+    """(part, done or handed in, needed) of the first thing they can do now. None = everything waits for a yes."""
+    wait = handed_in(r["user_id"])
+    for k, have, need in parts(r):
+        if k == "ready":
+            return None
+        if k == "steps":
+            have = len(set(ticks_of(r)) | wait["steps"])
+        else:
+            have += len(wait.get(k, ()))
+        if have < need:
+            return k, have, need
+    return None
+
+
+def next_step(r) -> int | None:
+    """The first of the department's own steps they didn't hand in yet."""
+    no = set(ticks_of(r)) | handed_in(r["user_id"])["steps"]
+    return next((i for i in range(len(steps_of(r))) if i not in no), None)
+
+
+# ---------- saving ----------
 def tick_step(uid: int, idx: int, by: int) -> str | None:
-    r = get(uid)
-    if r is None or r["state"] != "on":
+    r = running(uid)
+    if r is None:
         return "They aren't in training."
     if not 0 <= idx < len(steps_of(r)):
         return "That step isn't there."
     t = ticks_of(r)
     if idx in t:
-        return "Already ticked."
+        return "That one is done already."
     _set(uid, ticks=t + [idx])
     return None
 
@@ -234,50 +291,60 @@ def save_quiz(uid: int, score: int) -> bool:
 
 
 def mark_guide(uid: int) -> bool:
-    r = get(uid)
-    if r is None or r["state"] != "on" or r["guide"]:
+    r = running(uid)
+    if r is None or r["guide"]:
         return False
     _set(uid, guide=db.now())
     return True
 
 
-def add_task(uid: int, kind: str, by: int) -> str | None:
-    """The buddy (or the Supervisor / Head) presses Shadowed a task / Checked a solo task."""
-    r = get(uid)
-    if r is None or r["state"] != "on":
+def add_task(uid: int, kind: str, by: int, ref: str = "") -> str | None:
+    """A yes: they watched a task (`watch`) or did one (`solo`). The same task twice counts once."""
+    r = running(uid)
+    if r is None:
         return "They aren't in training."
-    lst = jl(r[kind])
-    need = settings_for(r)[kind]
-    if len(lst) >= need:
-        return "That check is already done."
-    _set(uid, **{kind: lst + [[by, db.now()]]})
+    col = COL.get(kind, kind)
+    lst = jl(r[col])
+    if ref and any(len(x) > 2 and x[2] == ref for x in lst):
+        return "That one counts already."
+    if len(lst) >= settings_for(r)[col]:
+        return "That part is done already."
+    _set(uid, **{col: lst + [[by, db.now(), ref]]})
     return None
 
 
-def sign_off(uid: int, by: int) -> str | None:
-    r = get(uid)
-    if r is None or r["state"] != "on":
-        return "They aren't in training."
-    s = status(r)
-    left = [k for k in s if k != "signoff" and not s[k]]
-    if left:
-        return "Not yet. These checks are still open: " + ", ".join(SHORT[k] for k in left) + "."
-    _set(uid, signoff=db.now(), signoff_by=by)
-    return None
-
-
-def finish_if_done(uid: int) -> bool:
-    """All 5 done -> graduated (returns True once)."""
-    r = get(uid)
-    if r is None or r["state"] != "on" or not all(status(r).values()):
+def ready_to_ask(r) -> bool:
+    """Everything is done and nobody was asked yet: is this Trainee ready?"""
+    if r is None or r["state"] != "on" or handed_in(r["user_id"])["ready"]:
         return False
+    return all(have >= need for k, have, need in parts(r) if k != "ready")
+
+
+def mark_ready(uid: int, by: int) -> None:
+    """Their buddy says ready. Now the Head."""
+    _set(uid, signoff=db.now(), signoff_by=by)
+
+
+def more_time(uid: int) -> int:
+    """Not yet: 2 more tasks, and a week more to do them. Returns how many tasks."""
+    r = running(uid)
+    if r is None:
+        return 0
+    n = int(settings()["more"])
+    p = plan_of(r)
+    p["solo"] = settings_for(r)["solo"] + n
+    _set(uid, plan=p, signoff=None, signoff_by=None, due=max(r["due"], db.now() + 7 * 86400))
+    return n
+
+
+def finish(uid: int) -> None:
+    """The Head signed: they work alone now."""
     _set(uid, state="done", ended=db.now())
-    return True
 
 
 # ---------- the clock ----------
 def due(now: float) -> list[tuple[int, str]]:
-    """('extend', uid): day 14, 7 more days given once. ('late', uid): day 21, card to the Supervisor (once)."""
+    """('extend', uid): day 14, 7 more days, once. ('late', uid): day 21, the Head is asked (once)."""
     out = []
     ext = settings()["extend_days"] * 86400
     for r in active():
@@ -292,8 +359,15 @@ def due(now: float) -> list[tuple[int, str]]:
     return out
 
 
+def extend(uid: int, days: int = 7) -> None:
+    """The Head gives them time."""
+    r = running(uid)
+    if r is not None:
+        _set(uid, late_sent=0, due=max(r["due"], db.now()) + days * 86400)
+
+
 def quiet_buddies(now: float) -> list[tuple[int, int]]:
-    """(trainee, buddy) where the buddy did nothing in HQ for 3 days (and had the trainee that long)."""
+    """(trainee, buddy) where the buddy did nothing on staff for 3 days (and had the Trainee that long)."""
     days = settings()["buddy_quiet_days"] * 86400
     out = []
     for r in active():
@@ -303,14 +377,4 @@ def quiet_buddies(now: float) -> list[tuple[int, int]]:
         seen = db.one("SELECT MAX(at) t FROM hq_work WHERE user_id=?", b)
         if not seen or not seen["t"] or seen["t"] < now - days:
             out.append((r["user_id"], b))
-    return out
-
-
-def trainees_of(uid: int, seats: dict) -> list:
-    """Trainees this person must act for: their buddy work, or the sign-off as their Supervisor / Head."""
-    out = []
-    for r in active():
-        t = seats.get(r["user_id"])
-        if r["buddy_id"] == uid or (t and t.manager_id == uid) or uid in crew.heads_of(r["team"], seats):
-            out.append(r)
     return out

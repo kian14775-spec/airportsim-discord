@@ -1,11 +1,10 @@
-"""Staff HQ v3: every channel explains itself. Posts and keeps (edits in place, never re-posts):
-- #start-here: ONE card (your first 10 minutes) with Read the agreement / Staff profile / Handbook / My Desk / ?.
-  The agreement and the profile open privately.
-- #handbook: ONE card: the chapter list, a chapter menu, Search and ?. Chapters open privately with Back / Next.
-  Texts: config/handbook.yaml (asbot/handbook.py).
-- an "About this channel" card pinned in every text channel that has a guide (its ? opens the matching chapter),
-  and a pinned "How this works" post in the staff-files / dev-board forums. Control Tower + Dev Desk carry theirs.
-Agreement + guide texts: config/hq_guide.yaml (asbot/hqguide.py). The ticket desks keep their own cards."""
+"""The cards that explain Staff HQ. The bot edits them in place and never posts them twice.
+
+- #start-here: one picture, three lines, one button: **Start**.
+- #handbook: one card. **Open my pages** shows only what is for you: everyone's pages, your department, your rank.
+- a pinned post on top of the forums, and one card in #leadership (with the Records menu).
+Old guide cards and examples from before disappear by themselves.
+Texts: config/hq_guide.yaml (asbot/hqguide.py) and config/handbook.yaml (asbot/handbook.py)."""
 from __future__ import annotations
 
 import asyncio
@@ -15,80 +14,47 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands
 
-from .. import cards, crew, db, handbook, hqguide, staffprofile as sp
+from .. import cards, crew, db, handbook, hqguide, opsart, staffprofile as sp
 from ..core import channel, guarded
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
-ON_BOARDS = {"control_tower", "dev_desk", "test_board"}   # these boards show their guide inside the board card
-PANEL_NAMES = {"crew_notices": "hq_notices_guide"}   # older guide cards that are edited, not re-posted
-START = "hq_start_v3"                                # the one start-here card
-OLD_START = ("hq_welcome", "hq_agreement", "hq_handbook")
-GUIDE_CHAPTER = {"crew_notices": "map", "crew_room": "map", "qa_leads": "leaders", "support_leads": "leaders",
-                 "media_leads": "leaders", "control_tower": "support", "ops_log": "map", "member_log": "map",
-                 "management": "leaders", "dev_desk": "map", "test_sessions": "qa", "test_board": "qa"}
+START, HANDBOOK = "hq_start_v3", "hq_handbook_v3"
+START_ART = "hq_start"
+OLD_CARDS = ("hq_welcome", "hq_agreement", "hq_handbook", "hq_notices_guide")
+RANKS = [("Trainee", "learns"), ("Staff", "does the work"), ("Senior", "checks and signs"), ("Head", "runs the team")]
 
 
-def _desk():
-    from . import desk
-    return desk
+def go(*a, **k):
+    from .desk import GoButton
+    return GoButton(*a, **k)
 
 
-# ---------------- #start-here ----------------
-def start_view(gid: int | None) -> cards.CardView:
-    d = _desk()
+# ---------------------------------------------------------------- #start-here
+def start_view(gid: int | None, art: str | None = None) -> cards.CardView:
     s = hqguide.data().get("start") or {}
-    steps = "\n".join(f"{i}. {hqguide.links(x, gid)}" for i, x in enumerate(s.get("steps") or [], 1))
     return cards.CardView(cards.container(
-        cards.title(s.get("title", "Staff HQ"), hqguide.links(s.get("intro", ""), gid)), cards.divider(),
-        cards.section(s.get("steps_title", "Your first 10 minutes"), steps),
-        cards.row(d.DeskButton("read", main=True), d.DeskButton("profile"), d.DeskButton("handbook"),
-                  d.DeskButton("open"), d.HelpButton("start")),
-        cards.small(hqguide.links(s.get("small", "Everything opens privately."), gid))))
+        cards.title(s.get("title", "Welcome"), hqguide.links(s.get("text", ""), gid)),
+        cards.row(go("desk", label="Start", main=True)),
+        cards.small(hqguide.links(s.get("small", ""), gid)), banner_name=art))
 
 
-def agreement_view(gid: int | None, uid: int) -> cards.CardView:
-    d = _desk()
-    s = crew.get(uid)
-    seated = bool(s and s.status == "active")
-    parts = hqguide.agreement_parts(gid)
-    if seated and crew.agreed(uid):
-        r = db.one("SELECT agreed FROM crew WHERE user_id=?", uid)
-        when = datetime.fromtimestamp(r["agreed"], timezone.utc).strftime("%d %b %Y") if r and r["agreed"] else "-"
-        parts.append(cards.small(hqguide.links((hqguide.data().get("agreement") or {}).get(
-            "already", "You agreed on {date}.").replace("{date}", when), gid)))
-    elif seated:
-        parts += [cards.row(d.DeskButton("agree"), d.HelpButton("agreement")),
-                  cards.small("Pressing I agree opens your team's channels.")]
-    else:
-        parts.append(cards.small("This is what every hired staff member signs."))
-    return cards.CardView(cards.container(*parts))
-
-
-# ---------------- staff profile (private, saves as you pick) ----------------
+# ---------------------------------------------------------------- my profile (private, saves as you pick)
 def _tz_label(mins: int) -> str:
     t = datetime.now(timezone.utc).timestamp() + mins * 60
-    return f"{crew.tz_text(mins)} · your clock shows {datetime.fromtimestamp(t, timezone.utc):%H:%M}"
+    return f"{datetime.fromtimestamp(t, timezone.utc):%H:%M} ({crew.tz_text(mins)})"
 
 
 def profile_view(uid: int) -> cards.CardView:
-    d = _desk()
-    lines = "\n".join(f"**{k}:** {v}" for k, v in sp.summary(uid))
     return cards.CardView(cards.container(
-        cards.title("Staff profile", "When you're usually around, so the team can see the gaps. Only you, your "
-                    "managers and Kian see it. It saves as you pick."),
-        cards.divider(), cards.text(lines), cards.divider(),
-        *[cards.row(ProfileSelect(f, uid)) for f in ("tz", "days", "hours", "langs", "devices")],
-        cards.row(d.HelpButton("profile")),
-        cards.small("Your time zone isn't in the list?\nOpen My Desk and press **Time zone**. "
-                    "There you can type it (like UTC+5:45).")),
-        timeout=900)
+        cards.title("My profile", "So you only get work you can do, at a time that fits you. It saves by itself."),
+        *[cards.row(ProfileSelect(f, uid)) for f in ("devices", "langs", "tz", "days", "hours")],
+        cards.row(go("more", label="Back"))), timeout=900)
 
 
 class ProfileSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:prof:(?P<f>[a-z]+)"):
-    PLACEHOLDER = {"tz": "Time zone: pick the time your clock shows now", "days": "Usual days (pick all that fit)",
-                   "hours": "Usual hours, in your own time", "langs": "Languages you can help in",
-                   "devices": "You play on"}
+    PLACEHOLDER = {"tz": "What time is it for you now?", "days": "Days you are usually here", "hours": "Your usual hours",
+                   "langs": "Languages you can help in", "devices": "What do you play on?"}
 
     def __init__(self, f: str, uid: int | None = None):
         prof = sp.get(uid) if uid else {k: [] for k in sp.FIELDS}
@@ -119,119 +85,138 @@ class ProfileSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:
     async def callback(self, interaction: discord.Interaction):
         uid = interaction.user.id
         s = crew.get(uid)
+        desk = interaction.client.get_cog("Desk")
         if not (s and s.status == "active"):
-            return await interaction.response.send_message("The staff profile is for staff with a seat.",
-                                                           ephemeral=True)
+            return await desk.open(interaction)
         vals = self.item.values
         if self.f == "tz":
             sp.set_tz(uid, int(vals[0]))
         else:
             sp.set_field(uid, self.f, vals)
-        desk = interaction.client.get_cog("Desk")
         if desk:
             desk.mark_board()
-        await interaction.response.edit_message(view=profile_view(uid))
+        await cards.show(interaction, profile_view(uid))
 
 
-# ---------------- #handbook ----------------
-def _contents(gid: int | None) -> str:
-    """Xylor's format: a heading, "Chapter index:", then a quote-bar list (bold title, one plain line under)."""
-    items = "\n".join(f"> {i}. **{c['title']}**\n> {c.get('what', '')}" for i, c in enumerate(handbook.chapters(), 1))
-    return f"# Handbook\n**Chapter index:**\n{items}"
+# ---------------------------------------------------------------- the handbook
+def books_of(uid: int) -> list[str]:
+    """Which books somebody sees: everyone's, their department, their rank. Kian and Dalz see all of it."""
+    if hqmod.is_boss(uid):
+        return list(handbook.books())
+    s = crew.get(uid)
+    if s is None or s.status != "active":
+        return ["everyone"]
+    out = ["everyone"] + ([s.team] if s.team else ["qa", "support", "media"])
+    if s.rank in ("senior", "supervisor", "head", "ops"):
+        out.append("senior")
+    if s.rank in ("head", "ops"):
+        out.append("head")
+    return out
+
+
+def pages_of(uid: int) -> list[int]:
+    """The pages somebody can read, in order (their place in the handbook)."""
+    mine = books_of(uid)
+    return [i for b in mine for i in handbook.of_book(b)]
 
 
 def handbook_card(gid: int | None) -> cards.CardView:
-    d = _desk()
-    n = len(handbook.chapters())
     return cards.CardView(cards.container(
-        cards.text(_contents(gid)),
-        cards.row(ChapterSelect()),
-        cards.row(SearchButton(), d.HelpButton("handbook")),
-        cards.small(f"{n} short chapters. They open privately.")))
+        cards.title("Handbook", "Short pages about how we work.\nYou only see what is for you."),
+        cards.row(ChapterNav(0, "a", label="Open my pages", main=True), SearchButton())))
 
 
-def contents_view(gid: int | None) -> cards.CardView:
-    return cards.CardView(cards.container(
-        cards.text(_contents(gid)),
-        cards.row(ChapterSelect()), cards.row(SearchButton())), timeout=900)
+def contents_view(uid: int) -> cards.CardView:
+    parts = [cards.title("Handbook")]
+    for b in books_of(uid):
+        pages = [handbook.chapters()[i] for i in handbook.of_book(b)]
+        if pages:
+            parts.append(cards.section(handbook.books()[b]["title"], "\n".join(f"- {c['title']}" for c in pages)))
+    return cards.CardView(cards.container(*parts, *[cards.row(x) for x in ChapterSelect.all_for(uid)],
+                                          cards.row(SearchButton(), go("more", label="Back"))), timeout=900)
 
 
-def chapter_view(gid: int | None, i: int, hit: int | None = None) -> cards.CardView:
-    chs = handbook.chapters()
+def chapter_view(gid: int | None, i: int, uid: int, hit: int | None = None) -> cards.CardView:
+    """One page. Next and Back stay inside the pages this person can see."""
+    chs, mine = handbook.chapters(), pages_of(uid)
     i = max(0, min(i, len(chs) - 1))
+    at = mine.index(i) if i in mine else None
     c = chs[i]
-    parts = [cards.title(f"{i + 1} · {c['title']}", c.get("what")), cards.divider()]
-    for j, (head, body) in enumerate(c.get("sections") or []):
-        parts.append(cards.section(head + ("  ·  your search" if j == hit else ""), hqguide.links(body, gid)))
-    parts += [cards.divider(),
-              cards.row(ChapterNav(i - 1 if i > 0 else i, "b", disabled=i == 0),
-                        ChapterNav(i + 1 if i < len(chs) - 1 else i, "n", disabled=i == len(chs) - 1),
-                        ChapterNav(0, "a"), SearchButton()),
-              cards.small(f"Handbook · chapter {i + 1} of {len(chs)}")]
+    parts = [cards.title(c["title"], c.get("what"))]
+    secs = c.get("sections") or []
+    order = ([hit] if hit is not None and hit < len(secs) else []) + [j for j in range(len(secs)) if j != hit]
+    parts += [cards.section(secs[j][0], hqguide.links(secs[j][1], gid)) for j in order]     # what they asked for comes first
+    nav = []
+    if at is not None and at + 1 < len(mine):
+        nav.append(ChapterNav(mine[at + 1], "n"))
+    if at:
+        nav.append(ChapterNav(mine[at - 1], "b"))
+    parts.append(cards.row(*nav, ChapterNav(0, "a"), go("desk", label="My desk")))
     return cards.CardView(cards.container(*parts), timeout=900)
 
 
-class ChapterSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:hb:pick"):
-    def __init__(self):
-        super().__init__(discord.ui.Select(
-            custom_id="asbot:hb:pick", placeholder="Chapters",
-            options=[discord.SelectOption(label=f"{i}. {c['title']}"[:100], value=str(i - 1),
-                                          description=(c.get("what") or "")[:100] or None)
-                     for i, c in enumerate(handbook.chapters()[:25], 1)] or [discord.SelectOption(label="-")]))
+class ChapterSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:hb:pick(?P<n>\d?)"):
+    """A menu holds 25 pages. Kian and Dalz see more than that, so they get two."""
+
+    def __init__(self, pages: list[int] | None = None, n: int = 0):
+        chs = handbook.chapters()
+        opts = [discord.SelectOption(label=chs[i]["title"][:100], value=str(i), description=(chs[i].get("what") or "")[:100] or None)
+                for i in (pages or range(min(25, len(chs))))]
+        super().__init__(discord.ui.Select(custom_id=f"asbot:hb:pick{n or ''}", placeholder="Pick a page" if not n else "More pages",
+                                           options=opts[:25] or [discord.SelectOption(label="-")]))
+
+    @classmethod
+    def all_for(cls, uid: int) -> list["ChapterSelect"]:
+        mine = pages_of(uid)
+        return [cls(mine[i:i + 25], i // 25) for i in range(0, len(mine), 25)]
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match):
-        return cls()
+        return cls(None, int(match["n"] or 0))
 
     async def callback(self, interaction: discord.Interaction):
-        i = int(self.item.values[0]) if self.item.values and self.item.values[0].isdigit() else 0
-        await _show(interaction, chapter_view(interaction.guild_id, i))
+        v = self.item.values[0] if self.item.values else "0"
+        await cards.show(interaction, chapter_view(interaction.guild_id or hq_id(), int(v) if v.isdigit() else 0, interaction.user.id))
 
 
 class ChapterNav(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hbn:(?P<i>\d+):(?P<k>[bna])"):
-    LABEL = {"b": "Back", "n": "Next", "a": "All chapters"}
+    LABEL = {"b": "Back", "n": "Next page", "a": "All pages"}
 
-    def __init__(self, i: int, k: str, disabled: bool = False):
-        super().__init__(discord.ui.Button(label=self.LABEL[k], style=discord.ButtonStyle.secondary,
-                                           custom_id=f"asbot:hbn:{i}:{k}", disabled=disabled))
+    def __init__(self, i: int, k: str, label: str | None = None, main: bool = False):
+        super().__init__(discord.ui.Button(
+            label=label or self.LABEL[k], custom_id=f"asbot:hbn:{i}:{k}",
+            style=discord.ButtonStyle.primary if main or k == "n" else discord.ButtonStyle.secondary))
         self.i, self.k = i, k
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["i"]), match["k"])
+        return cls(int(match["i"]), match["k"], label=item.label)
 
     async def callback(self, interaction: discord.Interaction):
-        view = contents_view(interaction.guild_id) if self.k == "a" else chapter_view(interaction.guild_id, self.i)
-        await _show(interaction, view)
-
-
-async def _show(it: discord.Interaction, view: cards.CardView) -> None:
-    """From the public card: a new private message. From a private one: edit it in place."""
-    if it.message is not None and it.message.flags.ephemeral:
-        await it.response.edit_message(view=view)
-    else:
-        await it.response.send_message(view=view, ephemeral=True)
+        uid = interaction.user.id
+        await cards.show(interaction, contents_view(uid) if self.k == "a"
+                         else chapter_view(interaction.guild_id or hq_id(), self.i, uid))
 
 
 class SearchModal(discord.ui.Modal, title="Search the handbook"):
-    q = discord.ui.TextInput(label="Your question", placeholder="how do I take leave", max_length=100)
+    def __init__(self):
+        super().__init__(timeout=900)
+        self.q = discord.ui.TextInput(placeholder="How do I take time off?", max_length=100)
+        self.add_item(discord.ui.Label(text="What do you want to know?", component=self.q))
 
     async def on_submit(self, interaction: discord.Interaction):
-        hits = handbook.search(str(self.q))
-        gid = interaction.guild_id
-        if not hits:
-            return await interaction.response.send_message(
-                view=cards.CardView(cards.container(
-                    cards.text(f"Nothing found for *{str(self.q)[:80]}*. Try other words, or pick a chapter."),
-                    cards.row(ChapterSelect()))), ephemeral=True)
-        key, sec, _ = hits[0]
-        await interaction.response.send_message(view=chapter_view(gid, handbook.index(key), hit=sec), ephemeral=True)
+        uid = interaction.user.id
+        mine = pages_of(uid)
+        hit = next(((handbook.index(k), j) for k, j, _ in handbook.search(str(self.q), 8) if handbook.index(k) in mine), None)
+        if hit is None:
+            return await cards.show(interaction, cards.note("Nothing found", hqmod.hq_links("Try other words, or ask in {#crew_room}."),
+                                                            SearchButton(), ChapterNav(0, "a")))
+        await cards.show(interaction, chapter_view(interaction.guild_id or hq_id(), hit[0], uid, hit=hit[1]))
 
 
 class SearchButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:hb:search"):
     def __init__(self):
-        super().__init__(discord.ui.Button(label="Search", style=discord.ButtonStyle.primary,
-                                           custom_id="asbot:hb:search"))
+        super().__init__(discord.ui.Button(label="Search", style=discord.ButtonStyle.secondary, custom_id="asbot:hb:search"))
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match):
@@ -241,80 +226,67 @@ class SearchButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:h
         await interaction.response.send_modal(SearchModal())
 
 
+def hq_id() -> int | None:
+    g = hqmod.conf().get("guild_id")
+    return int(g) if g else None
+
+
+# ---------------------------------------------------------------- the cog
 class Guide(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.done = False
 
     def hq(self) -> discord.Guild | None:
-        gid = hqmod.conf().get("guild_id")
-        return self.bot.get_guild(int(gid)) if gid else None
+        gid = hq_id()
+        return self.bot.get_guild(gid) if gid else None
+
+    async def open_book(self, it: discord.Interaction) -> None:
+        await cards.show(it, contents_view(it.user.id))
 
     # ---------- views ----------
     def guide_view(self, g: discord.Guild, key: str) -> cards.CardView:
-        d = _desk()
-        parts = hqguide.guide_parts(key, g.id)
-        tail = [d.HelpButton(f"hb_{GUIDE_CHAPTER.get(key, 'map')}")]
         gd = hqguide.guide(key) or {}
-        if gd.get("plan_session"):
-            from .qasessions import PlanButton
-            tail.insert(0, PlanButton())
-        if gd.get("settings"):                     # v4: Heads open Team Settings from their supervisors channel
-            from .teamsettings import OpenSettings
-            tail.insert(0, OpenSettings(gd["settings"]))
-        if gd.get("records"):                      # v4: Records from #leadership
+        rows = []
+        if gd.get("records"):
             from .records import RecordsSelect
-            parts.insert(-1, cards.row(RecordsSelect()))
-        parts.insert(-1, cards.row(*tail))
-        return cards.CardView(cards.container(*parts))
+            rows.append(cards.row(RecordsSelect()))
+        return cards.CardView(cards.container(
+            cards.title(gd.get("title", "About this channel"), hqguide.links(gd.get("text", ""), g.id)), *rows,
+            cards.row(go("desk", label="Start", main=True))))
 
     def forum_guide_view(self, g: discord.Guild, fg: dict, key: str = "") -> cards.CardView:
         parts = [cards.title(fg["title"])]
         parts += [cards.section(h, hqguide.links(b, g.id)) for h, b in fg.get("sections") or []]
         if key == "media_desk":
-            from .missions import MediaButton
-            parts.append(cards.row(MediaButton("submit"), _desk().HelpButton("hb_content")))
-        if key in (hqguide.data().get("examples") or {}):
-            parts.append(cards.small("A worked example is the next message in this post."))
-        return cards.CardView(cards.container(*parts))
-
-    def example_view(self, g: discord.Guild, ex: dict) -> cards.CardView:
-        parts = [cards.title(ex["title"], ex.get("intro")), cards.divider()]
-        parts += [cards.section(h, hqguide.links(b, g.id)) for h, b in ex.get("sections") or []]
+            parts.append(cards.row(go("desk", label="Start", main=True)))
         return cards.CardView(cards.container(*parts))
 
     # ---------- posting ----------
     async def post_start(self, g: discord.Guild) -> None:
-        start = channel(g, "start_here")
-        if start is None:
+        ch = channel(g, "start_here")
+        if ch is None:
             return
-        for name in OLD_START:              # v1 / v2 had 2 cards (welcome + agreement): v3 is one card
-            row = db.panel(name)
-            if row and row["channel_id"] == start.id:
-                try:
-                    await (await start.fetch_message(row["message_id"])).delete()
-                except discord.HTTPException:
-                    pass
-                db.run("DELETE FROM panels WHERE name=?", name)
-        await cards.pin_quietly(await cards.post_card(START, start, start_view(g.id)))
+        art = None
+        try:
+            depts = [(name, (handbook.chapter(key) or {}).get("what", ""), key) for key, name in hqmod.teams().items()]
+            art = cards.art(START_ART, await asyncio.to_thread(opsart.start_art, depts, RANKS))
+        except Exception as e:  # noqa: BLE001  (no picture never blocks the card)
+            log.warning("start picture: %s", e)
+        await cards.pin_quietly(await cards.post_card(START, ch, start_view(g.id, art), banners=(art,) if art else ()))
 
     async def post_handbook(self, g: discord.Guild) -> None:
         ch = channel(g, "handbook")
-        if not isinstance(ch, discord.TextChannel):
-            log.warning("handbook: not a text channel yet (layout apply makes it)")
-            return
-        await cards.pin_quietly(await cards.post_card("hq_handbook_v3", ch, handbook_card(g.id)))
+        if isinstance(ch, discord.TextChannel):
+            await cards.pin_quietly(await cards.post_card(HANDBOOK, ch, handbook_card(g.id)))
 
     async def post_guides(self, g: discord.Guild) -> None:
         for key in hqguide.data().get("guides") or {}:
-            if key in ON_BOARDS:
-                continue
             ch = channel(g, key)
             if not isinstance(ch, discord.TextChannel):
                 continue
             try:
-                await cards.pin_quietly(await cards.post_card(PANEL_NAMES.get(key, f"guide_{key}"), ch,
-                                                              self.guide_view(g, key)))
+                await cards.pin_quietly(await cards.post_card(f"guide_{key}", ch, self.guide_view(g, key)))
             except discord.HTTPException as e:
                 log.warning("guide %s: %s", key, e)
         for key, fg in (hqguide.data().get("forum_guides") or {}).items():
@@ -325,32 +297,30 @@ class Guide(commands.Cog):
                 except discord.HTTPException as e:
                     log.warning("forum guide %s: %s", key, e)
 
-    async def post_examples(self, g: discord.Guild) -> None:
-        """The worked example inside each forum's pinned how-to post (made by other cogs: run a bit later)."""
-        for key, ex in (hqguide.data().get("examples") or {}).items():
-            tid = db.kv_get(ex["thread"])
-            th = g.get_thread(int(tid)) if tid else None
-            if th is None and tid:
-                try:
-                    th = await g.fetch_channel(int(tid))
-                except discord.HTTPException:
-                    th = None
-            if not isinstance(th, discord.Thread):
-                log.info("example %s: its how-to post isn't there yet", key)
+    async def clean_up(self, g: discord.Guild) -> int:
+        """The bot's own guide cards and examples that nobody needs any more."""
+        keep = {f"guide_{k}" for k in hqguide.data().get("guides") or {}}
+        n = 0
+        for r in db.q("SELECT * FROM panels WHERE name LIKE 'guide_%' OR name LIKE 'example_%' OR name IN (?,?,?,?)", *OLD_CARDS):
+            if r["name"] in keep:
                 continue
+            ch = g.get_channel(r["channel_id"]) or g.get_thread(r["channel_id"])
             try:
-                if th.archived:
-                    await th.edit(archived=False)
-                await cards.post_card(f"example_{key}", th, self.example_view(g, ex))
+                if ch is None:
+                    ch = await g.fetch_channel(r["channel_id"])
+                if isinstance(ch, discord.Thread) and ch.archived:
+                    await ch.edit(archived=False)
+                msg = await ch.fetch_message(r["message_id"])
+                if msg.author.id == g.me.id:
+                    await msg.delete()
+                    n += 1
+            except discord.NotFound:
+                pass
             except discord.HTTPException as e:
-                log.warning("example %s: %s", key, e)
-
-    async def examples_later(self, g: discord.Guild) -> None:
-        await asyncio.sleep(45)          # the desks / QA / dev board make their how-to posts on ready too
-        try:
-            await self.post_examples(g)
-        except Exception as e:  # noqa: BLE001
-            log.warning("examples: %s", e)
+                log.warning("old card %s: %s", r["name"], e)
+                continue
+            db.run("DELETE FROM panels WHERE name=?", r["name"])
+        return n
 
     @guarded
     async def post_all(self) -> None:
@@ -360,7 +330,7 @@ class Guide(commands.Cog):
         await self.post_start(g)
         await self.post_handbook(g)
         await self.post_guides(g)
-        asyncio.get_running_loop().create_task(self.examples_later(g))
+        await self.clean_up(g)
 
     @commands.Cog.listener()
     async def on_ready(self):
@@ -370,6 +340,6 @@ class Guide(commands.Cog):
 
 
 async def setup(bot):
-    if hqmod.conf().get("guild_id"):
+    if hq_id():
         bot.add_dynamic_items(ProfileSelect, ChapterSelect, ChapterNav, SearchButton)
         await bot.add_cog(Guide(bot))

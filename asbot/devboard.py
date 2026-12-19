@@ -475,44 +475,13 @@ def ship_ready() -> list:
     return rows
 
 
-def digest(uid: int) -> str | None:
-    """One line for a dev's Your day DM. None = nothing worth a DM."""
-    items = open_items()
-    if not items:
-        return None
-    since = db.now() - 86400
-    new = sum(1 for r in items if r["created"] >= since)
-    q = [r for r in items if r["kind"] == "question" and not r["answer"]]
-    mine = sum(1 for r in items if r["owner"] == uid and r["status"] != "ready")
-    ready = sum(1 for r in items if r["status"] == "ready")
-    bits = []
-    if new:
-        bits.append(f"{new} new")
-    if q:
-        oldest = (db.now() - min(r["created"] for r in q)) / 86400
-        bits.append(f"{len(q)} question{'s' if len(q) != 1 else ''} waiting" + (f" (oldest {oldest:.0f} d)"
-                                                                                if oldest >= 1 else ""))
-    if mine:
-        bits.append(f"{mine} on you")
-    if ready:
-        bits.append(f"{ready} ready for the update")
-    p1 = sum(1 for r in items if r["priority"] == 1 and r["status"] != "ready")
-    if p1:
-        bits.insert(0, f"{p1} P1")
-    return " · ".join(bits) or f"{len(items)} open"
-
-
 def changelog(items) -> str:
-    """A #dev-logs draft from shipped items: fixes first, then the rest. Devs edit before posting."""
+    """The patch notes as a first draft, from what went out: what is new first, then the fixes. People edit it."""
     fixes = [r for r in items if r["kind"] in ("bug", "purchase")]
     other = [r for r in items if r["kind"] in ("idea", "note")]
     lines = []
     if other:
-        lines.append("**New and changed**")
-        lines += [f"• {r['title']}" for r in other]
+        lines += ["**New**", *[f"- {r['title']}" for r in other]]
     if fixes:
-        if lines:
-            lines.append("")
-        lines.append("**Fixes**")
-        lines += [f"• Fixed: {r['title']}" for r in fixes]
+        lines += ([""] if lines else []) + ["**Fixed**", *[f"- {r['title']}" for r in fixes]]
     return "\n".join(lines)

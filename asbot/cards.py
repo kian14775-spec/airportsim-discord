@@ -121,6 +121,17 @@ def small(body: str) -> discord.ui.TextDisplay:
     return discord.ui.TextDisplay(f"-# {body}")
 
 
+def pick(body: str, button: discord.ui.Item) -> discord.ui.Section:
+    """One line of a list with its own button on the right: "**My week** / your days and messages" [Open]."""
+    return discord.ui.Section(discord.ui.TextDisplay(body), accessory=button)
+
+
+def note(head: str, body: str = "", *buttons: discord.ui.Item, small_line: str = "") -> "CardView":
+    """A short message as a card: a headline, a line or two, at most one row of buttons."""
+    return CardView(container(title(head, body or None), small(small_line) if small_line else None,
+                              row(*buttons) if buttons else None))
+
+
 def divider(big: bool = False) -> discord.ui.Separator:
     return discord.ui.Separator(spacing=discord.SeparatorSpacing.large if big else discord.SeparatorSpacing.small)
 
@@ -156,6 +167,39 @@ def banners_hash(names) -> str:
 
 def files_for(*names: str) -> list[discord.File]:
     return [f for f in (banner_file(n) for n in names if n) if f]
+
+
+# ---------------------------------------------------------------- one private card (My Desk and everything it opens)
+def in_place(it: discord.Interaction) -> bool:
+    """Was this pressed inside a private card or a DM? Then that card changes in place: one window, no pile of cards."""
+    m = getattr(it, "message", None)
+    if m is None or not m.flags.components_v2:
+        return False
+    return bool(m.flags.ephemeral or it.guild_id is None)
+
+
+async def wait(it: discord.Interaction) -> None:
+    """More than a moment of work ahead: tell Discord we are on it. Finish with show()."""
+    if it.response.is_done():
+        return
+    if in_place(it):
+        await it.response.defer()
+    else:
+        await it.response.defer(ephemeral=True, thinking=True)
+
+
+async def show(it: discord.Interaction, view: discord.ui.LayoutView, files=()):
+    """Answer a press with a card: the private card it came from changes, anything else gets a new private card."""
+    files = list(files)
+    if in_place(it):
+        if it.response.is_done():
+            return await it.edit_original_response(view=view, attachments=files)
+        await it.response.edit_message(view=view, attachments=files)
+        return None
+    if it.response.is_done():
+        return await it.followup.send(view=view, files=files, ephemeral=True, wait=True)
+    await it.response.send_message(view=view, files=files, ephemeral=True)
+    return None
 
 
 async def post_card(name: str, channel, view: discord.ui.LayoutView, banners: tuple[str, ...] = ()):
