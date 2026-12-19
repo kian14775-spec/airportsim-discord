@@ -618,6 +618,10 @@ class Tower(commands.Cog):
         iid, _ = tw.open_incident("honeypot", m.guild.id, m.author.id, f"Posted in {pot.mention}", {"evidence": text[:500]},
                                   "", db.now())
         tw.done_by_bot(iid, done, db.now())              # nothing left to do for a person: only a line in the log
+        for inc in tw.open_list():                       # the same account wrote in other channels too: that case is over as well
+            if inc["subject_id"] == m.author.id and inc["kind"] == "hacked":
+                tw.done_by_bot(inc["id"], done, db.now())
+                await self.refresh(inc["id"])
         self.kick_status()
         await log_staff(m.guild, f"A hacked account was caught in {pot.mention}\n{m.author.mention} (`{m.author.id}`)\n{done}",
                         kind="Moderation")

@@ -33,14 +33,14 @@ def owner() -> int | None:
 
 def name_of(iid: int) -> str:
     r = dv.get(iid)
-    return f"**{dv.code(iid)}** · {r['title']}" if r else f"**{dv.code(iid)}**"
+    return f"**{dv.code(iid)}** {r['title']}" if r else f"**{dv.code(iid)}**"
 
 
 def log_view(kind: str, iid: int, body: str) -> cards.CardView:
-    parts = [cards.text(f"{HEAD[kind]} · {name_of(iid)}")]
+    parts = [cards.text(f"**{HEAD[kind]}**\n{name_of(iid)}" if iid else f"**{HEAD[kind]}**")]
     if body:
         parts.append(cards.text(body[:1500]))
-    parts.append(cards.small(f"{WHO} · <t:{int(db.now())}:t>"))
+    parts.append(cards.small(f"{WHO}, <t:{int(db.now())}:t>"))
     return cards.CardView(cards.container(*parts, accent=ui.NEUTRAL))
 
 
@@ -69,7 +69,7 @@ def score_view(data: tuple | None = None) -> cards.CardView:
     parts.append(cards.section(f"Fixed in the last day: {len(fixed)}", rows(fixed) if fixed else "None yet."))
     if stuck:
         parts.append(cards.section(f"Stuck, needs a decision: {len(stuck)}", rows(list(stuck), stuck)))
-    parts.append(cards.small(f"Waiting for a QA test: **{wait}**\n-# Bugs still to fix: **{left}**"))
+    parts.append(cards.small(f"Waiting for a QA test: **{wait}**\nBugs still to fix: **{left}**"))
     return cards.CardView(cards.container(*parts, accent=ui.NEUTRAL))
 
 

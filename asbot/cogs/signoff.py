@@ -177,7 +177,8 @@ class Signing(commands.Cog):
             parts.append(discord.ui.MediaGallery(*[discord.MediaGalleryItem(u) for u in pics]) if pics else None)
             parts.append(cards.small(k.look) if k.look else None)
             btns = [SignButton("ok", a["id"])] + ([SignButton("no", a["id"])] if k.no else [])
-            if a["kind"] not in ("paused", "look", "watch", "step", "ready", "update", "access", "trouble", "trouble_over"):
+            if a["kind"] not in ("paused", "look", "watch", "step", "ready", "update", "access", "by_hand", "trouble",
+                                 "trouble_over"):
                 btns.append(SignButton("else", a["id"]))
             if a["link"]:
                 btns.append(discord.ui.Button(label="Open it", url=a["link"]))

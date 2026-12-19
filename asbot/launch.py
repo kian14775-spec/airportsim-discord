@@ -82,10 +82,13 @@ def missing(open_teams: set[str]) -> dict[str, str]:
 
 def who_runs(seats: dict) -> str:
     """One line per department: its Head, or who signs until there is one."""
+    from . import signoff
+    asked = {r["team"]: r["about"] for r in signoff.waiting() if r["kind"] == "new_head"}
     lines = []
     for t, name in crew.NAMES.items():
         heads = crew.heads_of(t, seats)
-        lines.append(f"{name}: " + (", ".join(f"<@{u}>" for u in heads) if heads else "Kian and Dalz, no Head yet"))
+        lines.append(f"{name}: " + (", ".join(f"<@{u}>" for u in heads) if heads
+                                    else f"<@{asked[t]}>, as soon as both of you said yes" if asked.get(t) else "Kian and Dalz, no Head yet"))
     return "\n".join(lines)
 
 

@@ -143,7 +143,8 @@ class OldDeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:
 
 class OldButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:(?P<rest>leave:.+|opsfile|dvg:.+|qas:.+|"
                                                                     r"report:note:.+|tp:\d+|tq:.+|tower:help:\d+|qss:plan.*|"
-                                                                    r"radar:.+|duty:.+|dr:.+|dp:.+|app:.+|creator:guide|bug:.+)"):
+                                                                    r"radar:.+|duty:.+|dr:.+|dp:.+|app:.+|creator:guide|bug:.+|"
+                                                                    r"desk:(?:pick|report)|event:plan)"):
     """Buttons on cards from before December 2026. Whoever presses one lands on their desk, where the same thing waits."""
 
     def __init__(self, rest: str):
@@ -367,7 +368,7 @@ class Desk(commands.Cog):
         db.kv_set(f"desk_news:{uid}", db.now())
         if len(rows) > 1:
             return f"**{len(rows)}** of your tasks are signed. Nice work."
-        return f"{names.plain(rows[0]['signer'])} signed **{guide.short(rows[0]['title'], 70)}**. Nice work."
+        return f"{names.plain(rows[0]['signer'])} signed **{guide.short(rows[0]['title'], 70).rstrip('.')}**. Nice work."
 
     async def open(self, it: discord.Interaction, notice: str = "") -> None:
         """Show My Desk: in the private card it was pressed in, else as a new private card."""

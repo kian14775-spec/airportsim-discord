@@ -104,7 +104,7 @@ async def run(bot, plan: dict) -> list[str]:
     fine = all("wrong" not in x and "can't" not in x for x in out)
     for uid in hqmod.director():
         await hq.dm(uid, view=cards.note(
-            "Staff HQ is rebuilt", ("Have a look around. Players don't see anything new yet.\n" if fine else
+            "Staff HQ is rebuilt", ("Have a look around. Nothing is open for anybody yet.\n" if fine else
                                     "Almost. One part needs you, it is in the staff log.\n")
             + "Press **Launch day** when you want to open it for everyone.", GoButton("launch", label="Launch day", main=True)))
     return out

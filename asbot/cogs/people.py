@@ -86,7 +86,7 @@ class HeadModal(discord.ui.Modal, title="Pick a Head"):
     def __init__(self, back: str = ""):
         super().__init__(timeout=900)
         self.back = back                                   # "launch" = pressed on the launch card
-        self.who = discord.ui.UserSelect(max_values=1)
+        self.who = discord.ui.UserSelect(max_values=1, required=True)
         self.team = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=n, value=t) for t, n in crew.NAMES.items()])
         self.why = discord.ui.TextInput(required=False, max_length=300, placeholder="Calm, fair, and here every day")
         self.add_item(discord.ui.Label(text="Who?", component=self.who))

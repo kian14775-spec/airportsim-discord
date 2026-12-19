@@ -442,7 +442,8 @@ class Hiring(commands.Cog):
         db.kv_set(HIRING_CH, None)
 
     # ---- opening and closing ----
-    async def open(self, actor: discord.abc.User, team: str, seats_n: int, days: int, announce: bool = True) -> str:
+    async def open(self, actor: discord.abc.User, team: str, seats_n: int, days: int, announce: bool = True, ring: bool = True) -> str:
+        """`announce` = a line in #announcements too. `ring` = ping the people who want hiring alerts."""
         if not self.runs(actor.id, team):
             return f"Only the Head of {hr.name(team)}, Kian or Dalz can open this form."
         if not hr.tasks_of(team):
@@ -455,7 +456,7 @@ class Hiring(commands.Cog):
         if ch is None:
             hr.set_round(rid, state="done", closed_at=db.now())
             return "I couldn't make #now-hiring in the main server. Nothing was opened."
-        ping = role(self.main(), "ping_hiring")
+        ping = role(self.main(), "ping_hiring") if ring else None
         try:
             msg = await ch.send(view=member_card(r), allowed_mentions=NONE)
             hr.set_round(rid, post_msg=msg.id)

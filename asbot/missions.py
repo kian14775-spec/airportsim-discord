@@ -86,7 +86,7 @@ TASKS: dict[str, Task] = dict((
        "**Fixed**\n- Stairs now count when you park them a little off.", sign="news"),
     _t("clip", "media", "Clip the update", 30, "Most players see a clip before they read a word.",
        ("This is new: {link}", "Make a clip of 10 to 25 seconds. The best part comes first.",
-        "Post it, then hand in the link."), "One line about it", "The new night lights at La Palma", sign="post",
+        "Put it on YouTube (**unlisted**) or TikTok. Hand in the link."), "One line about it", "The new night lights at La Palma", sign="post",
        link=True),
     _t("shot", "media", "Take a picture", 15, "One good picture shows more than ten lines.",
        ("The bot picked: {pick}. Your own idea is fine too.", "Hide the buttons.", "Morning and evening light look best."),
@@ -235,7 +235,7 @@ def my_tickets(uid: int) -> list:
     buddy, Kian or Dalz has to look first."""
     from . import signoff
     return [r for r in _rows("SELECT * FROM tickets WHERE claimed_by=? AND status='open' ORDER BY created", uid)
-            if not any(signoff.open_for(k, f"ticket:{r['id']}") for k in ("reply", "purchase", "unban"))]
+            if not any(signoff.open_for(k, f"ticket:{r['id']}") for k in ("reply", "purchase", "unban", "by_hand"))]
 
 
 PRIVATE_TOPICS = ("appeal", "staff", "danger")       # never a normal task: Seniors, or Kian and Dalz only
@@ -256,9 +256,9 @@ def jobs(uid: int, t: float | None = None) -> list[Job]:
     out: list[Job] = []
     if s.team == "qa":
         from . import retest
-        n = min(retest.PACK, len(retest.free_for(uid, s.level)))
+        n = len(retest.free_for(uid, s.level))
         if n:
-            out.append(Job("fix", "", f"Test {n} fixes" if n > 1 else "Test a fix"))
+            out.append(Job("fix", "", "Test fixes" if n > 1 else "Test a fix"))
         if bug_for(uid, t) is not None:
             out.append(Job("prove", "", "Prove a bug"))
         for mid, line, _link, _at in devlogs(10, t):

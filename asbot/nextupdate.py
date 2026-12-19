@@ -20,6 +20,7 @@ LOOK = {"qa": "Every fix on the list got a test and a name.",
         "support": "Does the Help Center say what is true after this update?",
         "media": "Is there a text for players, and a picture or a clip?"}
 ASK_AGAIN = 24 * 3600           # "not yet" is asked again a day later
+HAND = 3600                     # **Sign my part** pressed before the bot asked: the question stays open this long
 
 
 @dataclass(frozen=True)
@@ -110,7 +111,8 @@ def keep_up(now: float | None = None) -> list[str]:
         else:
             ready = not has_people("qa", seats) or line("qa", rows, seats).state == "signed"
         if not ready:
-            if have is not None:
+            mine = float(signoff.data(have).get("hand") or 0) if have is not None else 0
+            if have is not None and now - mine > HAND:         # somebody who opened it by hand may finish it
                 signoff.drop("update", ref(team))
             continue
         now_is = line(team, rows, seats)

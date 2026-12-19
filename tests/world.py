@@ -1375,7 +1375,7 @@ class Person:
 
     async def menu_on(self, target: int, name: str, *, gid: int = MAIN, message: dict | None = None) -> "Person":
         """Right click on somebody (or on a message), Apps, `name`."""
-        kind = 3 if message else 2
+        kind, target = 3 if message else 2, int(getattr(target, "id", target))
         raw = next(c for c in self.w.d.commands.get(gid, []) if c["name"] == name and c.get("type", 1) == kind)
         res = {"messages": {message["id"]: message}} if message else {
             "users": {str(target): self.w.d.users[target]},
@@ -1545,7 +1545,7 @@ class Person:
         if "Languages you can help in" in self.dm:
             await self.choose("English", on="dm", menu=n)
             n += 1
-        await self.choose("13:00 (UTC+1)" if self.w.hour() == 12 else self._any_clock(n), on="dm", menu=n)
+        await self.choose(self._any_clock(n), on="dm", menu=n)
         await self.press("Next", on="dm")
         for _ in range(9):
             if "I agree" not in [b.get("label") for b in buttons(self.dms[-1])]:
@@ -1692,10 +1692,18 @@ class World:
                 self._patch(mod, "datetime", Clock)
         self._patch(discord.utils, "utcnow", lambda: real.fromtimestamp(world.now, dt.timezone.utc))
 
+    KEEP = ("n", "users", "guilds", "channels", "messages", "files", "dms", "closed_dms", "invites", "events")
+
+    def save(self, file: Path) -> None:
+        """Everything Discord remembers, for start(again=file): the same servers after a restart or with newer code.
+        (The bot's own memory is the folder ASBOT_DATA.)"""
+        import pickle
+        file.write_bytes(pickle.dumps({"now": self.now, **{k: getattr(self.d, k) for k in self.KEEP}}))
+
     async def start(self, *, main_layout: Path | None = None, hq_layout: Path | None = None, run_plans=(),
-                    launched: bool = True) -> "World":
+                    launched: bool = True, again: Path | None = None) -> "World":
         """Both servers as the layout files describe them, Kian, Dalz and starxzs in them, the bot online.
-        launched=False: the days before somebody presses Launch."""
+        launched=False: the days before somebody presses Launch. again: go on with servers from `save`."""
         self._cut_the_line()
         import asbot
         for name in [m for m in sys.modules if m == "bot" or m.startswith("asbot.cogs")]:
@@ -1706,9 +1714,9 @@ class World:
         from asbot import cards, db, paths
         from asbot.layout import sync
         db.conn()
-        for t in [r["name"] for r in db.q("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]:
+        for t in [] if again else [r["name"] for r in db.q("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]:
             db.run(f"DELETE FROM {t}")
-        for f in (paths.DATA / "state").glob("*.json"):
+        for f in [] if again else (paths.DATA / "state").glob("*.json"):
             f.unlink()
         cards._card_locks.clear(), cards._soon_waiting.clear(), cards.OPEN_POSTS.clear()
         self._patch(cards, "soon", self._soon)
@@ -1717,10 +1725,17 @@ class World:
         root.addHandler(self.log)
         root.setLevel(logging.WARNING)
         d = self.d
-        d.add_user(BOT, "Airport Simulator", bot=True)
-        for uid, name in ((KIAN, "Kian"), (DALZ, "Dalz"), (STAR, "starxzs")):
-            d.add_user(uid, name)
-        for gid, name, owner in ((MAIN, "Airport Simulator", DALZ), (HQ, "Staff HQ", KIAN)):
+        if again:
+            import pickle
+            old = pickle.loads(again.read_bytes())
+            self.now = old.pop("now")
+            for k, v in old.items():
+                setattr(d, k, v)
+        else:
+            d.add_user(BOT, "Airport Simulator", bot=True)
+            for uid, name in ((KIAN, "Kian"), (DALZ, "Dalz"), (STAR, "starxzs")):
+                d.add_user(uid, name)
+        for gid, name, owner in () if again else ((MAIN, "Airport Simulator", DALZ), (HQ, "Staff HQ", KIAN)):
             d.add_guild(gid, name, owner)
             boss = d.id()
             d.guilds[gid]["roles"][boss] = d._role(gid, boss, "Airport Simulator", ADMIN, 200, managed=True)
@@ -1745,11 +1760,11 @@ class World:
         for gid in (MAIN, HQ):
             bot._connection.parse_guild_create(copy.deepcopy(d.full_guild(gid)))
         await self.settle()
-        for gid in (MAIN, HQ):
+        for gid in () if again else (MAIN, HQ):
             g = bot.get_guild(gid)
             await sync.apply(g, log=lambda *a: None)
             await self.settle()
-        for gid, uid, keys in ((MAIN, KIAN, ("director", "founder", "owner", "admin")), (MAIN, DALZ, ("founder", "owner")),
+        for gid, uid, keys in () if again else ((MAIN, KIAN, ("director", "founder", "owner", "admin")), (MAIN, DALZ, ("founder", "owner")),
                                (HQ, KIAN, ("director",)), (HQ, DALZ, ("founders", "founder")), (HQ, STAR, ("founders", "founder"))):
             for k in keys:
                 rid = sync.role_id(gid, k)
@@ -1761,9 +1776,9 @@ class World:
         await self.settle()
         from asbot import planner
         for p in planner.load():                     # the plans of the past ran long ago
-            if p["id"] not in run_plans:
+            if p["id"] not in run_plans and not again:
                 planner.mark(p["id"], ["before this test"])
-        if launched:
+        if launched and not again:
             db.kv_set("hq:launched", self.now)
         await bot.setup_hook()
         self.seen.clear()
@@ -1779,9 +1794,17 @@ class World:
             self.d.guilds[gid]["roles"][rid] = self.d._role(gid, rid, name, perms, 100 + i)
 
     async def online(self) -> "World":
-        """What happens when the bot comes online: every cog posts its cards."""
+        """What happens when the bot comes online: every cog posts its cards, every timer does what it does first."""
         self.bot.dispatch("ready")
         await self.settle()
+        for name, c in list(self.bot.cogs.items()):
+            for attr in dir(type(c)):
+                if name not in ("Health", "WebAuth") and isinstance(getattr(type(c), attr, None), tasks.Loop):
+                    try:
+                        await getattr(c, attr)._call_loop_function("before_loop")
+                    except Exception:  # noqa: BLE001
+                        logging.getLogger("asbot").exception("first round of %s.%s", name, attr)
+                    await self.settle()
         return self
 
     async def stop(self) -> None:
@@ -1861,6 +1884,14 @@ class World:
         return sys.modules.get(f"asbot.{name}") or importlib.import_module(f"asbot.{name}")
 
     # ---- people and places
+    async def give(self, uid: int, *names: str, gid: int = MAIN) -> None:
+        """Roles by hand, like an admin does it in Discord."""
+        have = {r["name"]: rid for rid, r in self.d.guilds[gid]["roles"].items()}
+        m = self.d.guilds[gid]["members"][uid]
+        m["roles"] = list(dict.fromkeys(m["roles"] + [str(have[n]) for n in names]))
+        self.d.fire("guild_member_update", {**m, "guild_id": str(gid)})
+        await self.settle()
+
     def name_of(self, uid: int | None) -> str:
         return self.d.users.get(uid, {}).get("global_name") or str(uid)
 

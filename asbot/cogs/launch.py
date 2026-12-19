@@ -90,7 +90,8 @@ class Launch(commands.Cog):
             return cards.note("Launched", f"Done <t:{int(db.kv_get('hq:launched') or 0)}:R>. Nothing is left to do.")
         gaps, old, _chans = self.state()
         seats = crew.all_seats()
-        what = ln.short_steps(0 if ln.done("seats") else len(ln.test_seats(seats)), 0 if ln.done("old_staff") else len(old))
+        test = [] if ln.done("seats") else ln.test_seats(seats)
+        what = ln.short_steps(len(test), 0 if ln.done("old_staff") else len([m for m, _ in old if m.id not in test]))
         parts = [cards.text(notice) if notice else None,
                  cards.title("Launch day", "One press opens the new staff team for everyone. It takes about 2 minutes."),
                  cards.section("Who runs it", ln.who_runs(seats)),
@@ -236,6 +237,12 @@ class Launch(commands.Cog):
         for uid in thank:
             if uid in sent or uid in self.bosses():
                 continue
+            m = g.get_member(uid)
+            if m and former and former not in m.roles:           # they only had a test seat: the same thank-you
+                try:
+                    await m.add_roles(former, reason="Launch: thank you for your time on staff")
+                except discord.HTTPException as e:
+                    log.warning("former staff role %s: %s", uid, e)
             try:
                 u = self.bot.get_user(uid) or await self.bot.fetch_user(uid)
                 await u.send(view=cards.note("Thank you", thanks))
@@ -277,10 +284,11 @@ class Launch(commands.Cog):
         if hiring is None:
             raise RuntimeError("the hiring system isn't loaded")
         there = {r["team"] for r in hr.open_rounds()}
+        last = list(s["seats"])[-1]                              # one ping for all the forms together
         for team, n in s["seats"].items():
             name = crew.NAMES.get(team, team)
             if team not in there:
-                said = await hiring.open(actor, team, int(n), int(s["days"]), announce=False)
+                said = await hiring.open(actor, team, int(n), int(s["days"]), announce=False, ring=team == last)
                 if team not in {r["team"] for r in hr.open_rounds()}:
                     raise RuntimeError(f"{name}: {said}")
             out.append(name)

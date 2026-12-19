@@ -118,7 +118,8 @@ def section(heading: str, body: str) -> discord.ui.TextDisplay:
 
 
 def small(body: str) -> discord.ui.TextDisplay:
-    return discord.ui.TextDisplay("\n".join(f"-# {x}" for x in body.split("\n") if x.strip()))      # Discord shrinks line by line
+    """Small grey text. Discord shrinks it line by line, so every line gets its own mark."""
+    return discord.ui.TextDisplay("\n".join(x if x.startswith("-# ") else f"-# {x}" for x in body.split("\n") if x.strip()))
 
 
 def pick(body: str, button: discord.ui.Item) -> discord.ui.Section:

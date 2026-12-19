@@ -119,9 +119,11 @@ ACTIONS = [("announce", "Post an announcement", "In announcements, dev-logs or s
 
 
 class StaffMenu(discord.ui.Select):
-    def __init__(self):
+    def __init__(self, boss: bool = True):
+        # liveries are for Kian and Dalz only
         super().__init__(placeholder="Pick a tool", options=[
-            discord.SelectOption(label=label, value=key, description=desc) for key, label, desc in ACTIONS])
+            discord.SelectOption(label=label, value=key, description=desc) for key, label, desc in ACTIONS
+            if boss or key != "contest"])
 
     async def callback(self, interaction: discord.Interaction):
         bot, act = interaction.client, self.values[0]
@@ -132,17 +134,18 @@ class StaffMenu(discord.ui.Select):
             from .events import PlanModal
             return await interaction.response.send_modal(PlanModal(interaction.user.id))
         if act == "announce":
-            return await interaction.response.send_message("Where, and who gets pinged?",
+            return await interaction.response.send_message("**Post an announcement**\nPick where it goes. Then press **Write it**.",
                                                            view=AnnounceSetup(), ephemeral=True)
         if act == "status":
-            return await interaction.response.send_message("Set the game status:",
+            return await interaction.response.send_message("**Game status**\nPlayers see it in #support.",
                                                            view=_private([StatusPick()]), ephemeral=True)
         if act == "issues":
             return await interaction.response.send_modal(IssuesModal())
         if act == "contest":
-            return await interaction.response.send_message("Livery of the Month:", view=ContestView(), ephemeral=True)
+            return await interaction.response.send_message("**Livery of the Month**\nIt starts and ends by itself on the 1st. "
+                                                           "Here you can do it by hand.", view=ContestView(), ephemeral=True)
         if act == "member":
-            return await interaction.response.send_message("Who?", view=_private([MemberPick()]), ephemeral=True)
+            return await interaction.response.send_message("**Look up a member**", view=_private([MemberPick()]), ephemeral=True)
         if act == "today":   # 3 Roblox calls: answer first, they can take longer than Discord waits
             await interaction.response.defer(ephemeral=True, thinking=True)
             return await interaction.followup.send(view=await bot.get_cog("Stats").so_far(), ephemeral=True)
@@ -163,12 +166,13 @@ class AnnounceSetup(discord.ui.View):
         super().__init__(timeout=600)
         self.where, self.ping = next(iter(TARGETS)), "none"
 
-    @discord.ui.select(placeholder="Post in...", options=[discord.SelectOption(label=k) for k in TARGETS])
+    @discord.ui.select(placeholder="Where does it go?", options=[discord.SelectOption(label=k) for k in TARGETS])
     async def pick_where(self, interaction: discord.Interaction, sel: discord.ui.Select):
         self.where = sel.values[0]
         await interaction.response.defer()
 
-    @discord.ui.select(placeholder="Ping (optional)", options=[discord.SelectOption(label=k) for k in PINGS])
+    @discord.ui.select(placeholder="Who gets a ping? Nobody, if you pick nothing", options=[
+        discord.SelectOption(label="nobody" if k == "none" else k, value=k) for k in PINGS])
     async def pick_ping(self, interaction: discord.Interaction, sel: discord.ui.Select):
         self.ping = sel.values[0]
         await interaction.response.defer()
@@ -190,9 +194,9 @@ class StatusPick(discord.ui.Select):
 
 
 class IssuesModal(discord.ui.Modal, title="Support card"):
-    add = discord.ui.TextInput(label="Add a known issue", required=False, max_length=200)
-    remove = discord.ui.TextInput(label="Remove issues containing (or 'all')", required=False, max_length=100)
-    nxt = discord.ui.TextInput(label="Next update (blank = leave as is)", required=False, max_length=80,
+    add = discord.ui.TextInput(label="What is broken right now?", required=False, max_length=200)
+    remove = discord.ui.TextInput(label="Take one away (a word from it, or: all)", required=False, max_length=100)
+    nxt = discord.ui.TextInput(label="When is the next update?", required=False, max_length=80,
                                placeholder="Fri 7 Nov, 6pm UK")
 
     async def on_submit(self, interaction: discord.Interaction):
@@ -211,11 +215,11 @@ class ContestView(discord.ui.View):
     async def start(self, interaction: discord.Interaction, _):
         await interaction.client.get_cog("Community").contest_start(interaction)
 
-    @discord.ui.button(label="End and crown winner", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="End it, pick the winner", style=discord.ButtonStyle.danger)
     async def end(self, interaction: discord.Interaction, _):
         await interaction.client.get_cog("Community").contest_end(interaction)
 
-    @discord.ui.button(label="Refresh live board", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Draw the board again", style=discord.ButtonStyle.secondary)
     async def refresh(self, interaction: discord.Interaction, _):
         await interaction.response.send_message("Refreshing.", ephemeral=True)
         await interaction.client.get_cog("Forums").contest_board()
@@ -284,7 +288,7 @@ class Hub(commands.Cog):
     async def staff(self, interaction: discord.Interaction):
         from .. import crew
         from .desk import GoButton
-        from .hq import can_work
+        from .hq import can_work, is_boss
         u = interaction.user.id
         desk, s = self.bot.get_cog("Desk"), crew.get(u)
         if desk and s and s.status in ("active", "paused") and not desk.is_lead(u):
@@ -292,7 +296,7 @@ class Hub(commands.Cog):
         if not is_staff(interaction.user):
             return await interaction.response.send_message("Staff only.", ephemeral=True)
         view = cards.CardView(cards.container(
-            cards.title("Tools", "Only you can see this."), cards.row(StaffMenu()),
+            cards.title("Tools", "Only you can see this."), cards.row(StaffMenu(is_boss(u))),
             cards.row(GoButton("desk", label="Open my desk", main=True)) if desk and can_work(u) else None), timeout=600)
         await interaction.response.send_message(view=view, ephemeral=True)
 

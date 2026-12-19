@@ -193,6 +193,8 @@ class HQ(commands.Cog):
                 want_main.add(mr[s.team])
             if s.rank in ("head", "ops") and mr.get("management"):
                 want_main.add(mr["management"])
+        if active:
+            owned.add("alumni")                       # somebody who came back is not Former Staff any more
         await self._set_roles(self.main(), uid, want_main, owned, "mirrored from the Staff HQ seat")
 
     async def _set_roles(self, guild, uid: int, want: set[str], owned: set[str], why: str) -> None:
@@ -359,7 +361,7 @@ class HQ(commands.Cog):
         if mcog and (lift or moved):                        # one short card says what is new, then My Desk takes over
             from .. import mentor
             mentor.begin(member.id, "promo" if had else "hire", rank, team)
-            db.kv_set(f"mentor_kind:{member.id}", "up" if lift else "move")     # the first screen says which it is
+            db.kv_set(f"mentor_kind:{member.id}", "up" if lift and (had or not before) else "back" if lift else "move")
         grow = self.bot.get_cog("Growth")
         if grow:
             if rank == "trainee" and not (had and before.rank == "trainee" and not moved):
@@ -369,12 +371,15 @@ class HQ(commands.Cog):
         if lift:
             await self.news(member.id, now, hired=not had)
         crew.work(actor.id, "seat", f"seat:{member.id}:{db.now()}")
-        if mcog and (lift or moved):
-            await mcog.send(member.id)
+        got_it = await mcog.send(member.id) if mcog and (lift or moved) else True
         await self.hq_log(f"Seat changed: <@{member.id}> · From {was} to **{now}** by <@{actor.id}>"
                           + (f" · {reason}" if reason else ""))
-        return f"<@{member.id}> is now **{now}**." + (
-            "" if crew.agreed(member.id) else " Their channels open when they press **I agree**. The bot sent them a DM.")
+        said = f"<@{member.id}> is now **{now}**."
+        if got_it:
+            return said + ("" if crew.agreed(member.id) else " The bot sent them a DM. Their channels open when they press **I agree**.")
+        link = db.kv_get(f"hq_invite:{member.id}")
+        return said + "\nTheir DMs are closed, so " + (f"send them this link yourself: {link}\nThere they press **Start**." if link else
+                                                       f"tell them: press **Start** in {hq_links('{#start_here}')}.")
 
     async def free_work(self, uid: int) -> None:
         """Whatever this person was holding goes back to the others."""

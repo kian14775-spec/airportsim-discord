@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import re
 
 import discord
 from discord.ext import commands, tasks
@@ -672,7 +673,8 @@ class Missions(commands.Cog):
             return out
         try:
             async for m in ch.history(limit=50, after=dt.datetime.fromtimestamp(since, dt.timezone.utc), oldest_first=False):
-                line = next((x.strip("#*_ >") for x in (m.content or "").splitlines() if x.strip("#*_ >")), "")
+                said = re.sub(r"\*+|__|`", "", m.content or "").splitlines()
+                line = next((x.strip("#_ >") for x in said if x.strip("#_ >")), "")
                 if not line and m.embeds:
                     line = m.embeds[0].title or ""
                 if line:

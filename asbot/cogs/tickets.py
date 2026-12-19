@@ -288,7 +288,7 @@ def member_text(p: dict, past: int) -> str:
 
 def waits_for_boss(tid: int) -> bool:
     """Handed in to Kian and Dalz, and nobody looked at it yet."""
-    return any(signoff.open_for(kind, f"ticket:{tid}") for kind in ("purchase", "unban"))
+    return any(signoff.open_for(kind, f"ticket:{tid}") for kind in ("purchase", "unban", "by_hand"))
 
 
 def private_hello(tid: int, topic: str) -> list:
@@ -1004,7 +1004,7 @@ class Tickets(commands.Cog):
         if not hqmod.is_boss(it.user.id):
             return await say(it, "Only Kian and Dalz can do this", "Press **Hand in** and write what you think.")
         await cards.wait(it)
-        await say(it, await self.unban(t, it.user.id))
+        await say(it, (await self.unban(t, it.user.id))[1])
 
     async def do_hand(self, it, t) -> None:
         if t["topic"] == "appeal" and hqmod.is_boss(it.user.id):       # they decide it themselves
@@ -1123,10 +1123,21 @@ class Tickets(commands.Cog):
         t = ticket(int(signoff.data(row).get("tid") or 0))
         if t is None or t["status"] == "closed":
             return "The ticket is closed already."
-        said = await self.unban(t, by)
-        await self.tell(row["maker"], t, "They may come back", f"{names.who(by)} said yes to **{row['title']}**.\nThe bot told the "
-                                                               "player. You can close it.")
+        done, said = await self.unban(t, by, row["maker"])
+        await self.tell(row["maker"], t, "They may come back", f"{names.who(by)} said yes to **{row['title']}**.\n" + (
+            "The bot told the player. You can close it." if done else "You get a message when it's done. Then the player knows too."))
         return said
+
+    async def signed_by_hand(self, row, by: int) -> str | None:
+        """Kian or Dalz unbanned somebody in Roblox, because the bot couldn't."""
+        d = signoff.data(row)
+        t = ticket(int(d.get("tid") or 0))
+        if t is None or t["status"] == "closed":
+            return "The ticket is closed already."
+        await self.unbanned(t, by)
+        if d.get("agent") and d["agent"] != by:
+            await self.tell(d["agent"], t, "It's done", f"They can play again. The bot told the player.\nYou can close ticket {t['id']:04d}.")
+        return "Done. The bot told the player."
 
     async def back_unban(self, row, by: int, reason: str) -> str | None:
         t = ticket(int(signoff.data(row).get("tid") or 0))
@@ -1135,18 +1146,25 @@ class Tickets(commands.Cog):
             await self.tell(row["maker"], t, "Not now", f"**{row['title']}**\n{quote(reason)}\nTell the player in a kind way, then close it.")
         return None
 
-    async def unban(self, t, by: int) -> str:
-        """Let somebody back into the game. Only Kian and Dalz get here."""
+    async def unban(self, t, by: int, agent: int = 0) -> tuple[bool, str]:
+        """Let somebody back into the game. Only Kian and Dalz get here. The bot can't do it = it stays on their list."""
         rid = db.kv_get(f"ticket_roblox:{t['id']}")
-        if not rid:
-            return "There is no Roblox account on this appeal. Unban them in Roblox by hand."
-        if not await opencloud.unban(rid):
-            return "Roblox didn't do it. Unban them in Roblox by hand."
+        if not rid or not await opencloud.unban(rid):
+            typed = (card_data(t["id"]).get("profile") or {}).get("typed")
+            who = f"Roblox account: `{rid}`" if rid else f"They typed: {discord.utils.escape_markdown(str(typed or '-'))}"
+            signoff.add("by_hand", f"ticket:{t['id']}", 0, f"Ban appeal, ticket {t['id']:04d}",
+                        f"{who}\n" + ("Roblox didn't let the bot do it." if rid else "The bot can't find that account."),
+                        team="support", link=self.url(t), extra={"tid": t["id"], "agent": agent})
+            return False, "The bot couldn't do it. It's on your desk: unban them in Roblox, then press **Done**."
+        await self.unbanned(t, by, rid)
+        return True, "They can play again. The bot told them."
+
+    async def unbanned(self, t, by: int, rid: int | None = None) -> None:
         await self.send_to_user(t, embed("You can play again", "We looked at your appeal and said yes. Welcome back.",
                                          colour=discord.Colour(GREEN)))
         await self.note(t, f"{names.who(by)} let them back in. The bot told the player.")
-        await log_staff(self.guild, f"Unbanned in the game: `{rid}`, by <@{by}> (ticket {t['id']:04d})", kind="Moderation")
-        return "They can play again. The bot told them."
+        await log_staff(self.guild, f"Unbanned in the game: {f'`{rid}`, ' if rid else ''}by <@{by}> (ticket {t['id']:04d})",
+                        kind="Moderation")
 
     # ---------- private tickets ----------
     async def make_private(self, t, topic: str) -> bool:
@@ -1160,7 +1178,7 @@ class Tickets(commands.Cog):
         db.run("UPDATE tickets SET topic=?, claimed_by=CASE WHEN topic IN ('staff', 'danger') THEN claimed_by ELSE NULL END, "
                "status=CASE status WHEN 'waiting' THEN 'waiting' ELSE 'open' END, handed=COALESCE(handed, ?), priority=? WHERE id=?",
                topic, db.now(), "urgent" if topic == "danger" else t["priority"], tid)
-        for kind in ("reply", "purchase", "unban"):
+        for kind in ("reply", "purchase", "unban", "by_hand"):
             signoff.drop(kind, f"ticket:{tid}")
         db.run("DELETE FROM kv WHERE key=?", f"tbot:{tid}")
         if old is None:                          # it was private already: only the topic changed
@@ -1712,7 +1730,7 @@ class Tickets(commands.Cog):
                 resolution = "solved_staff"
         db.kv_set(f"tres:{t['id']}", resolution)
         db.run("UPDATE tickets SET status='closed', closed=? WHERE id=?", db.now(), t["id"])
-        for kind in ("reply", "purchase", "unban"):              # nothing waits for a name any more
+        for kind in ("reply", "purchase", "unban", "by_hand"):   # nothing waits for a name any more
             signoff.drop(kind, f"ticket:{t['id']}")
         t = ticket(t["id"])
         private = t["topic"] in PRIVATE

@@ -58,9 +58,9 @@ class AnnounceModal(discord.ui.Modal, title="New announcement"):
     async def on_submit(self, interaction: discord.Interaction):
         data = {"where": self.where, "ping": self.ping, "head": self.head.value, "body": self.body.value, "image": self.image.value}
         alone = not PINGS.get(self.ping) or may_ping(interaction.user.id)
-        where = f"#{self.where}" + (f", and it pings {self.ping}" if PINGS.get(self.ping) else "")
+        where = f"This goes in **#{self.where}**." + (f"\nIt pings everyone with the role **{self.ping}**." if PINGS.get(self.ping) else "")
         await interaction.response.send_message(
-            f"This goes in **{where}**." + ("" if alone else "\nIt pings people, so the Head of Media & Communications signs it first."),
+            where + ("" if alone else "\nA ping needs a signature: the Head of Media & Communications looks at it first."),
             embed=post_embed(data["head"], data["body"], data["image"], interaction.user.display_name),
             view=ConfirmPost(data, alone), ephemeral=True)
 

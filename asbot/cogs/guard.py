@@ -290,6 +290,9 @@ class Guard(commands.Cog):
             await self.check(after, edited=True)
 
     async def check(self, m: discord.Message, edited: bool = False):
+        pot = channel(m.guild, "honeypot")
+        if pot is not None and m.channel.id == pot.id:
+            return                          # the trap channel has its own answer: they are out (cogs/tower.py)
         s, now = gs()["spam"], time.time()
         scam = scam_reason(m.content, m.channel.permissions_for(m.author).mention_everyone)
         if scam and scam[1]:

@@ -20,7 +20,7 @@ from . import crew, db, growth, missions, names, signoff, teamset, training
 @dataclass(frozen=True)
 class Step:
     key: str                       # what sort of step: "sign", "fix", "watch"
-    title: str                     # an order in 2 to 5 words: "Test 5 fixes"
+    title: str                     # an order in 2 to 5 words: "Test these fixes"
     why: str = ""                  # one line
     act: str = "task"              # what the button does (cogs/desk.py `go`)
     arg: str = "-"
@@ -58,7 +58,12 @@ def _sign(uid: int, now: float, player: bool) -> list[Step]:
     what = signoff.data(first[0]).get("what") or k.what
     title = f"Sign {n} things" if n > 1 else f"Sign: {what[:1].lower()}{what[1:]}" if k.yes == "Sign" and not what.endswith("?") else what
     who = names.plain(first[0]["maker"]) if first[0]["maker"] else ""
-    one = first[0]["title"].rstrip(".") + (f", from {who}." if who and who not in first[0]["title"] else ".")
+    one = first[0]["title"].rstrip(".")
+    asks = one[-1:] in "?!"                          # "How do I get a refund? From Amy."
+    if who and who not in one:
+        one += f" From {who}." if asks else f", from {who}."
+    elif not asks:
+        one += "."
     if who and first[0]["title"] in {t.name for t in missions.TASKS.values()}:
         one = f"From {who}."
     why = ("A player waits for this. " if waits else "") + (f"First: {k.what[:1].lower()}{k.what[1:]}. {short(one)}" if n > 1 else short(one))
@@ -230,7 +235,9 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
                      button="Write it")]
     if active and not crew.agreed(uid):
         return [Step("setup", "Finish your setup", "It takes 2 minutes. Then everything opens.", "setup")]
-    if active and (mentor.open_flow(uid) or mentor.needs_agreement(uid)):
+    if active and mentor.open_flow(uid) and not mentor.needs_agreement(uid):
+        return [Step("setup", "Finish your setup", "It takes 2 minutes. Then your desk opens.", "setup")]
+    if active and mentor.needs_agreement(uid):
         return [Step("setup", "Our promises are new", "Read them and press **I agree**. It takes a minute.", "setup")]
     if active and crew.on_leave_now(uid, day(now)):
         return [Step("back", "Enjoy your time off", "Nothing waits for you. Back early? Press **I'm back**.", "back",

@@ -110,6 +110,9 @@ def screen(uid: int, key: str, r) -> list:
     title = crew.title(team, rank, hqmod.teams()) if rank else "staff"
     if key == "welcome":
         w = teamset.get(team, "welcome") if team in teamset.TEAMS else ""
+        if db.kv_get(f"mentor_kind:{uid}") == "back":
+            return [cards.title("Welcome back", f"You are **{title}** again."),
+                    cards.text("Two quick questions, our promises, and you're in.\nIt takes 2 minutes.")]
         return [cards.title("Welcome to the team", f"You are **{title}**."),
                 cards.text("> " + w) if w else None,
                 cards.text("Two quick questions, our promises, and you're in.\nIt takes 2 minutes.")]

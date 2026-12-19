@@ -97,7 +97,10 @@ def words(inc) -> tuple[str, str]:
     kind, _, _ = inc["key"].partition(":")
     lines = [f"{people} players wrote about it." if people != 1 else "1 player wrote about it.",
              f"The word they all use: **{inc['label']}**" if kind == "word" else f"All of it is about **{inc['label']}**."]
-    lines += [f"<#{r['thread_id']}>" if r["thread_id"] else f"Ticket {r['id']:04d}" for r in rows[-LIST_TICKETS:]]
+    for r in rows[-LIST_TICKETS:]:                             # their own first words, and the way to the ticket
+        said = " ".join((db.kv_get(f"tcard:{r['id']}", {}).get("problem") or "").split())
+        said = said if len(said) <= 80 else said[:79].rstrip() + "…"
+        lines.append("- " + " ".join(x for x in (said, f"<#{r['thread_id']}>" if r["thread_id"] else f"(ticket {r['id']:04d})") if x))
     return inc["issue"] or inc["label"].capitalize(), "\n".join(lines)
 
 

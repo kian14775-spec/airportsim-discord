@@ -54,6 +54,8 @@ KINDS: dict[str, Kind] = {
                      "Ask for more", player=True),
     "unban": Kind("A player wants to come back", "boss", "Read what they did and what they say now.", "Unban",
                   "Not now", player=True),
+    "by_hand": Kind("Let them back in by hand", "boss", "Unban them in Roblox, then press **Done**. The bot tells the player.",
+                    "Done", "", player=True, ask_why=False),
     "trouble": Kind("Is something broken?", "senior", "Try it in the game, or ask a tester.", "It's real", "False alarm",
                     player=True, ask_why=False, up=(0, 2, 8)),
     "trouble_over": Kind("Is it fixed now?", "senior", "Try it in the game.", "It's fixed", "Not yet", ask_why=False),

@@ -7,7 +7,7 @@ import discord
 from discord.ext import commands, tasks
 
 from .. import cards, crew, db, reports as rp
-from ..core import channel, guarded, log, switch
+from ..core import channel, guarded, launched, log
 from . import hq as hqmod
 
 
@@ -37,7 +37,7 @@ class Reports(commands.Cog):
         return self.bot.get_guild(int(gid)) if gid else None
 
     async def step(self, t: float) -> None:
-        if not switch("crew_work"):
+        if not launched():
             return
         g = self.hq()
         week = crew.this_week(t)

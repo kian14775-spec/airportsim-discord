@@ -7,7 +7,7 @@ import logging
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, names, nextupdate as nu, opsart
+from .. import cards, crew, db, names, nextupdate as nu, opsart, signoff
 from ..core import channel, guarded, switch
 from . import hq as hqmod
 
@@ -64,7 +64,7 @@ class NextUpdate(commands.Cog):
             cards.text("Nothing is ready yet. What the developers fix shows up here by itself."),
             cards.section("Not yet", "\n".join(wait)) if wait else None,
             cards.row(go("update", label="Sign my part", main=True)) if rows else None,
-            cards.small("It never stops an update. It shows who is ready." + (f"\n-# {when}" if when else "")), banner_name=art))
+            cards.small("It never stops an update. It shows who is ready." + (f"\n{when}" if when else "")), banner_name=art))
 
     async def post(self) -> None:
         g = self.hq()
@@ -97,7 +97,9 @@ class NextUpdate(commands.Cog):
                                                    go("desk", label="Start", main=True)))
         for team in mine:
             if nu.line(team, rows, seats).state != "signed":
-                return await self.bot.get_cog("Signing").open_one(it, nu.ask(team, rows))
+                sid = nu.ask(team, rows)
+                signoff.set_data(sid, hand=db.now())
+                return await self.bot.get_cog("Signing").open_one(it, sid)
         await cards.show(it, cards.note("Signed already", "Your part is ready. Thank you.", go("desk", label="My Desk")))
 
     async def signed_update(self, row, by: int) -> str | None:
