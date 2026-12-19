@@ -210,6 +210,9 @@ class Retest(commands.Cog):
         """Something changed: redraw the board in ~1.5 s (the loop is only the backup)."""
         self.dirty = True
         cards.soon(BOARD, self.post_board)
+        card = self.bot.get_cog("NextUpdate")
+        if card is not None:
+            card.mark()
 
     def hq(self) -> discord.Guild | None:
         return self.bot.get_guild(hq_id()) if hq_id() else None

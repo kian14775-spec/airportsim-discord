@@ -22,6 +22,7 @@ from ..core import cfg, channel, guarded, log, main_guild_id
 from . import hq as hqmod
 
 NONE = discord.AllowedMentions.none()
+CARD_LOOK = 2          # raise it after a new look: every open bug's card is drawn again, slowly
 SKIP_TAGS = {"Fixed", "Duplicate", "Rejected", "Cannot reproduce"}   # old QA server posts that are done
 HINT = {"new": "Try it in the game. Then press one.",
         "reproduced": "It's real. A Senior signs it, then the developers get it.",
@@ -415,7 +416,7 @@ class QA(commands.Cog):
 
     @staticmethod
     def tags_for(forum: discord.ForumChannel, r) -> list[discord.ForumTag]:
-        want = {qa.TAG_OF_STATE.get(r["state"])} | ({f"S{r['severity']}"} if r["severity"] else set())
+        want = {qa.TAG_OF_STATE.get(r["state"]), qa.TAG_OF_SEVERITY.get(r["severity"] or 0)}
         if r["source"] == "retest" and r["state"] in ("new", "needs_info"):
             want.add("Retest")              # an old-build bug: the tag goes once someone reproduces it
         if r["source"] == "player":
@@ -455,6 +456,21 @@ class QA(commands.Cog):
                 await th.edit(applied_tags=tags, archived=done)
         except discord.HTTPException as e:
             log.warning("qa bug %s refresh: %s", bid, e)
+
+    async def redraw_all(self) -> None:
+        """After a new look, or after /layout apply changed the tags: every open bug gets its card and tags again, slowly."""
+        forum = self.forum()
+        if forum is None:
+            return
+        look = f"{CARD_LOOK}:" + ",".join(sorted(t.name for t in forum.available_tags))
+        if db.kv_get("qa_card_look") == look:
+            return
+        qa.tables()
+        marks = ",".join("?" * len(qa.OPEN))
+        for r in db.q(f"SELECT id FROM qa_bugs WHERE thread_id IS NOT NULL AND state IN ({marks}) ORDER BY id", *qa.OPEN):
+            await self.refresh(r["id"])
+            await asyncio.sleep(1.2)
+        db.kv_set("qa_card_look", look)
 
     async def track_post(self, thread: discord.Thread) -> None:
         """A tester made a post in #bug-reports by hand: give it a number and a card."""
@@ -731,6 +747,7 @@ class QA(commands.Cog):
         if not self.loop.current_loop:
             await self.ensure_guide()
             await self.import_v3()
+        await self.redraw_all()
         for bid in qa.stale_needs_info(db.now()):
             qa.close(bid, f"Nobody could make it happen in {qa.settings()['needs_info_days']} days.")
             await self.refresh(bid)

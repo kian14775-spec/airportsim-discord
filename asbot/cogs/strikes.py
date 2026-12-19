@@ -16,7 +16,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import cards, crew, db, missions as ms, names, points, signoff, timeline, ui
+from .. import cards, crew, db, missions as ms, names, signoff, timeline, ui
 from ..core import channel, is_staff, launched, log_staff, main_guild_id
 from . import hq as hqmod
 from .signoff import quote
@@ -78,8 +78,7 @@ def may_forgive(user, row) -> str | None:
 async def do_warn(guild: discord.Guild, member: discord.Member, reason: str, by: discord.abc.User, hours: int,
                   signer: int | None = None, context: str = "") -> str:
     """Write it down, stop their chat if it's time for that, and tell them. Returns what happened, for staff."""
-    sid = db.run("INSERT INTO strikes(user_id, reason, by_id, created) VALUES(?, ?, ?, ?)", member.id, reason, by.id, db.now())
-    points.award(by, "warn", f"strike:{sid}", note=reason[:80])
+    db.run("INSERT INTO strikes(user_id, reason, by_id, created) VALUES(?, ?, ?, ?)", member.id, reason, by.id, db.now())
     n, note = len(active(member.id)), ""
     if hours:
         try:

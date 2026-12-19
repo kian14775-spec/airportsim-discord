@@ -16,7 +16,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import (cards, crew, db, exits, guide, handbook, idcard, missions, names, opsart, opsdata, points, records,
+from .. import (cards, crew, db, exits, guide, handbook, idcard, missions, names, opsart, opsdata, records,
                 signoff)
 from ..core import cfg, guarded, http, is_staff, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
@@ -94,6 +94,7 @@ MORE = {"file": ("My staff card", "Your title, your number and what you did.", "
         "away": ("I'm away", "School, a holiday or just a break. Nothing counts then.", "Pick days"),
         "back": ("I'm back", "End your time off now.", "I'm back"),
         "plan": ("Plan a test session", "Everyone tests the same thing together.", "Plan"),
+        "event": ("Plan an event", "The bot makes the post, the reminder, the start and the end.", "Plan"),
         "people": ("My people", "Who is here, who is away, and everyone's week.", "Open"),
         "hire": ("New people", "Open the form, or see who sent one.", "Open"),
         "team": ("My department", "Training, quiz, try-out and hiring questions.", "Open"),
@@ -141,7 +142,8 @@ class OldDeskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:
 
 
 class OldButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:(?P<rest>leave:.+|opsfile|dvg:.+|qas:.+|"
-                                                                    r"report:note:.+|tp:\d+|tq:.+|tower:help:\d+|qss:plan.*)"):
+                                                                    r"report:note:.+|tp:\d+|tq:.+|tower:help:\d+|qss:plan.*|"
+                                                                    r"radar:.+|duty:.+|dr:.+|dp:.+|app:.+|creator:guide|bug:.+)"):
     """Buttons on cards from before December 2026. Whoever presses one lands on their desk, where the same thing waits."""
 
     def __init__(self, rest: str):
@@ -254,7 +256,6 @@ class Desk(commands.Cog):
         crew.tables()
         bot.add_dynamic_items(GoButton, OldDeskButton, OldButton, HelpButton, RefreshButton, OpsViewSelect)
         self.board_dirty = True
-        points.duty_listeners.append(self.mark_board)   # old main-server duty buttons change who's here too
         crew.shift_listeners.append(self.auto_started)  # real work signed someone on by itself
         self.loop.start()
         self.live.start()
@@ -262,14 +263,11 @@ class Desk(commands.Cog):
     def cog_unload(self):
         self.loop.cancel()
         self.live.cancel()
-        if self.mark_board in points.duty_listeners:
-            points.duty_listeners.remove(self.mark_board)
         if self.auto_started in crew.shift_listeners:
             crew.shift_listeners.remove(self.auto_started)
 
     def auto_started(self, uid: int) -> None:
         """Somebody started working: the On Duty role (ticket pings) and the dashboard."""
-        points.go_on_duty(uid, hours=crew.SHIFT_CAP_H)
         self.mark_board()
         try:
             asyncio.get_running_loop().create_task(self.on_duty_role(uid, True))
@@ -399,6 +397,9 @@ class Desk(commands.Cog):
         from .qasessions import can_plan
         if can_plan(uid):
             out.append("plan")
+        from .events import can_host
+        if can_host(discord.Object(uid)):
+            out.append("event")
         if lead:
             out += ["people", "hire", "team"]
         if seated:
@@ -568,7 +569,6 @@ class Desk(commands.Cog):
     # ---------------------------------------------------------------- here now (nobody signs on: work does it)
     async def sign_off(self, uid: int, why: str = "", end_at: float | None = None) -> None:
         crew.sign_off(uid, end_at)
-        points.go_off_duty(uid)
         await self.on_duty_role(uid, False)
         self.mark_board()
 
@@ -700,7 +700,7 @@ class Desk(commands.Cog):
 
     def board_picture(self, now: float | None = None) -> bytes:
         """The live dashboard picture (asbot/opsart.py) from real work, tickets, fixes and signatures."""
-        return opsart.dashboard(opsdata.board(now or db.now(), self.name_of, hqmod.teams()))
+        return opsart.dashboard(opsdata.board(now or db.now(), self.name_of, crew.NAMES))
 
     def board_view(self) -> cards.CardView:
         now = db.now()
@@ -792,7 +792,7 @@ class Desk(commands.Cog):
             if signoff.last("away", f"leave:{r['id']}") is None:
                 self.ask_leave(r["id"])
         await self.sync_leave_role(t)
-        if self.board_dirty or points.dirty or int(now // 300) % 3 == 0:
+        if self.board_dirty or int(now // 300) % 3 == 0:
             g = self.hq()
             ch = channel_by_key(g, "duty_board") if g else None
             if ch:

@@ -176,8 +176,7 @@ def can_undo(inc, lockdown_on: bool) -> bool:
 
 def can_undo_sev1(uid: int, seats: dict, is_boss: bool) -> bool:
     """Giving roles back, letting somebody ban again: only Kian and Dalz."""
-    s = seats.get(uid)
-    return is_boss or bool(s and s.status == "active" and s.rank == "ops")
+    return is_boss
 
 
 # ---------- state changes (only one press wins) ----------

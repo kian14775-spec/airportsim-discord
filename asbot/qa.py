@@ -25,8 +25,9 @@ SEVERITY = {1: "1: the game breaks", 2: "2: a big thing doesn't work", 3: "3: a 
 SOURCES = {"tester": "a tester", "ticket": "a player ticket", "import": "the old QA server",
            "retest": "the old QA server (an old build: check it still happens)", "player": "a player post in #ideas",
            "oldhub": "the old staff hub", "round": "a test round"}
-TAG_OF_STATE = {"new": "New", "reproduced": "Reproduced", "devs": "With devs", "fixed": "Fixed",
-                "verified": "Verified", "needs_info": "Needs info"}
+TAG_OF_STATE = {"new": "New", "reproduced": "Real", "devs": "With devs", "fixed": "Fixed",
+                "verified": "Tested", "needs_info": "Needs info"}
+TAG_OF_SEVERITY = {1: "Very bad", 2: "Bad", 3: "Small", 4: "Looks wrong"}
 EXPLOIT_WORDS = ("exploit", "hack", "cheat", "dupe", "duping", "infinite money", "free robux")
 
 SCHEMA = """

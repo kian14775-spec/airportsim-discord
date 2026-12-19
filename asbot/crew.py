@@ -181,9 +181,6 @@ def manager(user_id: int, seats: dict[int, Seat], director: list[int], founders:
 
 
 # ---- who may change a seat ----
-NOW_RANKS = ("trainee", "junior", "senior", "head")
-
-
 def can_seat(actor_id: int, is_boss: bool, team: str | None, rank: str) -> str | None:
     """Why this person can't put someone in a seat by hand (None = they can). Everyone else's way is the normal road:
     a form, the training, the test, each with two names."""
@@ -328,7 +325,8 @@ def unwork(ref: str, gone: bool = False) -> None:
 # one finished task, for "20 finished tasks" on the way to Senior. Signing and seats are no tasks of your own.
 TASKS = {"fix_pack", "prove", "bug_report", "new_thing", "round", "session",          # Quality Assurance
          "ticket", "questions", "ideas", "report", "check", "write",                  # Player Support
-         "news", "clip", "shot", "livery", "creator"}                                 # Media & Communications
+         "news", "clip", "shot", "livery", "creator",                                 # Media & Communications
+         "left_qa", "left_support", "left_media"}                                     # what an update went out without
 # Everything else in hq_work (signing, helping a Trainee, reading a form, training) is work for the week, but no task.
 
 
@@ -379,15 +377,6 @@ def active_days(user_id: int, week: str) -> list[str]:
     a, b = week_bounds(week)
     return sorted({_day(r["at"]) for r in db.q("SELECT at, kind FROM hq_work WHERE user_id=? AND at>=? AND at<?",
                                                user_id, a, b) if r["kind"] not in HALF_WORK})
-
-
-def miles(user_id: int, since: float, until: float | None = None) -> int:
-    try:
-        r = db.one("SELECT COALESCE(SUM(pts),0) s FROM duty_points WHERE user_id=? AND at>=? AND at<?",
-                   user_id, since, until or db.now() + 1)
-        return int(r["s"])
-    except Exception:  # noqa: BLE001
-        return 0
 
 
 def need_days(team_quiet: bool = False) -> int:
@@ -579,6 +568,21 @@ def agreed(user_id: int) -> bool:
     tables()
     r = db.one("SELECT agreed FROM crew WHERE user_id=?", user_id)
     return bool(r and r["agreed"])
+
+
+def test_game(seats: dict[int, Seat] | None = None) -> tuple[list[int], list[int]]:
+    """(testers who have to get in the test game, people who have to get out of it). Only Kian and Dalz can do that, in
+    the Roblox group: the bot puts it on their list (signoff kind "access")."""
+    have = set(db.kv_get("test_game") or [])
+    want = {u for u, s in (all_seats() if seats is None else seats).items()
+            if s.team == "qa" and s.status == "active" and agreed(u)}
+    return sorted(want - have), sorted(have - want)
+
+
+def in_test_game(user_id: int) -> bool:
+    """Can this person open the test game? (The bot never asked anyone yet = it can't know, so yes.)"""
+    have = db.kv_get("test_game")
+    return have is None or user_id in have
 
 
 def set_agreed(user_id: int) -> None:

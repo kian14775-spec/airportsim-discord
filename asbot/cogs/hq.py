@@ -24,6 +24,8 @@ OLD_ACCESS = ("qa_leads", "support_leads", "media_leads")     # channels that mo
 HQ_MANAGED = {"trainee", "junior", "senior", "supervisor", "head", "qa", "support", "media", "management"}
 ACCESS_BITS = discord.PermissionOverwrite(view_channel=True, send_messages=True, send_messages_in_threads=True,
                                           read_message_history=True)
+READ_BITS = discord.PermissionOverwrite(view_channel=True, send_messages=False, send_messages_in_threads=False,
+                                        read_message_history=True)
 
 
 def hq_links(text: str) -> str:
@@ -262,7 +264,8 @@ class HQ(commands.Cog):
                 m = g.get_member(uid)
                 if m:
                     try:
-                        await ch.set_permissions(m, overwrite=ACCESS_BITS, reason="Staff HQ seat")
+                        await ch.set_permissions(m, overwrite=READ_BITS if rule.get("only_read") else ACCESS_BITS,
+                                                 reason="Staff HQ seat")
                         mine.add(uid)
                     except discord.HTTPException as e:
                         log.warning("hq access %s %s: %s", key, uid, e)
@@ -274,6 +277,9 @@ class HQ(commands.Cog):
                     log.warning("hq access remove %s %s: %s", key, uid, e)
                 mine.discard(uid)
             db.kv_set(f"hq_access:{key}", sorted(mine))
+        people = self.bot.get_cog("People")
+        if people is not None:                              # a tester came or left: Kian or Dalz open the test game's door
+            people.ask_access()
 
     async def sync_bosses(self) -> None:
         """Founder / Director roles in HQ, and the Director role in main, follow config."""
@@ -344,6 +350,11 @@ class HQ(commands.Cog):
         await self.sync_access()
         moved = had and before.team != team
         lift = not had or crew.LEVEL[rank] > before.level
+        if not had and not db.kv_get(f"hq_invite:{member.id}"):     # not in Staff HQ yet: their setup ends with the link
+            hiring = self.bot.get_cog("Hiring")
+            url = await hiring.invite(member.id) if hiring else ""
+            if url:
+                db.kv_set(f"hq_invite:{member.id}", url)
         mcog = self.bot.get_cog("Mentor")
         if mcog and (lift or moved):                        # one short card says what is new, then My Desk takes over
             from .. import mentor

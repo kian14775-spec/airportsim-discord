@@ -18,7 +18,6 @@ import re
 from dataclasses import dataclass
 
 from . import crew, db
-from .core import cfg
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS hq_missions (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE,
@@ -100,6 +99,10 @@ TASKS: dict[str, Task] = dict((
         "Write down what you found."), "What did you find?",
        "12k followers, plays Roblox sims, real comments, no bad words.", sign="partner", always=True, inside=True,
        link=True),
+    # ---------------------------------------------------------------- an update went out, and this was "not yet"
+    *[_t(f"left_{team}", team, "Finish what was missing", 15, "The update is out, but this part wasn't ready.",
+         ("This was missing: {pick}", "Do it now. Not sure how? Ask your Head."), "What did you do?",
+         "The answer about refunds says the new price now.") for team in ("qa", "support", "media")],
 ))
 OWN_PLACE = ("fix", "prove", "ticket", "report", "questions", "ideas", "check")     # these have their own card
 PLANES = ("737-800", "A320neo", "ATR 72-600")
@@ -126,10 +129,6 @@ def tables() -> None:
     if not _ready:
         db.conn().executescript(SCHEMA)
         _ready = True
-
-
-def settings() -> dict:
-    return (cfg().get("hq") or {}).get("missions") or {}
 
 
 def today(t: float | None = None) -> str:
@@ -281,6 +280,10 @@ def jobs(uid: int, t: float | None = None) -> list[Job]:
                 out.append(Job("clip", str(mid), TASKS["clip"].name))
                 break
         out += _always(uid, t, "shot", "livery", "creator")
+    for n, _why in db.kv_get(f"update_left:{s.team}") or []:          # the last update went out without this
+        if not taken(f"left_{s.team}:{n}"):
+            out.insert(0, Job(f"left_{s.team}", str(n), "Finish what was missing"))
+            break
     if still_checked(uid):
         out = [j for j in out if not j.t.inside]
     no = _skips(uid, t)
@@ -369,6 +372,10 @@ def start(uid: int, task: str, ref: str, t: float | None = None):
             wanted_answer(t) if task == "write" else ""
     else:
         key = f"{task}:{ref}"
+        if task.startswith("left_"):
+            body = next((why for n, why in db.kv_get(f"update_left:{k.team}") or [] if str(n) == ref), "")
+            if not body:
+                return None, "That one is finished already."
         for mid, line, url, _at in devlogs(30, t):
             if task in ("new_thing", "clip") and str(mid) == ref.split(":")[0]:
                 body, link = line, url
@@ -453,7 +460,16 @@ def lines(r) -> list[str]:
     link = r["link"] or {"questions": "{#chat}", "livery": "{#liveries}"}.get(r["kind"], "")
     if r["kind"] in ("new_thing", "clip") and r["link"]:
         link = f"[{r['body'] or 'the dev-log'}]({r['link']})"
-    return [s.format(pick=pick, link=link) for s in k.steps]
+    out = [s.format(pick=pick, link=link) for s in k.steps]
+    if r["kind"] == "news" and news_draft(r):
+        out.insert(0, "Press **Hand in**. The bot wrote a first version for you.")
+    return out
+
+
+def news_draft(r) -> str:
+    """The first version of the patch notes: the bot knows what went into this update ('' = it knows nothing)."""
+    d = db.kv_get(f"dev_changelog:{db.kv_get('dev_changelog_n', 0)}") or {}
+    return d.get("body", "") if d.get("upd") and r["key"] == f"news:{d['upd']}" else ""
 
 
 # ---------------------------------------------------------------- counted by the bot: answers in the chat, ideas

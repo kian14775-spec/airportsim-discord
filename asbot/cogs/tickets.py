@@ -27,7 +27,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import crew, db, missions as ms, names, opencloud, points, signoff
+from .. import crew, db, missions as ms, names, opencloud, signoff
 from ..core import (cfg, channel, embed, guarded, is_staff, launched, linked_roblox, log, log_staff, role, role_named,
                     roblox_group_rank, roblox_headshot, roblox_user, roblox_user_by_name, staff_only)
 from ..renamer import rename_soon
@@ -42,6 +42,7 @@ WARN_AFTER = 24 * 3600
 CLOSE_AFTER = 48 * 3600
 CARD_FOOTER = "All you type here goes to the player. A line that starts with // is only for staff."
 NONE = discord.AllowedMentions.none()
+CARD_LOOK = 2            # raise it after a new look: every open ticket's card is drawn again, slowly
 HUMAN_WORDS = {"human", "person", "staff", "someone", "agent", "mod", "admin", "moderator", "somebody"}
 THANKS_WORDS = {"thanks", "thank", "ty", "tysm", "thx", "fixed", "worked", "sorted", "solved"}
 NOT_WORDS = {"not", "didn't", "didnt", "still", "no", "isn't", "doesn't"}
@@ -59,7 +60,6 @@ DESKS = {"help_desk": "Tickets", "reports": "Player reports", "appeals": "Appeal
 RESOLUTIONS = {"solved_staff": "It's solved", "solved_answer": "The Help Center had the answer",
                "dev_fix": "It needs a fix in the game", "duplicate": "We had this one already",
                "no_reply": "They don't answer any more", "spam": "Spam or a joke"}
-NO_CREDIT = {"solved_answer", "duplicate", "spam", "no_reply"}
 REOPEN_DAYS = 7
 SPAM_LIMIT, SPAM_DAYS, BLACKLIST_DAYS = 3, 30, 14
 
@@ -219,13 +219,11 @@ def tag_names(t) -> list[str]:
         tags.append("Claimed")
     if t["priority"] == "urgent":
         tags.append("Urgent")
-    if t["topic"] == "appeal":
-        tags.append("Appeal")
     if t["topic"] == "purchase":
         tags.append("Purchase")
-    if db.kv_get(f"ticket_dev:{t['id']}"):
-        tags += ["Dev team", "Ask a dev"]
-    return tags[:6]
+    if db.kv_get(f"ticket_qa:{t['id']}") or db.kv_get(f"ticket_dev:{t['id']}"):
+        tags.append("With QA")
+    return tags[:5]
 
 
 async def gather_profile(guild: discord.Guild, user: discord.abc.User, typed: str | None = None) -> dict:
@@ -540,7 +538,6 @@ class RateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:rat
         await log_staff(cog.guild, f"Ticket {self.tid:04d} rated {'★' * self.score} by the member", kind="Tickets",
                         event="ticket_rated")
         if self.score <= 2:
-            points.revoke(f"fast:{self.tid}")   # v4: a fast reply that ended in a 1-2 star ticket earns nothing
             await cog.low_rating(t, self.score)
 
 
@@ -772,7 +769,7 @@ class ApplyButton(discord.ui.Button):
                          custom_id="asbot:support:apply")
 
     async def callback(self, interaction: discord.Interaction):
-        await interaction.client.get_cog("Applications").start(interaction)
+        await interaction.client.get_cog("Hiring").show_open(interaction)
 
 
 class SupportCard(cards.CardView):
@@ -1268,8 +1265,6 @@ class Tickets(commands.Cog):
         if db.now() - (old["closed"] or 0) > REOPEN_DAYS * 86400:
             return await interaction.followup.send("That ticket is too old to reopen. Open a new one in #support.",
                                                    ephemeral=True)
-        points.revoke(f"ticket:{old['id']}")   # a reopen cancels the close credit
-        points.revoke(f"fast:{old['id']}")
         d = card_data(old["id"])
         await self.open(interaction, old["topic"], f"(Reopened from ticket {old['id']:04d}) {d.get('problem', '')}"[:1500],
                         d.get("extra", ""), "")
@@ -1632,6 +1627,21 @@ class Tickets(commands.Cog):
         except discord.HTTPException as e:
             log.warning("control card: %s", e)
 
+    async def redraw_all(self) -> None:
+        """After a new look: every open ticket gets its card and tags again, slowly."""
+        g = self.hq()
+        forums = [f for f in (channel(g, k) for k in DESKS) if isinstance(f, discord.ForumChannel)] if g else []
+        look = f"{CARD_LOOK}:" + ",".join(sorted({t.name for f in forums for t in f.available_tags}))
+        if not forums or db.kv_get("ticket_card_look") == look:
+            return
+        db.kv_set("ticket_card_look", look)          # first: this loop runs every minute
+        for t in db.q("SELECT id FROM tickets WHERE status NOT IN ('closed','bot') AND thread_id IS NOT NULL ORDER BY id"):
+            try:
+                await self.refresh(t["id"])
+            except discord.HTTPException as e:
+                log.warning("ticket %s redraw: %s", t["id"], e)
+            await asyncio.sleep(1.2)
+
     async def send_to_user(self, t, e: discord.Embed, files=None, view=None) -> discord.Message | None:
         if not e.author:   # every support DM carries the agent header
             e.set_author(name=AGENT, icon_url=AGENT_ICON)
@@ -1712,23 +1722,7 @@ class Tickets(commands.Cog):
         await log_staff(self.guild, f"Ticket {t['id']:04d} ({topic_label(t['topic'])})\nMember: <@{t['user_id']}>\n"
                                     f"{who[:1].upper() + who[1:]}\nResult: {RESOLUTIONS[resolution]}\n"
                                     f"**{saved}** messages saved", kind="Tickets", view=v)
-        self.score_close(t)
         return None
-
-    def score_close(self, t) -> None:
-        """Staff Duty: 2 points to whoever handled it, only if the member wrote back after the first staff reply
-        (an empty or one-sided ticket scores 0). Deleted tickets never get here."""
-        if not (t["claimed_by"] and t["first_reply"]) or resolution_of(t["id"]) in NO_CREDIT:
-            return
-        replied = any(discord.utils.snowflake_time(r["src"]).timestamp() > t["first_reply"]
-                      for r in db.q("SELECT src FROM relay_map WHERE ticket_id=? AND side='member'", t["id"]))
-        m = self.guild.get_member(t["claimed_by"]) if self.guild else None
-        if replied and m:
-            points.award(m, "ticket_closed", f"ticket:{t['id']}")
-            fast = db.kv_get(f"fast_pending:{t['id']}")
-            fm = self.guild.get_member(int(fast)) if fast and self.guild else None
-            if fm:
-                points.award(fm, "fast_reply", f"fast:{t['id']}")
 
     async def call(self, thread, t, late: bool = False) -> None:
         """Somebody needs a person: one ping. Normal tickets: Player Support. Private ones: Kian and Dalz.
@@ -1925,9 +1919,6 @@ class Tickets(commands.Cog):
         if content:
             db.kv_set(f"tlast:{t['id']}", content[:1200])   # pre-fills "Save your answer"
         now = db.now()
-        fresh = ticket(t["id"])
-        if fresh and fresh["first_reply"] is None and now - (fresh["handed"] or fresh["created"]) <= 15 * 60:
-            db.kv_set(f"fast_pending:{t['id']}", author.id)   # v4: paid only when the ticket closes well
         db.run("UPDATE tickets SET status='waiting', last_activity=?, first_reply=COALESCE(first_reply, ?), "
                "claimed_by=COALESCE(claimed_by, ?) WHERE id=?", now, now, author.id, t["id"])
         s = crew.get(author.id)
@@ -2009,6 +2000,7 @@ class Tickets(commands.Cog):
                 log.exception("ticket %s auto-close", t["id"])
         await self.lift_blacklists()
         await self.post_queues()
+        await self.redraw_all()
 
     @timers.before_loop
     async def _wait_timers(self):

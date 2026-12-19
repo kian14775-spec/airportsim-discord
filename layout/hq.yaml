@@ -1,27 +1,26 @@
-# Staff HQ (the "AS | STAFF HUB" server) - the whole new HQ as one file. Same engine as layout/server.yaml.
+# Staff HQ (the "AS | STAFF HUB" server) - the whole staff server as one file. Same engine as layout/server.yaml.
 # /layout preview + /layout apply in HQ use THIS file (asbot/layout/sync.py: layout_file).
-# The old hub channels and roles are not in this file, so apply leaves them exactly as they are.
-# On launch day they move to a read-only ARCHIVE (apply --archive-extras) and are removed 30 days later.
+# Keys never change (the code uses them). Names do: `was:` holds every old name, so a channel keeps its messages.
+# The bot never deletes a channel. What nobody needs any more sits in the Archive at the bottom (only Kian and Dalz see it).
 #
-# Who sees what: team channels by team role (QA / Support / Content). Rank-only channels (the -leads
-# channels, appeals) can't be "team AND rank" with roles, so the bot gives those people a member
-# overwrite (cogs/hq.py: access sync). Member overwrites survive every apply.
+# Who sees what: a department's channels by its role (QA / Support / Media), Leads by the Management role. A channel for
+# "this department AND this rank" can't be done with roles, so the bot gives those people a member overwrite
+# (config/bot.yaml hq.access, cogs/hq.py sync_access). Member overwrites survive every apply.
 
-roles:  # top to bottom. v3 (2026-12-05): order + colours set by tools/hq_v3_roles.py (the layout never moves roles
-        # or sets colours); no yellow. Team roles have no colour, so the rank colour shows.
+roles:  # top to bottom. Order + colours were set by tools/hq_v3_roles.py (the layout never moves roles or sets colours)
   - {key: founder,    name: Founder,    color: "#F2F5F8", hoist: true, permissions: [administrator]}
   - {key: director,   name: Director,   color: "#F2F5F8", hoist: true, permissions: [administrator]}
-  - {key: management, name: Management, color: "#9FB3C8", hoist: true}
+  - {key: management, name: Management, color: "#9FB3C8", hoist: true}      # every Head has it
   - {key: head,       name: Head,       color: "#7AA2FF", hoist: true}
-  - {key: supervisor, name: Supervisor, color: "#5BD3F5", hoist: true}
+  - {key: supervisor, name: Supervisor, color: "#5BD3F5", hoist: true}      # from before December 2026, nobody gets it any more
   - {key: senior,     name: Senior,     color: "#34D399", hoist: true}
-  - {key: junior,     name: Junior,     color: "#B8C4D0", hoist: true}
+  - {key: junior,     name: Staff,      color: "#B8C4D0", hoist: true, was: [Junior]}
   - {key: trainee,    name: Trainee,    color: "#8A96A3", hoist: true}
   - {key: developer,  name: Developer,  color: "#A78BFA"}
   - {key: support,    name: Support}
   - {key: qa,         name: QA}
-  - {key: media,      name: Content,    was: [Media]}
-  - {key: on_leave,   name: On leave,   was: [LOA]}   # given + taken by the leave system (cogs/desk.py loop)
+  - {key: media,      name: Media,      was: [Content]}
+  - {key: on_leave,   name: Away,       was: [On leave, LOA]}   # given + taken by the bot (cogs/desk.py loop)
 
 groups:
   bosses: [founder, director]
@@ -29,46 +28,41 @@ groups:
   crew:   [head, supervisor, senior, junior, trainee, management]
 
 categories:
-  # HQ v2 (2026-12-04): every channel's topic = its one sentence (docs/revamp/2026-12-04_HQ_V2_CLARITY.md).
-  # Keys never change (code uses them); names do, and `was:` keeps every message.
   - key: hq_start
-    name: WELCOME
-    was: [START]
+    name: Welcome
+    was: [WELCOME, START]
     perms: start
     channels:
-      - {key: start_here, name: start-here, was: [start-here, "👋・start-here"], topic: "Your first 10 minutes: the Crew Agreement, your staff profile, the handbook, My Desk."}
-      # v3 (2026-12-05): one card with a chapter menu + search (was a forum, one post per page; that forum was deleted)
-      - {key: handbook, name: handbook, perms: board, topic: "Everything about working here in 15 short chapters. Pick one or search: it opens privately."}
-      - {key: crew_notices, name: staff-news, was: [crew-notices, "📢・staff-news"], perms: notices, topic: "Promotions, Staff of the Week and changes for everyone. Only the bot and Kian post here."}
+      - {key: start_here, name: start-here, was: [start-here, "👋・start-here"], topic: "Press Start. The bot shows you what to do."}
+      - {key: handbook, name: handbook, perms: board, topic: "How we work, in short pages. Pick one, or search."}
+      - {key: crew_notices, name: staff-news, was: [crew-notices, "📢・staff-news"], perms: notices, topic: "New people, promotions and changes. Only the bot and Kian post here."}
 
   - key: hq_crew
-    name: CREW
+    name: Staff
+    was: [CREW]
     perms: crew_chat
     channels:
-      - {key: crew_room,  name: crew-chat, was: [crew-room, "💬・crew-chat"], topic: "Talk to the rest of the staff: questions, ideas, off-topic."}
-      - {key: duty_board, name: ops-center, was: [duty-board, "🛫・duty-board"], perms: board, topic: "Live: who's working, what's waiting, when we're covered. My Desk is here too."}
+      - {key: crew_room,  name: staff-chat, was: [crew-chat, crew-room, "💬・crew-chat"], topic: "Talk to the rest of the staff."}
+      - {key: duty_board, name: dashboard, was: [ops-center, duty-board, "🛫・duty-board"], perms: board, topic: "Live: who is here, and what waits. Press Start to help."}
+      - {key: next_update, name: next-update, perms: board, topic: "What comes in the next update, and the three names it needs."}
 
   - key: hq_qa
-    name: QA TEAM
-    was: [QA]
+    name: Quality Assurance
+    was: [QA TEAM, QA]
     perms: qa
     channels:
+      - {key: test_board, name: test-board, perms: qa_board, topic: "Every fix that waits for a test. Press Test fixes."}
       - key: qa_bugs
         name: bug-reports
         was: [qa-bugs, "🐞・bug-reports"]
         type: forum
         perms: qa_forum
-        topic: "Posts come from Log a bug in the pinned post (an example is inside it). One bug per post. Reply inside a post to add what you found."
-        tags: [S1, S2, S3, S4, New, Reproduced, Confirmed, With devs, Fixed, Verified, Needs info, Retest, From players]
-      # 2026-12-11: the road from the developers to QA. One live card (cogs/retest.py); until this channel exists the
-      # card lives in #test-sessions.
-      - {key: test_board, name: test-board, perms: qa_board, topic: "Every fix that waits for a test. Press Test a fix, try it in the game, then It works or Still broken."}
-      - {key: test_sessions, name: test-sessions, was: [test-sessions, "🧪・test-sessions"], topic: "Upcoming test sessions: join one, get reminders, test together."}
-      - {key: qa_leads, name: qa-supervisors, was: [qa-leads, "🔒・qa-supervisors"], perms: leads, topic: "For QA Supervisors and the Head of QA: approvals, Monday reports, planning test sessions."}
+        topic: "One post per bug. Found one? Press Report a bug in the pinned post. Know more about a bug? Write in its post."
+        tags: [New, Real, With devs, Fixed, Tested, Needs info, Very bad, Bad, Small, Looks wrong, From players, Retest]
 
   - key: hq_support
-    name: SUPPORT TEAM
-    was: [SUPPORT]
+    name: Player Support
+    was: [SUPPORT TEAM, SUPPORT]
     perms: support
     channels:
       - key: help_desk
@@ -76,80 +70,81 @@ categories:
         was: [help-desk, "🎫・tickets"]
         type: forum
         perms: support_forum
-        topic: "The bot makes a post for every player ticket. Take next in the pinned post, then reply inside the ticket: the bot sends it to the player."
-        tags: [Open, Claimed, Waiting, Urgent, Purchase, Ask a dev]
+        topic: "One post per ticket. Write in it and the player gets it. A line that starts with // stays between us."
+        tags: [Open, Claimed, Waiting, Urgent, Purchase, With QA]
       - key: reports
         name: player-reports
         was: [reports, "🚩・player-reports"]
         type: forum
         perms: support_forum
-        topic: "The bot makes a post for every report about a player. Check the proof, act with a reason, close. An example is in the pinned post."
-        tags: [Open, Claimed, Closed]
+        topic: "One post per report about a player. Look at the proof first."
+        tags: [Open, Claimed, Waiting, Urgent]
+
+  - key: hq_media
+    name: Media & Communications
+    was: [CONTENT TEAM, MEDIA]
+    perms: media
+    channels:
+      - key: media_desk
+        name: media-desk
+        was: [content-desk, "🎬・content-desk"]
+        type: forum
+        perms: media_forum
+        topic: "One post per clip, picture or text. A Senior signs it, then it goes out."
+        tags: [To sign, Signed, Posted]
+
+  - key: hq_mgmt
+    name: Leads
+    was: [LEADERSHIP, MANAGEMENT]
+    perms: mgmt
+    channels:
+      - {key: management, name: leadership, was: [management, "🏛・leadership"], topic: "Heads, Kian and Dalz. The week of every department lands here on Monday."}
+      - {key: control_tower, name: safety-desk, was: [control-tower, "🛰・control-tower"], perms: readonly, topic: "Raids, hacked accounts and reports in the main server. Press I'll take it."}
       - key: appeals
         name: appeals
         was: [appeals, "⚖️・appeals"]
         type: forum
         perms: leads
-        topic: "Players asking for a punishment to be lifted. Senior Support and up, never the person who gave it."
-        tags: [Open, Accepted, Denied]
-      - {key: support_leads, name: support-supervisors, was: [support-leads, "🔒・support-supervisors"], perms: leads, topic: "For Support Supervisors and the Head of Support: approvals and Monday reports."}
-
-  - key: hq_media
-    name: CONTENT TEAM
-    was: [MEDIA]
-    perms: media
-    channels:
-      - key: media_desk
-        name: content-desk
-        was: [media-desk, "🎬・content-desk"]
-        type: forum
-        perms: media_forum
-        topic: "Press Submit content in the pinned post: every clip or post gets its own post here. Reply inside to talk about it."
-        tags: [Brief, Submitted, Approved, Posted]
-      - {key: media_leads, name: content-supervisors, was: [media-leads, "🔒・content-supervisors"], perms: leads, topic: "For Content Supervisors and the Head of Content: approvals and Monday reports."}
-
-  - key: hq_tower
-    name: CONTROL TOWER
-    perms: tower
-    channels:
-      - {key: control_tower, name: control-tower, was: [control-tower, "🛰・control-tower"], topic: "Live safety incidents in the main server (raids, hacked accounts, reports): claim, act, resolve."}
-      - {key: ops_log,       name: staff-actions, was: [ops-log, "📜・staff-actions"], perms: opslog, topic: "A record of every action staff and the bot take, so anything can be checked later. Read-only."}
-      - {key: member_log,    name: chat-log, was: [member-log, "👁・chat-log"], perms: tower, topic: "Deleted and edited messages, joins and leaves in the main server. Read-only."}
-
-  - key: hq_mgmt
-    name: LEADERSHIP
-    was: [MANAGEMENT]
-    perms: mgmt
-    channels:
-      - {key: management, name: leadership, was: [management, "🏛・leadership"], topic: "Heads, the Ops Manager and the Director: plan and decide. The Monday brief lands here."}
+        topic: "Players who ask us to take a punishment back. Never for the one who gave it."
+        tags: [Open, Claimed, Waiting, Urgent]
       - key: staff_files
-        name: staff-files
+        name: private-tickets
         was: [staff-files, "🗂・staff-files"]
         type: forum
         perms: bosses_only
-        topic: "One private file per staff member: notes, warnings, history. Kian only."
-        tags: [QA, Support, Content, Management]
+        topic: "Tickets about somebody on staff, and about danger. Only Kian and Dalz see these."
+        tags: [Open, Claimed, Waiting, Urgent]
+      - {key: ops_log,    name: staff-actions, was: [ops-log, "📜・staff-actions"], perms: readonly, topic: "Everything staff and the bot do, line by line. Only to read."}
+      - {key: member_log, name: chat-log, was: [member-log, "👁・chat-log"], perms: readonly, topic: "Deleted and changed messages, who joins and who leaves. Only to read."}
 
   - key: hq_dev
-    name: DEVELOPERS
+    name: Developers
+    was: [DEVELOPERS]
     perms: dev
     channels:
-      - {key: dev_desk, name: dev-desk, was: [dev-desk, "🛠・dev-desk"], topic: "Kian and Dalz's live board of everything waiting on the game."}
+      - {key: dev_desk, name: dev-desk, was: [dev-desk, "🛠・dev-desk"], topic: "Kian and Dalz: everything that waits on the game. Press Next bug."}
       - key: dev_board
         name: dev-board
         was: [dev-board, "📋・dev-board"]
         type: forum
         perms: dev_forum
-        topic: "One post per dev item, made by the bot (Add item on #dev-desk). Reply inside a post to add info; the buttons on it change its status."
+        topic: "One post per bug, idea or question for the game. The bot makes them."
         # the area tags, Mobile and Tested are also added by the bot at start (DevDesk.ensure_tags), in this order
         tags: [Bug, Question, Idea, Note, P1, New, Planned, Doing, Ready, Shipped, Won't fix, Aircraft, Ground crew, Passengers, Airport, Performance, UI, Mobile, Tested]
-      # 2026-12-11: the log of every fix, line by line (cogs/fixlog.py). Bot cards only; the developers read.
-      - {key: fix_log, name: fix-log, perms: dev_log, topic: "Every fix, step by step: doing, fixed, sent to QA, stuck. Written while the work happens. Read-only."}
-      # livery-review comes back with step 9 (needs the Roblox Open Cloud key)
+      - {key: fix_log, name: fix-log, perms: dev_log, topic: "Every fix, step by step. Only to read."}
+
+  - key: hq_archive         # 2026-12: not used any more. Test sessions are on the test board, every lead shares #leadership
+    name: Old channels
+    perms: bosses_read
+    channels:
+      - {key: test_sessions, name: test-sessions, was: [test-sessions, "🧪・test-sessions"], topic: "Not used any more. Test sessions are on the test board."}
+      - {key: qa_leads, name: qa-supervisors, was: [qa-leads, "🔒・qa-supervisors"], topic: "Not used any more."}
+      - {key: support_leads, name: support-supervisors, was: [support-leads, "🔒・support-supervisors"], topic: "Not used any more."}
+      - {key: media_leads, name: content-supervisors, was: [media-leads, "🔒・content-supervisors"], topic: "Not used any more."}
 
 presets:
-  # forums (v3): the bot makes every post from a form, so the format is always right; staff reply inside posts.
-  # In a forum, send_messages = Create Posts, send_messages_in_threads = reply.
+  # forums: the bot makes every post, people write inside the posts.
+  # In a forum, send_messages = make a post, send_messages_in_threads = write in one.
   qa_forum:
     "@everyone": {deny: [view_channel]}
     qa:          {allow: [view_channel, send_messages_in_threads, read_message_history, attach_files, embed_links],
@@ -169,7 +164,7 @@ presets:
     "@everyone": {deny: [view_channel]}
     devs:        {allow: [view_channel, send_messages_in_threads, read_message_history, attach_files, embed_links],
                   deny: [send_messages, create_public_threads, create_private_threads]}
-  start:          # everyone on staff reads, only the bosses post
+  start:          # everyone on staff reads, only Kian and Dalz post
     "@everyone": {deny: [view_channel]}
     crew:        {allow: [view_channel, read_message_history],
                   deny: [send_messages, create_public_threads, create_private_threads, add_reactions]}
@@ -192,11 +187,11 @@ presets:
     "@everyone": {deny: [view_channel]}
     qa:          {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
     bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
-  qa_board:       # bot cards only: the QA team tests from here, the developers watch
+  qa_board:       # bot cards, and the threads of test sessions. The developers watch
     "@everyone": {deny: [view_channel]}
-    qa:          {allow: [view_channel, read_message_history],
+    qa:          {allow: [view_channel, read_message_history, send_messages_in_threads, attach_files, embed_links],
                   deny: [send_messages, create_public_threads, create_private_threads, add_reactions]}
-    devs:        {allow: [view_channel, read_message_history]}
+    devs:        {allow: [view_channel, read_message_history, send_messages_in_threads]}
   support:
     "@everyone": {deny: [view_channel]}
     support:     {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
@@ -208,6 +203,15 @@ presets:
   leads:          # people are added one by one by the bot (member overwrites)
     "@everyone": {deny: [view_channel]}
     bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  mgmt:
+    "@everyone": {deny: [view_channel]}
+    management:  {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
+    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  readonly:       # the bot writes, the Heads read (Senior Support gets in through hq.access)
+    "@everyone": {deny: [view_channel]}
+    management:  {allow: [view_channel, read_message_history],
+                  deny: [send_messages, send_messages_in_threads, create_public_threads, create_private_threads, add_reactions]}
+    bosses:      {allow: [view_channel, read_message_history]}
   dev:
     "@everyone": {deny: [view_channel]}
     devs:        {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files, embed_links]}
@@ -215,22 +219,10 @@ presets:
     "@everyone": {deny: [view_channel]}
     devs:        {allow: [view_channel, read_message_history],
                   deny: [send_messages, create_public_threads, create_private_threads, add_reactions]}
-  tower:
-    "@everyone": {deny: [view_channel]}
-    support:     {allow: [view_channel, read_message_history, send_messages_in_threads],
-                  deny: [send_messages, create_public_threads, create_private_threads]}
-    management:  {allow: [view_channel, read_message_history, send_messages_in_threads],
-                  deny: [send_messages, create_public_threads, create_private_threads]}
-    bosses:      {allow: [view_channel, read_message_history, send_messages]}
-  opslog:
-    "@everyone": {deny: [view_channel]}
-    management:  {allow: [view_channel, read_message_history],
-                  deny: [send_messages, send_messages_in_threads, create_public_threads, create_private_threads, add_reactions]}
-    bosses:      {allow: [view_channel, read_message_history]}
-  mgmt:
-    "@everyone": {deny: [view_channel]}
-    management:  {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history, attach_files]}
-    bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
   bosses_only:
     "@everyone": {deny: [view_channel]}
     bosses:      {allow: [view_channel, send_messages, send_messages_in_threads, read_message_history]}
+  bosses_read:
+    "@everyone": {deny: [view_channel]}
+    bosses:      {allow: [view_channel, read_message_history],
+                  deny: [send_messages, send_messages_in_threads, create_public_threads, create_private_threads]}

@@ -54,7 +54,8 @@ def _sign(uid: int, now: float, player: bool) -> list[Step]:
     first = signoff.group(mine)
     k = signoff.KINDS[first[0]["kind"]]
     n = len(rows)
-    title = f"Sign {n} things" if n > 1 else f"Sign: {k.what[:1].lower()}{k.what[1:]}" if k.yes == "Sign" else k.what
+    what = signoff.data(first[0]).get("what") or k.what
+    title = f"Sign {n} things" if n > 1 else f"Sign: {what[:1].lower()}{what[1:]}" if k.yes == "Sign" and not what.endswith("?") else what
     one = first[0]["title"] + (f", from {names.who(first[0]['maker'])}." if first[0]["maker"] else ".")
     why = ("A player waits for this. " if waits else "") + (f"First: {short(one)}" if n > 1 else short(one))
     return [Step("sign", title, why, "sign")]

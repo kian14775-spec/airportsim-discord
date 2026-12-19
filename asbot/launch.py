@@ -1,6 +1,6 @@
 """Launch day: the rules. cogs/launch.py does Discord.
 
-Kian presses Launch in Staff HQ (/launch go, asks twice). In one go:
+Kian or Dalz presses Launch on one card (/launch, it asks twice). In one go:
   1. seats      the test seats end (the Heads stay)
   2. old_staff  the old staff roles come off in the main server, Former Staff goes on, one thank-you DM each
   3. switches   the launch switches go on for good (core.LAUNCH_SWITCHES)
@@ -65,29 +65,45 @@ def old_staff(members: list, role_ids: set[int], seats: dict, bosses: set[int]) 
     return out
 
 
-def missing(teams: dict[str, str], open_teams: set[str]) -> list[str]:
+def missing(open_teams: set[str]) -> dict[str, str]:
     """What still stops the launch. Empty = ready. A department without a Head is fine: Kian and Dalz sign there."""
     from . import hiring
-    s, out = settings(), []
-    for t in s["seats"]:
-        if not hiring.tasks_of(t):
-            out.append(f"The try-out of {teams.get(t, t)} isn't in yet. Press `/launch load` with the private file.")
+    s, out = settings(), {}
+    if any(not hiring.tasks_of(t) for t in s["seats"]):
+        out["questions"] = "The questions for new people."
     if not s["message"].strip():
-        out.append("The launch message isn't written.")
+        out["message"] = "The launch message isn't written."
     if not s["thanks"].strip():
-        out.append("The thank-you isn't written.")
-    for t in sorted(open_teams & set(teams)):
-        out.append(f"The form of {teams.get(t, t)} is open already. Close it first.")
+        out["thanks"] = "The thank-you isn't written."
+    for t in sorted(open_teams & set(crew.NAMES)):
+        out[f"open:{t}"] = f"The form of {crew.NAMES[t]} is open already. Close it first."
     return out
 
 
-def who_runs(teams: dict[str, str], seats: dict) -> str:
+def who_runs(seats: dict) -> str:
     """One line per department: its Head, or who signs until there is one."""
     lines = []
-    for t, name in teams.items():
+    for t, name in crew.NAMES.items():
         heads = crew.heads_of(t, seats)
-        lines.append(f"**{name}**: " + (", ".join(f"<@{u}>" for u in heads) if heads else "Kian and Dalz, no Head yet"))
+        lines.append(f"{name}: " + (", ".join(f"<@{u}>" for u in heads) if heads else "Kian and Dalz, no Head yet"))
     return "\n".join(lines)
+
+
+def count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def short_steps(test: int, old: int) -> list[str]:
+    """What happens, in a few short lines (the card for Kian and Dalz)."""
+    s = settings()
+    out = []
+    if old:
+        out.append(count(old, "person loses their old staff role and gets", "people lose their old staff role and get") + " a thank-you message.")
+    if test:
+        out.append(count(test, "test seat ends", "test seats end") + ". The Heads stay.")
+    out.append("The form opens for " + " and ".join(f"{n} in {crew.NAMES.get(t, t)}" for t, n in s["seats"].items()) + ".")
+    out.append("One message goes in #announcements.")
+    return out
 
 
 def message(now_hiring_mention: str | None, ping: str | None) -> str:

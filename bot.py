@@ -14,12 +14,12 @@ from asbot.paths import DATA, seed_once
 
 ROOT = Path(__file__).resolve().parent
 COGS = ["asbot.cogs.admin", "asbot.cogs.health", "asbot.cogs.verify", "asbot.cogs.tickets",
-        "asbot.cogs.staffapps", "asbot.cogs.news", "asbot.cogs.community", "asbot.cogs.forums", "asbot.cogs.ideasgate",
+        "asbot.cogs.news", "asbot.cogs.community", "asbot.cogs.forums", "asbot.cogs.ideasgate",
         "asbot.cogs.hub", "asbot.cogs.stats", "asbot.cogs.strikes",
         "asbot.cogs.modlog", "asbot.cogs.auditlog", "asbot.cogs.guard", "asbot.cogs.radar", "asbot.cogs.answers", "asbot.cogs.staffcmds", "asbot.cogs.profile",
-        "asbot.cogs.duty", "asbot.cogs.bugs", "asbot.cogs.pulse", "asbot.cogs.events", "asbot.cogs.creators",
+        "asbot.cogs.pulse", "asbot.cogs.events", "asbot.cogs.creators",
         "asbot.cogs.hq", "asbot.cogs.signoff", "asbot.cogs.asks", "asbot.cogs.people", "asbot.cogs.desk", "asbot.cogs.devdesk", "asbot.cogs.qa",
-        "asbot.cogs.qasessions", "asbot.cogs.retest", "asbot.cogs.fixlog", "asbot.cogs.growth",
+        "asbot.cogs.qasessions", "asbot.cogs.retest", "asbot.cogs.nextupdate", "asbot.cogs.fixlog", "asbot.cogs.growth",
         "asbot.cogs.exits", "asbot.cogs.hiring", "asbot.cogs.tower", "asbot.cogs.launch",
         "asbot.cogs.missions", "asbot.cogs.reports", "asbot.cogs.hqguide", "asbot.cogs.webauth",
         "asbot.cogs.planner",

@@ -80,6 +80,26 @@ class SideModal(discord.ui.Modal, title="Your side"):
         await interaction.client.get_cog("People").side_written(interaction, self.sid, str(self.text))
 
 
+class HeadModal(discord.ui.Modal, title="Pick a Head"):
+    """Kian or Dalz picks, the other one signs."""
+
+    def __init__(self, team: str = ""):
+        super().__init__(timeout=900)
+        self.who = discord.ui.UserSelect(max_values=1)
+        self.team = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=n, value=t, default=t == team)
+                                                   for t, n in crew.NAMES.items()])
+        self.why = discord.ui.TextInput(required=False, max_length=300, placeholder="Calm, fair, and here every day")
+        self.add_item(discord.ui.Label(text="Who?", component=self.who))
+        self.add_item(discord.ui.Label(text="Which department?", component=self.team))
+        self.add_item(discord.ui.Label(text="Why them?", component=self.why, description="One line for the other boss. You can leave this empty."))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await cards.wait(interaction)
+        people, u = interaction.client.get_cog("People"), self.who.values[0]
+        said = "Bots can't have a seat." if getattr(u, "bot", False) else people.ask_head(interaction.user.id, u.id, self.team.value, str(self.why))
+        await people.open(interaction, said)
+
+
 class PersonSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:ppl:pick"):
     def __init__(self, people=()):
         seats = crew.all_seats()
@@ -100,6 +120,8 @@ class People(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         bot.add_dynamic_items(PersonSelect)
+        if db.kv_get("test_game") is None:           # whoever tests today can open the test game already
+            db.kv_set("test_game", sorted(u for u, s in crew.all_seats().items() if s.team == "qa" and s.status != "former"))
 
     def hqc(self) -> "hqmod.HQ":
         return self.bot.get_cog("HQ")
@@ -147,8 +169,13 @@ class People(commands.Cog):
         if rows:
             parts += [cards.text("\n".join(rows)[:3500]), cards.row(PersonSelect(people))]
         parts.append(cards.row(go("pic", "roster", label="Everyone's week"), go("pic", "coverage", label="Busy hours"),
-                               go("desk", label="Back")))
+                               *([go("newhead", label="Pick a Head")] if hqmod.is_boss(uid) else []), go("desk", label="Back")))
         await cards.show(it, cards.CardView(cards.container(*parts), timeout=900))
+
+    async def go_newhead(self, it: discord.Interaction, arg: str) -> None:
+        if not hqmod.is_boss(it.user.id):
+            return await self.open(it, "Kian and Dalz pick the Heads.")
+        await it.response.send_modal(HeadModal(arg))
 
     async def go_pic(self, it: discord.Interaction, arg: str) -> None:
         await self.bot.get_cog("Desk").show_view(it, arg if arg in ("roster", "coverage") else "me")
@@ -316,6 +343,36 @@ class People(commands.Cog):
         await self.dm(row["about"], view=cards.note("You stay", f"{name(by)} read both sides. You keep your seat.", go("desk", label="Start")))
         await self.dm(row["maker"], view=cards.note("They stay", f"**{row['title']}**\n{name(by)} says:\n{quote(reason)}"))
         return None
+
+    # ---------------------------------------------------------------- the test game: only Kian and Dalz can open its door
+    def ask_access(self) -> None:
+        """A tester came, or one left: one line on the list of Kian and Dalz, with the Roblox names."""
+        come, gone = crew.test_game()
+        for ref, uids, one, many in (("in", come, "Let {} in the test game", "Let {} people in the test game"),
+                                     ("out", gone, "Take {} out of the test game", "Take {} people out of the test game")):
+            cur = signoff.open_for("access", ref)
+            if not uids:
+                if cur is not None:
+                    signoff.drop("access", ref)
+                continue
+            if cur is None or signoff.data(cur).get("uids") != uids:
+                signoff.add("access", ref, 0, one.format(name(uids[0])) if len(uids) == 1 else many.format(len(uids)),
+                            "\n".join(self.roblox_line(u) for u in uids), extra={"uids": uids})
+
+    @staticmethod
+    def roblox_line(uid: int) -> str:
+        r = db.one("SELECT roblox_name FROM links WHERE discord_id=?", uid)
+        return f"{name(uid)}, on Roblox **{r['roblox_name']}**" if r and r["roblox_name"] else f"{name(uid)}. Ask them for their Roblox name."
+
+    async def signed_access(self, row, by: int) -> str | None:
+        uids, have = signoff.data(row).get("uids") or [], set(db.kv_get("test_game") or [])
+        come = row["ref"] == "in"
+        db.kv_set("test_game", sorted(have | set(uids) if come else have - set(uids)))
+        for uid in uids if come else ():
+            await self.dm(uid, view=cards.note("The test game is open for you", "New things are there first. Never share a picture of it.",
+                                               go("desk", label="Start")))
+        self.ask_access()
+        return "Done. They got a message." if come else "Done."
 
     # ---------------------------------------------------------------- a new Head: one picks, the other one signs
     def ask_head(self, me: int, uid: int, team: str, reason: str = "") -> str:

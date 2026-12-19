@@ -561,7 +561,7 @@ class Tower(commands.Cog):
         if pot is None or (db.kv_get("honeypot_card_shown") == pot.id and db.panel("honeypot_warning")):
             return
         view = cards.CardView(cards.container(
-            cards.title("⚠️ Don't post here", "This channel catches hacked accounts and spam bots."),
+            cards.title("Don't post here", "This channel catches hacked accounts and spam bots."),
             cards.text("Anything posted here is deleted and the account is **removed from the server** right away. "
                        "Real people can join again with the server link, but please don't test it."),
             cards.small("Want to chat? Use #general. Need help? Use #support.")))

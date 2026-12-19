@@ -800,7 +800,6 @@ class Hiring(commands.Cog):
             user = (self.main().get_member(uid) if self.main() else None) or await self.bot.fetch_user(uid)
         except discord.HTTPException:
             return "I can't find that Discord account any more."
-        db.kv_set(f"hq_invite:{uid}", await self.invite(uid) or None)      # the last card of their setup opens Staff HQ
         text = await c.set_seat(actor, user, r["team"], "trainee", "Hired")
         s = crew.get(uid)
         if not (s and s.status == "active" and s.team == r["team"]):

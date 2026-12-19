@@ -269,7 +269,7 @@ class Guide(commands.Cog):
             return
         art = None
         try:
-            depts = [(name, (handbook.chapter(key) or {}).get("what", ""), key) for key, name in hqmod.teams().items()]
+            depts = [(name, (handbook.chapter(key) or {}).get("what", ""), key) for key, name in crew.NAMES.items()]
             art = cards.art(START_ART, await asyncio.to_thread(opsart.start_art, depts, RANKS))
         except Exception as e:  # noqa: BLE001  (no picture never blocks the card)
             log.warning("start picture: %s", e)

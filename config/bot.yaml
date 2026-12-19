@@ -92,24 +92,8 @@ contest:
 appeals:
   enabled: true
 
-applications:
-  positions:   # name -> questions (max 5 each, Discord form limit)
-    Support Team:
-      - How old are you?
-      - Why do you want to join the Support Team?
-      - How active are you in the game and the server (hours per week)?
-      - Have you helped run a community before? Tell us about it.
-    Moderator:
-      - How old are you?
-      - Why do you want to be a moderator?
-      - "A member is spamming slurs in #chat. What do you do, step by step?"
-      - How active are you per week, and what's your timezone?
-  accept_roles:   # position -> existing role name given on accept
-    Support Team: Support Team
-    Moderator: Trial Moderator
-
 # Roles that count as staff for tickets/tools (besides the layout's Staff role)
-staff_role_names: [Founder, Owner, Co Owner, Admin, Developer, Server Moderator, Trial Moderator, Support Team]
+staff_role_names: [Founder, Owner, Co Owner, Admin, Developer, Management, Server Moderator, Trial Moderator, Support Team, Player Support]
 dev_role_name: Developer
 
 # Discord perks in game (bot writes them to a DataStore via Open Cloud)
@@ -153,7 +137,6 @@ logs:
     - ticket_claimed
     - ticket_rated
     - ticket_handover
-    - application_new      # the applications forum already shows these
     - message_pin          # the rest are audit log actions
     - message_unpin
     - thread_update
@@ -170,55 +153,6 @@ logs:
     - scheduled_event_create
     - scheduled_event_update
     - scheduled_event_delete
-
-# ============================================================ 2026-11-16 systems (ARCHITECTURE.md > Staff Duty and friends)
-duty:                       # Staff Duty: points for real work, weekly board, check-ins (asbot/points.py + cogs/duty.py)
-  enabled: true
-  week_report: "mon 00:00"  # UTC; the board refreshes hourly, the week closes Monday 00:00
-  nudge_day: thu            # a friendly mid-week reminder for anyone under nudge_below of target
-  nudge_below: 0.4
-  review_after_red: 2       # red weeks in a row before leads get a check-in card (the bot never demotes by itself)
-  promote_after_green: 4    # green weeks in a row as Trial before leads get a promotion card
-  duty_hours: 2             # "Go on duty" lasts this long unless extended
-  leads: [founder, owner, admin, board]   # role keys that see #leads and can use lead buttons
-  chat_channels: [chat, media]   # layout keys where an active day (5+ messages) counts as chat work
-  departments:              # order = priority when someone has roles in two
-    mod:
-      name: Moderation
-      about: Keep chat friendly and safe, and answer support tickets.
-      roles: [moderator, support_team]
-      member: moderator
-      target: 12
-    qa:
-      name: QA
-      about: Find and confirm bugs so the devs can fix them fast.
-      roles: [qa]
-      trial: null
-      member: qa
-      target: 10
-    pr:
-      name: PR and creators
-      about: Make videos, posts and events that bring players in.
-      roles: [pr_team]          # Star Program creators get the room + video posts, not targets
-      trial: null
-      member: pr_team
-      target: 10
-  rules:                    # kind: points, caps and the words staff see
-    ticket_closed:  {pts: 2, label: Ticket solved}
-    fast_reply:     {pts: 1, label: Replied within 15 min}
-    ticket_rescue:  {pts: 1, label: Took a ticket waiting over 1 h}
-    mod_action:     {pts: 1, day_cap: 5, label: Moderation action with a reason}
-    warn:           {pts: 1, day_cap: 5, label: Warning given}
-    chat_day:       {pts: 1, week_cap: 5, label: Active day in public chat}
-    bug_confirmed:  {pts: 2, day_cap: 10, label: Bug checked and confirmed}
-    bug_fixed:      {pts: 3, label: A bug you confirmed got fixed}
-    test_session:   {pts: 4, label: Joined a test session}
-    buddy_grad:     {pts: 5, label: Your trainee finished training}
-    video:          {pts: 6, label: Video or short posted}
-    social_post:    {pts: 2, week_cap: 6, label: Post shared in socials}
-    event_hosted:   {pts: 6, label: Event hosted}
-    manual:         {pts: 0, label: Credit from a lead}
-    mission:        {pts: 3, label: Mission done}
 
 pulse:                      # keeping the server alive (cogs/pulse.py)
   live_count: false         # Kian deleted #playing-now on 2026-11-16: off (needs a live_count channel in the layout)
@@ -264,11 +198,9 @@ events:                     # /event engine (cogs/events.py)
   remind_before_min: 60
   recap_channel: media      # layout key: after the event, a "share your screenshots" post goes here
   announce_channel: announcements
-  min_interested_for_points: 3
   banner: welcome          # assets/banners/<name>.png becomes the Discord event cover
   location: Airport Simulator on Roblox
   announce_ping: null      # e.g. ping_announcements to ping that role when an event is posted
-  hosts: [pr, mod]         # departments that may plan events (leads and staff always can)
 
 creators:                   # creator pipeline (cogs/creators.py)
   poll_minutes: 30
@@ -281,86 +213,6 @@ ideas_gate:                 # #ideas is for ideas only (asbot/ideasgate.py): a b
   enabled: true
   remove_after_hours: 24    # a post the bot reads as a bug report is removed after this long without an answer
   ask_hours: 24             # how long "idea or bug?" stays on a post the bot is not sure about
-
-bugs:                       # the old bug -> fix loop in #ideas (cogs/bugs.py). Sleeps since 2026-12-11: no Bug tag there
-  forum: feedback           # layout key of #ideas (was ideas-and-bugs)
-  bug_tag: Bug
-  confirmed_tag: Confirmed
-  fixed_tag: Fixed
-  done_tag: Done
-  qa_roles: [qa, developer, moderator]   # who may press the QA buttons
-  fix_roles: [developer]                            # who may press "Fixed next update" (leads always can)
-
-guide:                      # the staff guide (cogs/duty.py): pinned in #staff-chat, "How this works" buttons, welcome DMs.
-                            # Plain, friendly words: a brand-new staff member should get it on the first read.
-  start:
-    title: Welcome to the team
-    body: |
-      Thanks for helping run Airport Simulator. Here's everything in two minutes.
-      **What we do:** keep chat friendly, help players in tickets, find bugs and bring new players in.
-      **Where things are:** #staff-chat to talk, #stats for your week and the live numbers, #inbox for tickets.
-      **Your first three steps:**
-      1. Read the page for your team in this menu.
-      2. Press **Go on duty** in #stats when you have time to help. Press **Go off duty** when you stop.
-      3. Ask anything in #staff-chat. Nobody expects you to know it all on day one.
-  duty:
-    title: Your week (Staff Duty)
-    body: |
-      The bot counts the work you already do, so there's nothing to fill in.
-      Every solved ticket, warning, confirmed bug, video or event adds points. Each team has a weekly goal ({targets}).
-      **The board in #stats** shows everyone's week. It says **done** when you reach your goal.
-      **Monday:** you get a short DM with your week. **Thursday:** a friendly reminder only if you're far from your goal.
-      Missing a week is fine. If it happens twice in a row, a lead just checks in with you. The bot never removes anyone by itself.
-      Press **My week** in #stats any time to see what counted.
-  breaks:
-    title: On duty and breaks
-    body: |
-      **Go on duty** = "I can take tickets now". New tickets ping the people on duty first, so everyone else gets fewer pings. It switches off by itself after 2 hours.
-      **Take a break** = exams, holiday, busy week. Pick how many days; your week isn't counted and the board shows "on break". It ends by itself, or press **End my break** under **My week**.
-      Tell your lead if you'll be away for longer than a month.
-  tickets:
-    title: Tickets
-    body: |
-      Players DM the bot, and each ticket becomes a post in #inbox.
-      The **Support Agent** answers simple ones first. When a person is needed, the post pings the people on duty.
-      **To help:** press **Claim**, then just type in the post. Your message goes to the player's DMs.
-      **When it's solved:** **Ask to close** (they confirm) or **Close now**. Found a fix others will need? **Save fix as answer**.
-      Spam or troll ticket? Type `?delete`. Need a developer? Press **Send to dev team**.
-      Points: a solved ticket where the player replied = 2, first reply within 15 minutes = +1.
-  commands:
-    title: Quick commands
-    body: |
-      Type these in a ticket post or a staff channel. `?help` shows the full list.
-      `?claim` `?close` `?ask` `?delete` `?urgent` `?dev` `?r <name>` (saved reply) `?history` `?tickets` `?t <number>`
-      **/staff** opens the staff panel: announcements, game status, warn, member lookup, today's numbers and more.
-      Everything there only shows to you.
-  moderation:
-    title: Keeping chat friendly
-    body: |
-      Start soft: a kind word in chat fixes most things.
-      **Warn:** right-click a member or a message > **Apps** > **Warn**, and write the reason the member will read.
-      Warnings add up by themselves: 1 = a DM, 2 = 1 hour timeout, 3 = 24 hours, 4 = 7 days and a ban is suggested. They expire after 30 days.
-      Always give a reason. Actions with a reason count for your week (up to 5 a day). A timeout you undo within an hour doesn't count.
-  qa:
-    title: QA and bugs
-    body: |
-      Bugs come in as tickets. #ideas is for ideas only: the bot sends a bug report posted there to a ticket.
-      Took a ticket about a bug? Press **Send to devs** on it. The bot writes the report for the developers.
-      QA tests bugs and fixes in Staff HQ: **#bug-reports** and **#test-board**.
-      When a fix is out in the game, the bot tells everyone who reported the bug.
-  pr:
-    title: PR, creators and events
-    body: |
-      **Your content:** press **Link my channels** in #creators-room (YouTube, TikTok, Twitch, Kick, Instagram, X). New YouTube videos about the game are shared in #socials by themselves. Anything else: **Share a post** or **Going live**, paste the link, done.
-      **Events:** press **Plan an event**. The bot makes the Discord event, posts it, reminds people an hour before, and asks for screenshots afterwards.
-      Points: a video = 6, an event with at least 3 people interested = 6.
-  leads:
-    title: For leads
-    body: |
-      #leads is one card, the **Leads desk**. It lists who needs a check-in (2 quiet weeks in a row) or looks ready for promotion (4 strong weeks as Trial). Pick a name in its menu and decide privately; the bot only does what you press, and each press is logged in #actions.
-      When something new lands on the desk on Monday, one short note in #leads says so.
-      **Give points** (in /staff > Staff Duty) adds credit for work the bot can't see, like helping in voice or running a test session.
-      **Reports:** the desk's report menu shows last week for everyone, or the last 30 days per person (tickets, actions, warnings, messages). Daily numbers live on the card in #stats (its menu has every report).
 
 hq:                         # Staff HQ: departments, ranks, signing, the desk (asbot/crew.py, signoff.py, guide.py + their cogs)
   guild_id: 1515668090619428917          # the staff hub server = Staff HQ (layout/hq.yaml)
@@ -412,8 +264,8 @@ hq:                         # Staff HQ: departments, ranks, signing, the desk (a
   # Channels that are not for a whole department: the bot adds each person who qualifies
   access:
     appeals:       {team: support, min_rank: senior}
-    control_tower: {team: support, min_rank: senior}
-    member_log:    {team: support, min_rank: senior}
+    control_tower: {team: support, min_rank: senior, only_read: true}
+    member_log:    {team: support, min_rank: senior, only_read: true}
   # Hiring (asbot/hiring.py + cogs/hiring.py). A Head opens the form on My Desk (More, New people) -> #now-hiring in main.
   hiring:
     max_days: 14              # a form is open 1-14 days

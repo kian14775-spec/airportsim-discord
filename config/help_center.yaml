@@ -435,7 +435,9 @@ answers:
 # ---------------- other ----------------
 - id: apply_staff
   title: How do I join the staff team?
-  text: Press **Apply** and answer the questions. We'll DM you when we've read it.
+  text: |
+    Press **Apply**. You see there if a form is open right now.
+    Nothing open? Turn on **Hiring alerts** in the pings menu. Then you hear about the next one.
   examples: [how do i become staff, can i be a mod, staff application, how to join the team, are you hiring,
              apply for moderator, how do i become support]
   action: apply

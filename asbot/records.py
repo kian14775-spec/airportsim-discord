@@ -228,6 +228,4 @@ def visible_people(uid: int, is_boss: bool) -> set[int] | None:
     seats = crew.all_seats()
     if s.rank == "head":
         return {u for u, x in seats.items() if x.team == s.team}
-    if s.rank == "supervisor":
-        return {u for u, x in seats.items() if x.manager_id == uid} | {uid}
     return {uid}

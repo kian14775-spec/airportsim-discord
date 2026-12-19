@@ -52,7 +52,7 @@ class Reports(commands.Cog):
         if ch is None:
             return
         try:
-            await ch.send(view=monday_card(last, crew.all_seats(), hqmod.teams()), allowed_mentions=discord.AllowedMentions.none())
+            await ch.send(view=monday_card(last, crew.all_seats(), crew.NAMES), allowed_mentions=discord.AllowedMentions.none())
         except discord.HTTPException as e:
             log.warning("monday card: %s", e)
 

@@ -86,6 +86,6 @@ forum_guides:
     title: How the dev board works
     sections:
       - ["What", "Every bug, idea and question for the game, one post each."]
-      - ["You", "Press the buttons on a post. Delete one you don't need: it closes."]
-      - ["Tools", "- **Edit**: rewrite it.\n- **Merge**: two reports of one bug become one.\n- **Split**: one report with two bugs becomes two.\n- **Copy brief**: the item as plain text."]
-      - ["Fixed", "**Ready for update** sends the fix to QA. Their result shows on the post."]
+      - ["Fixed it?", "Press **It's fixed**. QA tests it, and their result shows on the post."]
+      - ["Anything else", "The menu **Something else**: change it, two reports of one bug, two bugs in one report, copy the report."]
+      - ["Don't need it?", "Delete the post. It closes."]

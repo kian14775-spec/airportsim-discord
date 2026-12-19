@@ -204,7 +204,7 @@ chapters:
     title: Your job in Media
     what: Does everyone know?
     sections:
-      - ["What you do", "- Write the patch notes for every update.\n- Make clips and pictures.\n- Find good creators."]
+      - ["What you do", "- Write the patch notes for every update.\n- Make clips and pictures.\n- Find good creators.\n- Plan events."]
       - ["Who may do what", "- **Trainee:** makes things with a buddy.\n- **Editor:** makes things and hands them in.\n- **Senior:** signs them. Then they go out.\n- **Head:** signs pings, creators and partners."]
       - ["Never", "- Show something players don't have yet.\n- Say a date.\n- Offer Robux, items or early access."]
 
@@ -234,6 +234,15 @@ chapters:
       - ["Steps", "1. Look at their last 10 posts. Are the comments real?\n2. Is it safe for young players?\n3. Write down what you found and hand it in.\n4. The Head signs."]
       - ["They want Robux for a video?", "Say no, and say it kindly. No items and no early access either."]
       - ["Somebody writes *this update is trash*", "- **Good:** Thanks for telling us. What annoys you most?\n- Hate gets no answer."]
+
+  - key: media_event
+    book: media
+    title: Events
+    what: Everybody plays together.
+    sections:
+      - ["Steps", "1. On your desk: **More**, then **Plan an event**.\n2. Write a name, a time and what happens.\n3. A Senior signs it. Then the bot makes the event and the post.\n4. Be there 10 minutes early."]
+      - ["The bot does", "The reminder one hour before, the start, the end, and a post for pictures."]
+      - ["The time", "You type UTC. Everybody sees it in their own time."]
 
   # ---------------------------------------------------------------- Seniors
   - key: senior_sign
@@ -302,7 +311,7 @@ chapters:
 # The grey "?" on a few cards. 1 or 2 short lines each.
 help:
   board: "It updates by itself: who is here, what waits, and what still needs a second name."
-  tower: "Things the bot is not sure about. **Claim**, act, **Resolve**."
+  tower: "Things the bot is not sure about. Press **I'll take it**, look at it, press **Done**."
   devdesk: "**Next bug** hands you one with everything about it. **Mark fixed** takes a list. A very bad one comes by DM."
   testboard: "Every fix that waits for a test. **Test fixes** gives you up to 5 that belong together. Then a Senior signs."
   update: "What is in the next update. Each department signs its part. It never stops an update."

@@ -7,7 +7,6 @@
 - Everything else has no free feed, so creators press Share a post (a TikTok, clip, reel, X post...)
   or Going live (Twitch, TikTok, YouTube or Kick) and paste the link. Same link twice is refused,
   `share_per_day` posts per 24 h, live once per `live_cooldown_hours`. Every share is logged for staff.
-- Points: a posted video/post = the `video` rule (once per link). Going live gives no points.
 - On the 1st of each month: "Top creators" in #socials (most posts last month).
 Settings: config/bot.yaml `creators:`.
 """
@@ -23,10 +22,9 @@ import aiohttp
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, db, points, ui
-from ..core import cfg, channel, guarded, http, is_staff, log, log_staff, role
-from .duty import page_view
-from .events import PlanEventButton
+from .. import cards, crew, db, ui
+from ..core import cfg, channel, guarded, http, log, log_staff, role
+from . import hq as hqmod
 
 db.conn().executescript("""
 CREATE TABLE IF NOT EXISTS creators (user_id INTEGER PRIMARY KEY, yt_id TEXT NOT NULL, name TEXT NOT NULL,
@@ -182,8 +180,9 @@ async def resolve(text: str) -> str | None:
 def can_link(member: discord.abc.User) -> bool:
     if not isinstance(member, discord.Member):
         return False
-    star = role(member.guild, "star_program")
-    return is_staff(member) or points.is_lead(member) or points.dept_of(member) == "pr" or bool(star and star in member.roles)
+    star, s = role(member.guild, "star_program"), crew.get(member.id)
+    return bool(star and star in member.roles) or hqmod.is_boss(member.id) or bool(
+        s and s.status == "active" and (s.team == "media" or s.rank in ("head", "ops")))
 
 
 def links_of(user_id: int) -> dict[str, str]:
@@ -191,12 +190,12 @@ def links_of(user_id: int) -> dict[str, str]:
 
 
 def creator_lines() -> list[str]:
-    """'@name · YouTube, TikTok' per creator, for the card."""
+    """'@name: YouTube, TikTok' per creator, for the card."""
     by: dict[int, list[str]] = {}
     for r in db.q("SELECT user_id, platform FROM creator_links"):
         by.setdefault(r["user_id"], []).append(r["platform"])
     order = list(PLATFORMS)
-    return [f"<@{uid}> · " + ", ".join(pname(p) for p in sorted(ps, key=lambda k: order.index(k) if k in order else 99))
+    return [f"<@{uid}>: " + ", ".join(pname(p) for p in sorted(ps, key=lambda k: order.index(k) if k in order else 99))
             for uid, ps in by.items()][:20]
 
 
@@ -290,7 +289,7 @@ class LinkButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         if not can_link(interaction.user):
-            return await interaction.response.send_message("This is for the PR team and Star Program creators.",
+            return await interaction.response.send_message("This is for our partner creators.",
                                                            ephemeral=True)
         await interaction.response.send_modal(LinkModal(links_of(interaction.user.id)))
 
@@ -339,7 +338,6 @@ class ShareModal(discord.ui.Modal, title="Share a post"):
         if vid:
             db.run("INSERT OR REPLACE INTO yt_seen(video_id, user_id, at, title, posted) VALUES(?, ?, ?, ?, 1)",
                    vid, u.id, db.now(), note[:200])
-        points.award(u, "video", f"post:{key}", note=(note or pname(kind))[:80])
         await interaction.followup.send(f"Shared in {out.mention}. Thanks!", ephemeral=True)
         await log_staff(interaction.guild, f"{u.mention} shared a {pname(kind)} post in {out.mention}: {msg.jump_url}",
                         kind="Members", event="creator_post")
@@ -387,7 +385,7 @@ class ShareButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         if not can_link(interaction.user):
-            return await interaction.response.send_message("This is for the PR team and Star Program creators.",
+            return await interaction.response.send_message("This is for our partner creators.",
                                                            ephemeral=True)
         await interaction.response.send_modal(ShareModal())
 
@@ -398,18 +396,10 @@ class LiveButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         if not can_link(interaction.user):
-            return await interaction.response.send_message("This is for the PR team and Star Program creators.",
+            return await interaction.response.send_message("This is for our partner creators.",
                                                            ephemeral=True)
         have = links_of(interaction.user.id)
         await interaction.response.send_modal(LiveModal(next((have[k] for k in LIVE_ON if k in have), "")))
-
-
-class GuideButton(discord.ui.Button):
-    def __init__(self):
-        super().__init__(label="How this works", style=discord.ButtonStyle.secondary, custom_id="asbot:creator:guide")
-
-    async def callback(self, interaction: discord.Interaction):
-        await interaction.response.send_message(view=page_view("pr"), ephemeral=True)
 
 
 class CreatorsCard(cards.CardView):
@@ -417,20 +407,13 @@ class CreatorsCard(cards.CardView):
 
     def __init__(self, linked: list[str] | None = None):
         super().__init__(cards.container(
-            cards.title("Creators and events", "Videos, clips, streams and events that bring players in."),
-            cards.divider(),
-            cards.section("Your content", "Press **Link my channels** once: YouTube, TikTok, Twitch, Kick, "
-                                          "Instagram or X.\nNew YouTube videos about the game post themselves "
-                                          "in #socials. For anything else press **Share a post**, or **Going live** "
-                                          "when you stream."),
+            cards.title("Your videos and streams", "Press **Link my channels** once. New YouTube videos about the game then "
+                                                   "go in #socials by themselves."),
             cards.row(LinkButton(), ShareButton(), LiveButton()),
+            cards.small("**Share a post** is for everything else, like a TikTok or a clip.\n"
+                        "**Going live** tells everyone in #socials."),
             cards.divider(),
-            cards.section("Events", "Plan an event and the bot does the rest: the Discord event, the post, a "
-                                    "reminder an hour before and a screenshot thread afterwards."),
-            cards.row(PlanEventButton(), GuideButton()),
-            cards.divider(),
-            cards.small("Creators: " + (" · ".join(linked) if linked else "nobody linked yet")) if linked is not None
-            else None))
+            cards.section("Who is linked", "\n".join(linked) if linked else "Nobody yet.") if linked is not None else None))
 
 
 class Creators(commands.Cog):
@@ -487,9 +470,6 @@ class Creators(commands.Cog):
                            "VALUES(?, ?, 'youtube', 'post', ?)", key, c["user_id"], db.now())
                 except discord.HTTPException as e:
                     log.warning("creator post: %s", e)
-                m = g.get_member(c["user_id"])
-                if m:
-                    points.award(m, "video", f"yt:{v['id']}", note=v["title"][:80])
             await asyncio.sleep(1)
         await self.monthly(g, out)
 
@@ -511,7 +491,7 @@ class Creators(commands.Cog):
                     "GROUP BY user_id ORDER BY n DESC LIMIT 3", start.timestamp(), end.timestamp())
         if not rows:
             return
-        lines = "\n".join(f"**{i}.** <@{r['user_id']}> · {r['n']} post{'s' if r['n'] != 1 else ''}"
+        lines = "\n".join(f"**{i}.** <@{r['user_id']}>, {r['n']} post{'s' if r['n'] != 1 else ''}"
                           for i, r in enumerate(rows, 1))
         try:
             await out.send(view=cards.CardView(cards.container(

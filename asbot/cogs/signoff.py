@@ -86,9 +86,9 @@ class BackModal(discord.ui.Modal):
         super().__init__(title=k.no[:45], timeout=900)
         self.cog, self.sid = cog, r["id"]
         self.why = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=5, max_length=400,
-                                        placeholder="Like: which phone did you use? Add one line.")
-        self.add_item(discord.ui.Label(text="What should they change?", description="One kind, clear line. They read it.",
-                                       component=self.why))
+                                        placeholder="Like: the answer about refunds is old" if r["kind"] == "update" else
+                                        "Like: which phone did you use? Add one line.")
+        self.add_item(discord.ui.Label(text=k.ask, description=k.hint, component=self.why))
         self.fake = None
         if r["kind"] in VOID_OK:
             self.fake = discord.ui.Checkbox()
@@ -137,8 +137,8 @@ class Signing(commands.Cog):
             about = f"\nAbout {names.who(a['about'])}" if a["about"] and a["about"] != a["maker"] else ""
             parts.append(cards.text(f"**{a['title']}**\nFrom {maker}{about}" + (f"\n{a['body']}" if a["body"] else "")))
             parts.append(cards.small(k.look) if k.look else None)
-            btns = [SignButton("ok", a["id"]), SignButton("no", a["id"])]
-            if a["kind"] not in ("paused", "look", "watch", "step", "ready"):
+            btns = [SignButton("ok", a["id"])] + ([SignButton("no", a["id"])] if k.no else [])
+            if a["kind"] not in ("paused", "look", "watch", "step", "ready", "update", "access", "trouble", "trouble_over"):
                 btns.append(SignButton("else", a["id"]))
             if a["link"]:
                 btns.append(discord.ui.Button(label="Open it", url=a["link"]))
@@ -162,7 +162,7 @@ class Signing(commands.Cog):
         r = signoff.get(sid)
         why = signoff.block(r, it.user.id)
         if why:
-            return await it.response.send_message(why, ephemeral=True)
+            return await cards.show(it, cards.note("Not for you", why))
         await cards.show(it, self.card(it.user.id, [r], "", max(0, len(signoff.queue(it.user.id)) - 1)))
 
     async def open(self, it: discord.Interaction, notice: str = "") -> None:
@@ -191,6 +191,9 @@ class Signing(commands.Cog):
             return await self.send_back(it, sid, "")
         if act == "ok" and r["kind"] == "bug_real":
             return await it.response.send_modal(BadModal(self, r))
+        if act == "ok" and r["kind"] == "trouble":
+            from .radar import TroubleModal
+            return await it.response.send_modal(TroubleModal(self, r))
         if act == "else":
             err = signoff.pass_on(sid, it.user.id)
             return await self.open(it, err or "OK, someone else gets it.")
@@ -209,7 +212,7 @@ class Signing(commands.Cog):
             return await self.open(it, err)
         r = signoff.get(sid)
         said = await self.effect("back", r, it.user.id, reason)
-        if r["kind"] in signoff.AGAIN or r["kind"] == "look":
+        if r["maker"] and (r["kind"] in signoff.AGAIN or not self.has("back", r["kind"])):
             await self.tell_back(r, it.user.id, reason)
         await self.open(it, said or ("Sent back. They know why." if reason else "OK."))
 
@@ -226,6 +229,9 @@ class Signing(commands.Cog):
         if signoff.KINDS[r["kind"]].tell and r["maker"]:
             await self.dm(r["maker"], "Signed", f"**{r['title']}**\n{names.who(by)} said yes.")
         return said
+
+    def has(self, what: str, kind: str) -> bool:
+        return any(hasattr(c, f"{what}_{kind}") for c in self.bot.cogs.values())
 
     async def effect(self, what: str, r, by: int, *more) -> str | None:
         for cog in list(self.bot.cogs.values()):
@@ -248,9 +254,10 @@ class Signing(commands.Cog):
 
     async def tell_back(self, r, by: int, reason: str) -> None:
         from .desk import GoButton
+        again = r["kind"] in signoff.AGAIN
         await self.dm(r["maker"], "Sent back", f"**{r['title']}**\n{quote(reason)}\n{names.who(by)} looked at it."
                       + ("" if r["kind"] == "look" else " Fix it and hand it in again."),
-                      None if r["kind"] == "look" else GoButton("again", r["id"], label="Do it again"))
+                      GoButton("again", r["id"], label="Do it again") if again else None)
 
     async def remind(self, now: float | None = None) -> int:
         """One DM for everything that waits for someone, not one per thing."""

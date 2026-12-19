@@ -488,6 +488,42 @@ def tower_status(s: TowerState, sample: bool = False) -> bytes:
     return c.gif(frames=24, ms=110)                              # a full turn of the beam in about 2.6 seconds
 
 
+# ---------------------------------------------------------------- the next update (#next-update)
+@dataclass
+class UpdateRow:
+    name: str                           # "Quality Assurance"
+    team: str
+    state: str                          # signed / notyet / waits / closed
+    word: str                           # "Ready", "Not yet", "Waits"
+    line: str                           # "6 of 9 are tested", "Signed by Velar"
+
+
+UPD_COL = {"signed": GREEN, "notyet": ORANGE, "waits": INK, "closed": DIM}
+
+
+def update_board(ready: int, rows: list[UpdateRow]) -> bytes:
+    """What is ready for the next update, and a green tick for every department that says its part is done."""
+    row_h = 92
+    c = Canvas(92 + row_h * len(rows) + 14, DESK_W)
+    label = f"{ready} thing{'' if ready == 1 else 's'} ready"
+    c.text(PAD, 48, "NEXT UPDATE", "label", 22, INK)
+    c.text(c.w - PAD, 48, label, "num", 24, INK if ready else MUTED, anchor="rm")
+    c.pulse(c.w - PAD - c.tw(label, "num", 24) - 20, 48, 6, GREEN)
+    y = 92
+    for r in rows:
+        col = UPD_COL.get(r.state, INK)
+        c.rect(PAD - 12, y, c.w - 2 * PAD + 24, row_h - 12, fill=PANEL, r=14)
+        _tick(c, PAD + 24, y + 40, 19, r.state == "signed", GREEN)
+        wide = c.tw(r.word, "num", 25) if r.word else 0
+        room = c.w - 2 * PAD - 64 - wide - 24
+        c.text(PAD + 64, y + 28, c.fit(r.name, "num", 25, room), "num", 25, DIM if r.state == "closed" else INK)
+        c.text(PAD + 64, y + 58, c.fit(r.line, "text", 21, room), "text", 21, MUTED)
+        if r.word:
+            c.text(c.w - PAD, y + 40, r.word, "num", 25, col, anchor="rm")
+        y += row_h
+    return c.gif()
+
+
 # ---------------------------------------------------------------- Dev board (#dev-desk)
 @dataclass
 class DevCard:

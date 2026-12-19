@@ -36,6 +36,8 @@ class Kind:
     ask_why: bool = True           # sending it back needs one line
     up: tuple = (0, 24, 72)        # after how many hours it goes to a Senior, the Head, Kian and Dalz
     tell: bool = False             # the maker gets a DM when it is signed (they have to do something next)
+    ask: str = "What should they change?"                       # the question when it goes back
+    hint: str = "One kind, clear line. They read it."
 
 
 KINDS: dict[str, Kind] = {
@@ -52,11 +54,15 @@ KINDS: dict[str, Kind] = {
                      "Ask for more", player=True),
     "unban": Kind("A player wants to come back", "boss", "Read what they did and what they say now.", "Unban",
                   "Not now", player=True),
+    "trouble": Kind("Is something broken?", "senior", "Try it in the game, or ask a tester.", "It's real", "False alarm",
+                    player=True, ask_why=False, up=(0, 2, 8)),
+    "trouble_over": Kind("Is it fixed now?", "senior", "Try it in the game.", "It's fixed", "Not yet", ask_why=False),
     # Media & Communications
     "news": Kind("Patch notes", look="Only things that are signed as fixed. Clear for a new player?"),
     "post": Kind("A post, clip or picture", look="Only things players already have. No dates."),
     "partner": Kind("A creator or partner", "head", "Real comments? Safe for young players?", tell=True),
     "ping": Kind("A message that pings everyone", "head", "Is it worth a ping for everyone?", tell=True),
+    "event": Kind("An event", look="Is the time good? Is it clear what happens? Can everybody join?"),
     # a Trainee's first tasks and their training
     "task": Kind("A Trainee's task", "buddy", "Read it. Say what was good first, then one thing to do better.", "Good"),
     "watch": Kind("They watched you", "buddy", "Did they really watch you do this task?", "Yes", "Not yet",
@@ -64,7 +70,11 @@ KINDS: dict[str, Kind] = {
     "step": Kind("A training step", "buddy", "Did they really do this one?", "Yes", "Not yet"),
     "ready": Kind("Is your Trainee ready?", "buddy", "Can they do the job alone now?", "Ready", "Needs more time",
                   ask_why=False),
+    # the next update (asbot/nextupdate.py): a department says if its part is ready
+    "update": Kind("Is your part ready?", "head", "It never stops an update. It shows who is ready.", no="Not yet",
+                   up=(0, 72, 240), ask="What is missing?", hint="One line. It shows on the card, and later it is a task."),
     # people
+    "access": Kind("The test game", "boss", "Do it in the Roblox group, then press **Done**.", "Done", "", ask_why=False),
     "step_two": Kind("A Trainee is ready", "head", "Their list is done and their buddy says ready."),
     "new_senior": Kind("Someone wants to be Senior", "boss", "Kind, careful and fair? Then yes.", no="Not yet"),
     "new_head": Kind("A new Head", "boss", "Two names here too: one of you picks, the other signs."),

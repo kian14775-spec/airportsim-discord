@@ -69,11 +69,6 @@ def roll_view(r) -> cards.CardView:
         cards.small("It counts as a task when you were here and tested or reported something.")))
 
 
-def _help(topic: str):
-    from .desk import HelpButton
-    return HelpButton(topic)
-
-
 RESULT = {"pass": "it works", "fail": "still broken", "tested": "tested, a Senior signs it", "wait": "not tested"}
 
 

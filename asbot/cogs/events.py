@@ -1,8 +1,8 @@
-"""Event engine: "Plan an event" (creators-room card, /staff) -> a real Discord event with a cover,
-a post in #announcements, a reminder in #general an hour before, the event started and ended on time,
-then a "share your screenshots" post in #media. The host earns points when enough people were interested.
-Times are typed in UTC ("2026-11-20 18:00", "tomorrow 18:00", "in 2h"); the preview shows them in
-everyone's own time before anything is made. Settings: config/bot.yaml `events:`.
+"""Events: Media & Communications plans one (My Desk, More, **Plan an event**), a Senior signs it, the bot does the rest: a
+real Discord event with a cover, a post in #announcements, a reminder in #general an hour before, the start, the end and
+a post for pictures in #media. Kian, Dalz and the Heads don't need a second name.
+Times are typed in UTC ("2026-11-20 18:00", "tomorrow 18:00", "in 2h"); the card shows them in everyone's own time
+before anything is made. Settings: config/bot.yaml `events:`.
 """
 from __future__ import annotations
 
@@ -12,15 +12,17 @@ import re
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, db, points, ui
+from .. import cards, crew, db, names, signoff
 from ..cards import BANNERS
-from ..core import cfg, channel, guarded, is_staff, log, log_staff, role
+from ..core import cfg, channel, guarded, log, log_staff, role
+from . import hq as hqmod
 
 db.conn().executescript("""
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER, host_id INTEGER NOT NULL,
     title TEXT NOT NULL, start REAL NOT NULL, end REAL NOT NULL, state TEXT NOT NULL DEFAULT 'planned',
     reminded INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
 """)
+SOON_MIN = 10           # an event starts at least this many minutes from now
 IN = re.compile(r"^in\s+(?:(\d+)\s*h(?:ours?)?)?\s*(?:(\d+)\s*m(?:in(?:utes?)?)?)?$")
 CLOCK = re.compile(r"^(?:(today|tomorrow)\s+)?(\d{1,2})[:.h](\d{2})$")
 FULL = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})[ t]+(\d{1,2})[:.](\d{2})$")
@@ -56,114 +58,96 @@ def parse_when(text: str, now: dt.datetime) -> dt.datetime | None:
     return None
 
 
-def can_host(member: discord.abc.User) -> bool:
-    if not isinstance(member, discord.Member):
-        return False
-    return is_staff(member) or points.is_lead(member) or points.dept_of(member) in settings().get("hosts", ["pr"])
+def may_alone(uid: int) -> bool:
+    """Kian, Dalz and the Heads plan an event alone. All others get a Senior's name first."""
+    s = crew.get(uid)
+    return hqmod.is_boss(uid) or bool(s and s.status == "active" and s.rank in ("head", "ops"))
+
+
+def can_host(user: discord.abc.User) -> bool:
+    """Media & Communications plans the events. Kian, Dalz and the Heads can too."""
+    s = crew.get(user.id)
+    return may_alone(user.id) or bool(s and s.status == "active" and s.team == "media")
 
 
 def event_url(guild_id: int, event_id: int) -> str:
     return f"https://discord.com/events/{guild_id}/{event_id}"
 
 
+def lines_of(plan: dict) -> str:
+    at = int(plan["start"])
+    return f"<t:{at}:F>\n<t:{at}:R>\n{plan['mins']} minutes" + (f"\n\n{plan['about']}" if plan["about"] else "")
+
+
 class PlanModal(discord.ui.Modal, title="Plan an event"):
-    name = discord.ui.TextInput(label="Name", max_length=100, placeholder="Rush hour at the airport")
-    when = discord.ui.TextInput(label="Start, in UTC", max_length=40,
-                                placeholder="tomorrow 18:00  ·  2026-11-20 18:00  ·  in 2h")
-    length = discord.ui.TextInput(label="How long? (minutes)", max_length=3, default="60")
-    about = discord.ui.TextInput(label="What happens? (optional)", style=discord.TextStyle.paragraph,
-                                 max_length=800, required=False,
-                                 placeholder="Join the group flight from the main airport. Bring your best livery!")
+    def __init__(self):
+        super().__init__(timeout=1800)
+        self.name = discord.ui.TextInput(max_length=100, placeholder="Rush hour at the airport")
+        self.when = discord.ui.TextInput(max_length=40, placeholder="tomorrow 18:00")
+        self.length = discord.ui.TextInput(max_length=3, default="60")
+        self.about = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=800, required=False,
+                                          placeholder="Join the group flight from the main airport. Bring your best livery!")
+        self.add_item(discord.ui.Label(text="Name", component=self.name))
+        self.add_item(discord.ui.Label(text="When does it start? (UTC)", component=self.when,
+                                       description="Like: tomorrow 18:00, or 2026-11-20 18:00, or in 2h"))
+        self.add_item(discord.ui.Label(text="How many minutes?", component=self.length))
+        self.add_item(discord.ui.Label(text="What happens?", component=self.about, description="You can leave this empty."))
 
     async def on_submit(self, interaction: discord.Interaction):
         now = discord.utils.utcnow()
-        start = parse_when(self.when.value, now)
+        start = parse_when(str(self.when), now)
         try:
-            mins = int(self.length.value.strip())
+            mins = int(str(self.length).strip())
         except ValueError:
             mins = 0
+        wrong = None
         if start is None:
-            return await interaction.response.send_message(
-                "I couldn't read that time. Try `tomorrow 18:00`, `2026-11-20 18:00` or `in 2h` (UTC).", ephemeral=True)
-        if start < now + dt.timedelta(minutes=10):
-            return await interaction.response.send_message("Pick a start at least 10 minutes from now.", ephemeral=True)
-        if not 10 <= mins <= 600:
-            return await interaction.response.send_message("Length: between 10 and 600 minutes.", ephemeral=True)
-        plan = dict(name=self.name.value.strip(), start=start.timestamp(), mins=mins, about=self.about.value.strip())
-        view = cards.CardView(cards.container(
-            cards.title(plan["name"], f"Starts <t:{int(plan['start'])}:F> (that's your own time) · "
-                                      f"<t:{int(plan['start'])}:R> · {mins} min"),
-            cards.text(plan["about"] or "-# No details."),
-            cards.small("Wrong time? Cancel and plan it again. The time you type is UTC."),
-            cards.row(CreateButton(plan), CancelButton()), accent=ui.BRAND), timeout=900)
-        await interaction.response.send_message(view=view, ephemeral=True)
+            wrong = ("The bot can't read that time", "Try `tomorrow 18:00`, `2026-11-20 18:00` or `in 2h`. It is UTC.")
+        elif start < now + dt.timedelta(minutes=SOON_MIN):
+            wrong = ("That is too soon", f"Pick a start at least {SOON_MIN} minutes from now.")
+        elif not 10 <= mins <= 600:
+            wrong = ("How long?", "Between 10 and 600 minutes.")
+        if wrong:
+            return await cards.show(interaction, cards.note(*wrong, again()))
+        plan = dict(name=str(self.name).strip(), start=start.timestamp(), mins=mins, about=str(self.about).strip())
+        alone = may_alone(interaction.user.id)
+        await cards.show(interaction, cards.CardView(cards.container(
+            cards.title(plan["name"], lines_of(plan)),
+            cards.small("This is the time where you are. Wrong? Plan it again."
+                        + ("" if alone else "\nA Senior signs it first, then the bot makes the event.")),
+            cards.row(MakeButton(plan, alone), again())), timeout=900))
 
 
-class CancelButton(discord.ui.Button):
-    def __init__(self):
-        super().__init__(label="Cancel", style=discord.ButtonStyle.secondary)
-
-    async def callback(self, interaction: discord.Interaction):
-        await interaction.response.edit_message(view=cards.CardView(cards.container(cards.text("Cancelled."))))
+def again() -> discord.ui.Item:
+    from .desk import GoButton
+    return GoButton("event", label="Plan it again")
 
 
-class CreateButton(discord.ui.Button):
-    def __init__(self, plan: dict):
-        super().__init__(label="Create the event", style=discord.ButtonStyle.success)
-        self.plan = plan
-
-    async def callback(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        g, p, host = interaction.guild, self.plan, interaction.user
-        s = settings()
-        start = dt.datetime.fromtimestamp(p["start"], dt.timezone.utc)
-        end = start + dt.timedelta(minutes=p["mins"])
-        link = cfg()["game"].get("link", "")
-        cover = BANNERS / f"{s.get('banner', 'welcome')}.png"
-        try:
-            ev = await g.create_scheduled_event(
-                name=p["name"], start_time=start, end_time=end, entity_type=discord.EntityType.external,
-                privacy_level=discord.PrivacyLevel.guild_only, location=s.get("location", "Airport Simulator")[:100],
-                description=((p["about"] + "\n\n") if p["about"] else "") + f"Hosted by {host.display_name}. {link}"[:1000],
-                image=cover.read_bytes() if cover.exists() else discord.utils.MISSING,
-                reason=f"Planned by {host}")
-        except discord.HTTPException as e:
-            log.warning("event create: %s", e)
-            return await interaction.followup.send("Discord said no to the event"
-                                                   + (": I need the **Manage Events** permission." if e.status == 403
-                                                      else f" ({e.text or e.status})."), ephemeral=True)
-        db.run("INSERT INTO events(event_id, host_id, title, start, end, created) VALUES(?, ?, ?, ?, ?, ?)",
-               ev.id, host.id, p["name"], start.timestamp(), end.timestamp(), db.now())
-        url = event_url(g.id, ev.id)
-        out = channel(g, s.get("announce_channel", "announcements"))
-        ping = role(g, s["announce_ping"]) if s.get("announce_ping") else None
-        if out:
-            try:
-                await out.send(ping.mention if ping else None, view=cards.CardView(cards.container(
-                    cards.title(p["name"], f"<t:{int(p['start'])}:F> · <t:{int(p['start'])}:R> · hosted by {host.mention}"),
-                    cards.text(p["about"] or "Join us in game!"),
-                    cards.small("Press Interested on the event and Discord reminds you when it starts."),
-                    cards.row(discord.ui.Button(label="See the event", url=url)), accent=ui.BRAND)),
-                    allowed_mentions=discord.AllowedMentions(roles=bool(ping)))
-            except discord.HTTPException as e:
-                log.warning("event announce: %s", e)
-        await interaction.edit_original_response(view=cards.CardView(cards.container(
-            cards.text(f"**{p['name']}** is planned.\nI'll remind #general an hour before, start and end it on time, "
-                       "and ask for screenshots afterwards."),
-            cards.row(discord.ui.Button(label="See the event", url=url)), accent=ui.GOOD)))
-        await log_staff(g, f"Event planned by {host.mention}: **{p['name']}** <t:{int(p['start'])}:f>", kind="Server",
-                        event="event_planned")
+def back() -> discord.ui.Item:
+    from .desk import GoButton
+    return GoButton("desk", label="Back to my desk")
 
 
-class PlanEventButton(discord.ui.Button):
-    def __init__(self, persistent: bool = True):
-        super().__init__(label="Plan an event", style=discord.ButtonStyle.primary,
-                         custom_id="asbot:event:plan" if persistent else None)
+class MakeButton(discord.ui.Button):
+    def __init__(self, plan: dict, alone: bool):
+        super().__init__(label="Make the event" if alone else "Hand it in", style=discord.ButtonStyle.primary)
+        self.plan, self.alone, self.done = plan, alone, False
 
     async def callback(self, interaction: discord.Interaction):
-        if not can_host(interaction.user):
-            return await interaction.response.send_message("Events are planned by the PR team and staff.", ephemeral=True)
-        await interaction.response.send_modal(PlanModal())
+        if self.done:                       # a second click does nothing
+            return await interaction.response.defer()
+        self.done = True
+        u, p = interaction.user, self.plan
+        if not self.alone:
+            signoff.add("event", f"event:{u.id}:{int(db.now())}", u.id, p["name"], lines_of(p), team="media", extra=p)
+            return await cards.show(interaction, cards.note("Handed in", "The bot makes the event when it's signed. You get a message.", back()))
+        await cards.wait(interaction)
+        url, why = await interaction.client.get_cog("Events").make(p, u.id)
+        await cards.show(interaction, cards.note("It's planned" if url else "It didn't work", MADE if url else why,
+                                                 *([discord.ui.Button(label="See the event", url=url)] if url else []), back()))
+
+
+MADE = "The bot reminds everyone an hour before, starts it, ends it and asks for pictures after."
 
 
 class Events(commands.Cog):
@@ -177,6 +161,63 @@ class Events(commands.Cog):
     @property
     def guild(self) -> discord.Guild | None:
         return self.bot.get_guild(self.bot.guild_id)
+
+    async def go_event(self, it: discord.Interaction, arg: str = "-") -> None:
+        """My Desk, More, Plan an event."""
+        if not can_host(it.user):
+            return await cards.show(it, cards.note("Not for you", "Media & Communications plans the events."))
+        await it.response.send_modal(PlanModal())
+
+    async def make(self, p: dict, host_id: int) -> tuple[str | None, str]:
+        """Make the Discord event and the post in the main server. Returns (its link or None, why not)."""
+        g, s = self.guild, settings()
+        if g is None:
+            return None, "The bot can't see the main server."
+        start = dt.datetime.fromtimestamp(p["start"], dt.timezone.utc)
+        if start < discord.utils.utcnow() + dt.timedelta(minutes=1):
+            return None, "The start is over already. Plan it again with a new time."
+        end = start + dt.timedelta(minutes=p["mins"])
+        host = names.who(host_id, link=False)
+        link = cfg()["game"].get("link", "")
+        cover = BANNERS / f"{s.get('banner', 'welcome')}.png"
+        try:
+            ev = await g.create_scheduled_event(
+                name=p["name"], start_time=start, end_time=end, entity_type=discord.EntityType.external,
+                privacy_level=discord.PrivacyLevel.guild_only, location=s.get("location", "Airport Simulator")[:100],
+                description=((p["about"] + "\n\n") if p["about"] else "") + f"Hosted by {host}. {link}"[:1000],
+                image=cover.read_bytes() if cover.exists() else discord.utils.MISSING,
+                reason=f"Planned by {host}")
+        except discord.HTTPException as e:
+            log.warning("event create: %s", e)
+            return None, "The bot needs the permission **Manage Events**." if e.status == 403 else f"Discord said no: {e.text or e.status}"
+        db.run("INSERT INTO events(event_id, host_id, title, start, end, created) VALUES(?, ?, ?, ?, ?, ?)",
+               ev.id, host_id, p["name"], start.timestamp(), end.timestamp(), db.now())
+        url = event_url(g.id, ev.id)
+        out = channel(g, s.get("announce_channel", "announcements"))
+        ping = role(g, s["announce_ping"]) if s.get("announce_ping") else None
+        if out:
+            try:
+                await out.send(ping.mention if ping else None, view=cards.CardView(cards.container(
+                    cards.title(p["name"], f"<t:{int(p['start'])}:F>\n<t:{int(p['start'])}:R>\nHosted by <@{host_id}>"),
+                    cards.text(p["about"] or "Join us in the game!"),
+                    cards.small("Press Interested on the event and Discord reminds you when it starts."),
+                    cards.row(discord.ui.Button(label="See the event", url=url)))),
+                    allowed_mentions=discord.AllowedMentions(roles=bool(ping), users=False))
+            except discord.HTTPException as e:
+                log.warning("event announce: %s", e)
+        await log_staff(g, f"Event planned by <@{host_id}>: **{p['name']}** <t:{int(p['start'])}:f>", kind="Server",
+                        event="event_planned")
+        return url, ""
+
+    async def signed_event(self, row, by: int) -> str | None:
+        url, why = await self.make(signoff.data(row), row["maker"])
+        hq = self.bot.get_cog("HQ")
+        if hq is not None:
+            await hq.dm(row["maker"], view=cards.note(
+                "Your event is planned" if url else "Your event isn't planned",
+                f"**{row['title']}**\n" + (f"{names.who(by)} said yes.\n{MADE}\nBe there 10 minutes early." if url else why),
+                *([discord.ui.Button(label="See the event", url=url)] if url else [])))
+        return "The event is made." if url else f"Signed, but the bot couldn't make it. {why}"
 
     async def _event(self, g: discord.Guild, eid: int) -> discord.ScheduledEvent | None:
         try:
@@ -212,8 +253,8 @@ class Events(commands.Cog):
                             await chat.send(view=cards.CardView(cards.container(
                                 cards.text(f"**Starting <t:{int(row['start'])}:R>: {row['title']}**, hosted by "
                                            f"<@{row['host_id']}>."),
-                                cards.row(discord.ui.Button(label="I'm interested", url=event_url(g.id, ev.id))),
-                                accent=ui.BRAND)), allowed_mentions=discord.AllowedMentions.none())
+                                cards.row(discord.ui.Button(label="I'm interested", url=event_url(g.id, ev.id))))),
+                                allowed_mentions=discord.AllowedMentions.none())
                         except discord.HTTPException as e:
                             log.warning("event reminder: %s", e)
                 if now >= row["start"]:
@@ -242,23 +283,15 @@ class Events(commands.Cog):
             try:
                 await out.send(view=cards.CardView(cards.container(
                     cards.text(f"**How was {row['title']}?** Share your screenshots and clips from the event here."),
-                    cards.small(f"Thanks to <@{row['host_id']}> for hosting."), accent=ui.BRAND)),
+                    cards.small(f"Thanks to <@{row['host_id']}> for hosting."))),
                     allowed_mentions=discord.AllowedMentions.none())
             except discord.HTTPException as e:
                 log.warning("event recap: %s", e)
-        host = g.get_member(row["host_id"])
-        need = int(settings().get("min_interested_for_points", 3))
-        got = points.award(host, "event_hosted", f"event:{row['id']}", note=row["title"][:80]) \
-            if host and interested >= need else 0
-        if host:
-            try:
-                await host.send(view=cards.CardView(cards.container(
-                    cards.title("Thanks for hosting!", f"**{row['title']}** is over. {interested} people were interested."
-                                + (f" +{got} points." if got else
-                                   f" Events with {need}+ interested people give points.")),
-                    accent=ui.GOOD)))
-            except discord.HTTPException:
-                pass
+        hq = self.bot.get_cog("HQ")
+        crew.work(row["host_id"], "event", f"event:{row['id']}")
+        if hq is not None:
+            await hq.dm(row["host_id"], view=cards.note(
+                "Thanks for hosting", f"**{row['title']}** is over.\n{interested} {'person was' if interested == 1 else 'people were'} interested."))
 
 
 async def setup(bot):

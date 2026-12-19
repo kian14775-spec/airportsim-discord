@@ -50,7 +50,7 @@ def panel(team: str, note: str = "") -> cards.CardView:
     rows = [cards.pick(f"**{name}**\n{state(team, key)}", go("edit", f"{team}.{key}", label="Change"))
             for key, name in teamset.SECTIONS.items()]
     return cards.CardView(cards.container(
-        cards.text(note) if note else None, cards.title(hqmod.teams().get(team, team)), *rows,
+        cards.text(note) if note else None, cards.title(crew.NAMES.get(team, team)), *rows,
         cards.row(go("was", team, label="What changed"), go("more", label="Back")),
         cards.small("Made a mistake? `/undo` works for 7 days.")), timeout=900)
 

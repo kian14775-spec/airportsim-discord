@@ -202,9 +202,12 @@ def pack_of(uid: int, pack: str) -> list:
 
 
 def free_for(uid: int, level: int) -> list:
-    """The fixes this person can take now: nobody else holds them, and they didn't say they can't test it."""
+    """The fixes this person can take now: nobody else holds them, they didn't say they can't test it, and they can open
+    the game it is in."""
+    from . import crew
+    inside = crew.in_test_game(uid)
     return [p for p in waiting() if p[0]["held_by"] in (None, uid) and uid not in dv.jl(p[0]["skipped"])
-            and block(p[1], uid, level) is None]
+            and (inside or where(p[1], p[0]) == "live game") and block(p[1], uid, level) is None]
 
 
 def take_pack(uid: int, level: int, only: int | None = None, session_id: int | None = None) -> list:

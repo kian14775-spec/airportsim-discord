@@ -139,7 +139,7 @@ async def run_action(interaction: discord.Interaction, aid: str) -> None:
     tk = _tk()
     act = (hc.get(aid) or {}).get("action")
     if act == "apply":
-        return await interaction.client.get_cog("Applications").start(interaction)
+        return await interaction.client.get_cog("Hiring").show_open(interaction)
     blocked = interaction.client.get_cog("Tickets").blocked_reason(interaction.user)
     if blocked:
         return await interaction.response.send_message(blocked, ephemeral=True)

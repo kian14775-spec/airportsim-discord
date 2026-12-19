@@ -1,9 +1,10 @@
-"""Incident radar: notices when several members hit the same problem and asks staff about it.
+"""The same problem, many players: the bot notices it and asks Player Support.
 
-3+ members with the same word in their ticket (or the same topic: Bug, Purchase) within an hour ->
-a card in #alerts. It's real -> the text goes on the support card (amber) and the Support Agent
-answers new tickets with it. Fixed -> the card goes back to normal and everyone involved gets a DM.
-Nothing reaches members until staff press It's real. Settings: `radar:` in config/bot.yaml.
+3 or more members with the same word in their ticket (or the same topic: Bug, Purchase) within an hour ->
+**Is something broken?** on the sign list of the Support Seniors. It's real -> their words go on the support card, and new
+tickets about it get that answer. From then on the bot asks once a day: is it fixed now? Yes = the card goes back to
+normal and everyone involved gets a DM. Players see nothing before somebody said it's real.
+Settings: `radar:` in config/bot.yaml.
 """
 from __future__ import annotations
 
@@ -12,10 +13,10 @@ import json
 import logging
 
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 
-from .. import db, faq, names
-from ..core import cfg, channel, is_staff, log_card, log_staff
+from .. import db, faq, signoff
+from ..core import cfg, guarded, log_staff
 
 log = logging.getLogger("asbot")
 
@@ -33,6 +34,7 @@ NOISE = {"game", "play", "playing", "played", "work", "working", "works", "issue
 TOPIC_NAMES = {"bug": "bugs", "purchase": "purchases"}
 MAX_DMS = 100
 LIST_TICKETS = 8
+ASK_AGAIN_H = 24        # "is it fixed now?" comes back once a day
 
 
 def settings() -> dict:
@@ -87,70 +89,45 @@ def incident(iid: int):
     return db.one("SELECT * FROM incidents WHERE id=?", iid)
 
 
-def card(inc) -> tuple[discord.Embed, discord.ui.View | None]:
+def words(inc) -> tuple[str, str]:
+    """(title, lines) for the person who looks at it."""
     ids = json.loads(inc["tickets"])
-    rows = [db.one("SELECT * FROM tickets WHERE id=?", i) for i in ids]
-    rows = [r for r in rows if r]
+    rows = [r for r in (db.one("SELECT * FROM tickets WHERE id=?", i) for i in ids) if r]
     people = len({r["user_id"] for r in rows})
-    mins = max(1, round((db.now() - min((r["created"] for r in rows), default=inc["opened"])) / 60))
-    lines = [f"**{len(rows)} tickets** from **{people} members**, first one {mins} min ago"
-             if inc["status"] in ("new", "real") else f"**{len(rows)} tickets** from **{people} members**"]
-    lines += [f"`{r['id']:04d}` " + (f"<#{r['thread_id']}>" if r["thread_id"] else "no post yet") for r in rows[-LIST_TICKETS:]]
-    if len(rows) > LIST_TICKETS:
-        lines.append(f"-# and {len(rows) - LIST_TICKETS} earlier")
-    who = f"<@{inc['by_id']}>" if inc["by_id"] else "staff"
-    head, tone = {
-        "new": (f"Possible incident: {inc['label']}", "wait"),
-        "real": (f"Incident: {inc['issue']}", "bad"),
-        "false": (f"False alarm: {inc['label']}", "quiet"),
-        "fixed": (f"Fixed: {inc['issue']}", "good"),
-    }[inc["status"]]
-    note = {"new": "Members see nothing until you press It's real.",
-            "real": f"On the support card, confirmed by {who}.",
-            "false": f"Dismissed by {who}.",
-            "fixed": f"Closed by {who}, members told."}[inc["status"]]
-    lines.append(f"-# {note}")
-    e = log_card(head, "\n".join(lines), tone=tone)
-    buttons = {"new": ("real", "false"), "real": ("fixed",)}.get(inc["status"], ())
-    view = None
-    if buttons:
-        view = discord.ui.View(timeout=None)
-        for act in buttons:
-            view.add_item(RadarButton(act, inc["id"]))
-    return e, view
+    kind, _, _ = inc["key"].partition(":")
+    lines = [f"{people} players wrote about it." if people != 1 else "1 player wrote about it.",
+             f"The word they all use: **{inc['label']}**" if kind == "word" else f"All of it is about **{inc['label']}**."]
+    lines += [f"<#{r['thread_id']}>" if r["thread_id"] else f"Ticket {r['id']:04d}" for r in rows[-LIST_TICKETS:]]
+    return inc["issue"] or inc["label"].capitalize(), "\n".join(lines)
 
 
 async def post_new(guild: discord.Guild, iid: int) -> None:
-    from .guard import alert_ping
-    e, view = card(incident(iid))
-    text, mentions = alert_ping(guild)
-    msg = await log_staff(guild, text, kind="Security", embed=e, view=view, allowed_mentions=mentions)
-    if msg:
-        db.run("UPDATE incidents SET message_id=? WHERE id=?", msg.id, iid)
+    """Ask a Senior of Player Support, and write one line in the log."""
+    ask(iid)
+    title, body = words(incident(iid))
+    await log_staff(guild, f"Is something broken?\n**{title}**\n{body}", kind="Server")
+
+
+def ask(iid: int) -> int:
+    title, body = words(incident(iid))
+    return signoff.add("trouble", f"trouble:{iid}", 0, title, body, team="support")
 
 
 async def refresh(guild: discord.Guild, iid: int) -> None:
-    inc = incident(iid)
-    ch = channel(guild, "log_security")
-    if not inc or not inc["message_id"] or ch is None:
-        return
-    e, view = card(inc)
-    await names.fill_embed(e)
-    try:
-        await ch.get_partial_message(inc["message_id"]).edit(embed=e, view=view)
-    except discord.HTTPException as err:
-        log.warning("radar card %s: %s", iid, err)
+    """One more ticket about it: the question that waits gets the new number."""
+    if signoff.open_for("trouble", f"trouble:{iid}") is not None:
+        ask(iid)
 
 
 async def note_ticket(guild: discord.Guild, tid: int, topic: str, user_id: int, text: str) -> None:
     """Called for every new ticket."""
     if topic in IGNORED_TOPICS:
         return
-    s, now, words = settings(), db.now(), words_of(text)
+    s, now, said = settings(), db.now(), words_of(text)
     since = now - s["open_hours"] * 3600   # older unconfirmed ones are stale; confirmed ones stay until Fixed
     live = db.q("SELECT * FROM incidents WHERE status='real' OR (status='new' AND opened>=?) ORDER BY id", since)
     for inc in live:
-        if matches(inc, topic, words, text):
+        if matches(inc, topic, said, text):
             ids = json.loads(inc["tickets"])
             if tid not in ids:
                 db.run("UPDATE incidents SET tickets=? WHERE id=?", json.dumps(ids + [tid]), inc["id"])
@@ -167,86 +144,112 @@ async def note_ticket(guild: discord.Guild, tid: int, topic: str, user_id: int, 
                                      key, label, now, json.dumps(ids)))
 
 
-class ConfirmModal(discord.ui.Modal, title="Confirm the incident"):
-    text = discord.ui.TextInput(label="What members see on the support card", max_length=120)
+class TroubleModal(discord.ui.Modal, title="It's real"):
+    """What players read about it."""
 
-    def __init__(self, iid: int, label: str):
-        super().__init__()
-        self.iid = iid
-        self.text.default = f"{label.capitalize()} problems"
+    def __init__(self, cog, r):
+        super().__init__(timeout=900)
+        self.cog, self.sid = cog, r["id"]
+        self.text = discord.ui.TextInput(max_length=120, min_length=4, default=f"{r['title']} problems"[:120])
+        self.add_item(discord.ui.Label(text="What do players read?", component=self.text,
+                                       description="A few plain words. They see it in #support."))
 
     async def on_submit(self, interaction: discord.Interaction):
+        signoff.set_data(self.sid, text=str(self.text).strip())
+        await self.cog.press(interaction, "yes", self.sid)
+
+
+class Radar(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        self.loop.start()
+
+    def cog_unload(self):
+        self.loop.cancel()
+
+    # ---------------------------------------------------------------- a Senior decided
+    async def signed_trouble(self, row, by: int) -> str | None:
         from .news import status
-        await interaction.response.defer(ephemeral=True)
-        text = str(self.text).strip()
-        if not db.changes("UPDATE incidents SET status='real', issue=?, by_id=? WHERE id=? AND status='new'",
-                          text, interaction.user.id, self.iid):   # someone confirmed it first: don't add it twice
-            return await interaction.followup.send("Someone already handled this.", ephemeral=True)
-        news = interaction.client.get_cog("News")
+        iid = int(row["ref"].split(":")[1])
+        text = signoff.data(row).get("text") or f"{row['title']} problems"
+        if not db.changes("UPDATE incidents SET status='real', issue=?, by_id=? WHERE id=? AND status='new'", text, by, iid):
+            return "Someone was faster."
+        news = self.bot.get_cog("News")
         await news.edit_status(add=text)
         if status()["state"] == "ok":
             await news.set_state("issues")
-        await refresh(interaction.guild, self.iid)
-        await interaction.followup.send("It's on the support card, and new tickets about it get told.", ephemeral=True)
+        return "Players see it in #support now. The bot asks you tomorrow if it's fixed."
 
+    async def back_trouble(self, row, by: int, reason: str) -> str | None:
+        db.changes("UPDATE incidents SET status='false', by_id=? WHERE id=? AND status='new'", by, int(row["ref"].split(":")[1]))
+        return "Good. Nothing changes for players."
 
-class RadarButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:radar:(?P<act>real|false|fixed):(?P<iid>\d+)"):
-    def __init__(self, act: str, iid: int):
-        label, style = {"real": ("It's real", discord.ButtonStyle.danger),
-                        "false": ("False alarm", discord.ButtonStyle.secondary),
-                        "fixed": ("Fixed", discord.ButtonStyle.success)}[act]
-        super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:radar:{act}:{iid}"))
-        self.act, self.iid = act, iid
+    async def signed_trouble_over(self, row, by: int) -> str | None:
+        inc = incident(int(row["ref"].split(":")[1]))
+        # status first, before any await: two presses must not write to everyone twice
+        if inc is None or not db.changes("UPDATE incidents SET status='fixed', by_id=? WHERE id=? AND status='real'", by, inc["id"]):
+            return "Someone was faster."
+        await self.calm(inc)
+        self.telling = asyncio.create_task(self.tell(inc))       # up to 100 DMs, one a second: nobody waits for it
+        return "Good news. Everyone who wrote about it gets a message."
 
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(match["act"], int(match["iid"]))
+    async def back_trouble_over(self, row, by: int, reason: str) -> str | None:
+        return "OK. The bot asks again tomorrow."
 
-    async def callback(self, interaction: discord.Interaction):
-        inc = incident(self.iid)
-        if not is_staff(interaction.user):
-            return await interaction.response.send_message("Staff only.", ephemeral=True)
-        was = "real" if self.act == "fixed" else "new"
-        if not inc or inc["status"] != was:
-            return await interaction.response.send_message("Someone already handled this.", ephemeral=True)
-        if self.act == "real":
-            return await interaction.response.send_modal(ConfirmModal(self.iid, inc["label"]))
-        # status first, before any await: a double-click on Fixed must not DM everyone twice
-        if not db.changes("UPDATE incidents SET status=?, by_id=? WHERE id=? AND status=?",
-                          self.act, interaction.user.id, self.iid, was):
-            return await interaction.response.send_message("Someone already handled this.", ephemeral=True)
-        await interaction.response.defer(ephemeral=True)
-        if self.act == "false":
-            await refresh(interaction.guild, self.iid)
-            return await interaction.followup.send("Dismissed.", ephemeral=True)
-        await refresh(interaction.guild, self.iid)
-        told = await close_out(interaction.client, inc)
-        await interaction.followup.send(f"Done. Support card updated, {told} members told.", ephemeral=True)
+    async def calm(self, inc) -> None:
+        """Take it off the support card."""
+        from .news import status
+        news = self.bot.get_cog("News")
+        await news.edit_status(remove=inc["issue"])
+        s = status()
+        if s["state"] == "issues" and not s["issues"]:
+            await news.set_state("ok")
 
+    async def tell(self, inc) -> int:
+        """A DM to everyone who wrote about it."""
+        ids = json.loads(inc["tickets"])
+        marks = ",".join("?" * len(ids))
+        users = [r["user_id"] for r in db.q(f"SELECT DISTINCT user_id FROM tickets WHERE id IN ({marks})", *ids)]
+        told = 0
+        for uid in users[:MAX_DMS]:
+            try:
+                user = self.bot.get_user(uid) or await self.bot.fetch_user(uid)
+                await user.send(f"Good news: **{inc['issue']}** is fixed. If you still see it, rejoin the game "
+                                "and tell us in your ticket.")
+                told += 1
+            except discord.HTTPException:
+                pass
+            await asyncio.sleep(1)
+        return told
 
-async def close_out(bot: commands.Bot, inc) -> int:
-    """Take it off the support card and DM everyone who raised it."""
-    from .news import status
-    news = bot.get_cog("News")
-    await news.edit_status(remove=inc["issue"])
-    s = status()
-    if s["state"] == "issues" and not s["issues"]:
-        await news.set_state("ok")
-    ids = json.loads(inc["tickets"])
-    marks = ",".join("?" * len(ids))
-    users = [r["user_id"] for r in db.q(f"SELECT DISTINCT user_id FROM tickets WHERE id IN ({marks})", *ids)]
-    told = 0
-    for uid in users[:MAX_DMS]:
-        try:
-            user = bot.get_user(uid) or await bot.fetch_user(uid)
-            await user.send(f"Good news: **{inc['issue']}** is fixed. If you still see it, rejoin the game "
-                            "and let us know in your ticket.")
-            told += 1
-        except discord.HTTPException:
-            pass
-        await asyncio.sleep(1)
-    return told
+    # ---------------------------------------------------------------- once a day: is it fixed now?
+    def ask_over(self, now: float | None = None, at_once: bool = False) -> list[int]:
+        now, out = now or db.now(), []
+        for inc in db.q("SELECT * FROM incidents WHERE status='real' ORDER BY id"):
+            ref = f"trouble_over:{inc['id']}"
+            before = signoff.last("trouble_over", ref) or signoff.last("trouble", f"trouble:{inc['id']}")
+            if before is not None and before["state"] == "waits":
+                continue
+            since = (before["done_at"] if before is not None else None) or inc["opened"]
+            if at_once or now - since >= ASK_AGAIN_H * 3600:
+                title, body = words(inc)
+                signoff.add("trouble_over", ref, 0, title, body, team="support")
+                out.append(inc["id"])
+        return out
+
+    @tasks.loop(minutes=30)
+    @guarded
+    async def loop(self):
+        self.ask_over()
+
+    @loop.before_loop
+    async def _ready(self):
+        await self.bot.wait_until_ready()
+
+    @commands.Cog.listener()
+    async def on_game_updated(self, old: str, new: str):
+        self.ask_over(at_once=True)          # a new version is out: maybe it fixed it
 
 
 async def setup(bot):
-    bot.add_dynamic_items(RadarButton)
+    await bot.add_cog(Radar(bot))

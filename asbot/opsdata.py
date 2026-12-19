@@ -133,8 +133,7 @@ def minutes_grid(uid: int | None, since: float, until: float, now: float) -> lis
 
 def last_work_h(uid: int, now: float) -> float | None:
     """Hours since their last real work (chat doesn't count)."""
-    last = max(_safe(f"SELECT MAX(at) FROM {tb} WHERE user_id=? AND kind NOT IN ('chat_day','manual')", uid, default=0)
-               for tb in ("hq_work", "duty_points"))
+    last = _safe("SELECT MAX(at) FROM hq_work WHERE user_id=? AND kind NOT IN ('chat_day','manual')", uid, default=0)
     return (now - last) / 3600 if last else None
 
 

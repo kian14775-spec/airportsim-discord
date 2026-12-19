@@ -171,11 +171,10 @@ class News(commands.Cog):
         bits = [f"Game: **{name}**"]
         if self.players is not None:
             bits.append(f"{self.players:,} playing")
-        from .. import points
         from .tickets import eta_minutes
-        on = len(points.on_duty_ids())
+        on = len(crew.signed_on())
         if on:
-            bits.append(f"{on} staff on duty")
+            bits.append(f"{on} staff here now")
         bits.append(f"usual reply ~{eta_minutes()} min")
         bits.append(f"next update: {s.get('next_update') or 'not announced'}")
         body = "  ·  ".join(bits)

@@ -41,7 +41,7 @@ from pathlib import Path
 
 import discord
 
-from .. import db, devboard as dv, points, qa, retest
+from .. import db, devboard as dv, qa, retest
 from ..core import channel
 
 log = logging.getLogger("asbot")
@@ -262,18 +262,6 @@ class Run:
         for bid in qa.dev_changed("new", iid):
             await self.qc.refresh(bid)
         self.n["to_new"] += 1
-
-    def pay(self, bid: int) -> None:
-        """Miles for the testers whose "I can reproduce it" was right, as when a senior confirms a bug. Booked a
-        few minutes back, so the bot doesn't sign them on duty for work they did days ago."""
-        b = qa.get(bid)
-        for uid in qa.jl(b["repro"]) if b is not None else []:
-            user = self.bot.get_user(uid) or discord.Object(uid)
-            try:
-                points.award(user, "bug_confirmed", f"qabug:{bid}:{uid}", note=b["title"][:80],
-                             at=time.time() - OLD_WORK)
-            except Exception as err:  # noqa: BLE001 - Miles never stop the clean-up
-                log.warning("rebuild: miles %s: %s", uid, err)
 
     def doubles(self, e: dict, iid: int) -> list[int]:
         out = []

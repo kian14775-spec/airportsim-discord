@@ -470,6 +470,9 @@ class DevDesk(commands.Cog):
         """An item changed: redraw the #dev-desk board in ~1.5 s (the 2-min loop is only the backup)."""
         self.dirty = True
         cards.soon("dev_desk_board", self.post_board)
+        card = self.bot.get_cog("NextUpdate")
+        if card is not None:
+            card.mark()
 
     def hq(self) -> discord.Guild | None:
         gid = hqmod.conf().get("guild_id")
@@ -1062,7 +1065,10 @@ class DevDesk(commands.Cog):
         n = db.kv_get("dev_changelog_n", 0) + 1
         db.kv_set("dev_changelog_n", n)
         body = dv.changelog(shipped)
-        db.kv_set(f"dev_changelog:{n}", {"title": "Update notes", "body": body})
+        db.kv_set(f"dev_changelog:{n}", {"title": "Update notes", "body": body, "upd": new})   # Media starts with this
+        card = self.bot.get_cog("NextUpdate")
+        if card is not None:
+            await card.update_out(shipped)
         desk = channel(self.hq(), "dev_desk") if self.hq() else None
         if desk:
             view = cards.CardView(cards.container(

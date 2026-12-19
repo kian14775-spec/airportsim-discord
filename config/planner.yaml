@@ -240,3 +240,8 @@ plans:
     at: "2026-12-18T08:30:00Z"        # the fixing reaches them. 9 items whose title starts with Check: (not confirmed yet).
     reason: "Last full sweep 18 Dec: 9 unconfirmed reports to check"
     jobs: [devdesk_rebuild]
+
+  - id: staff-hq-1                    # the new staff system: at the first start of the new code Staff HQ gets its new
+    at: "2026-12-19T00:00:00Z"        # channels, names and cards, and Kian gets one message with the launch card.
+    reason: "The new Staff HQ"        # Nothing opens for anybody before Kian or Dalz press Launch on it.
+    jobs: [staff_hq]

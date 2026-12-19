@@ -1,9 +1,9 @@
-"""Launch day: /launch in Staff HQ, for Kian and Dalz. Rules: asbot/launch.py.
+"""Launch day: one card for Kian and Dalz (/launch, or the button in their DM). Rules: asbot/launch.py.
 
-/launch load     reads the private file with the try-outs, the quizzes and the test cases (they are not in this public code)
-/launch preview  one card: who runs what, what will happen, what still misses (changes nothing)
-/launch go       the same card with a Launch button, then a second "Yes, launch now". Every step is saved when done,
-                 so pressing it again after a hiccup only finishes what's left."""
+The card says in a few lines who runs what and what will happen. Something still missing? A button for that is on it.
+**Launch** asks once more, then does everything by itself. Every step is saved when it's done, so pressing it again after
+a hiccup only finishes what's left.
+The questions for new people come from a private file (they are not in this public code): **Add the questions**."""
 from __future__ import annotations
 
 import asyncio
@@ -21,15 +21,44 @@ NONE = discord.AllowedMentions.none()
 MAX_FILE = 200_000
 
 
+def go(*a, **k):
+    from .desk import GoButton
+    return GoButton(*a, **k)
+
+
 def people(uids: list[int], most: int = 12) -> str:
     out = ", ".join(f"<@{u}>" for u in uids[:most])
     return out + (f" and {len(uids) - most} more" if len(uids) > most else "")
 
 
+class Press(discord.ui.Button):
+    """One button on this private card."""
+
+    def __init__(self, label: str, fn, style=discord.ButtonStyle.secondary):
+        super().__init__(label=label, style=style)
+        self.fn = fn
+
+    async def callback(self, interaction: discord.Interaction):
+        if not hqmod.is_boss(interaction.user.id):
+            return await cards.show(interaction, cards.note("Only for Kian and Dalz"))
+        await self.fn(interaction)
+
+
+class QuestionsModal(discord.ui.Modal, title="Add the questions"):
+    def __init__(self, cog: "Launch"):
+        super().__init__(timeout=1800)
+        self.cog = cog
+        self.file = discord.ui.FileUpload(required=True, max_values=1)
+        self.add_item(discord.ui.Label(text="The file", component=self.file,
+                                       description="tryout_and_quiz.yaml. Only the bot keeps it, nobody else can see it."))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await cards.wait(interaction)
+        await self.cog.load(interaction, self.file.values[0])
+
+
 class Launch(commands.Cog):
     """/launch lives in Staff HQ only."""
-    group = app_commands.Group(name="launch", description="Launch day: the new staff system goes live in one go",
-                               default_permissions=discord.Permissions(administrator=True))
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -44,76 +73,103 @@ class Launch(commands.Cog):
     def role_ids(self, g: discord.Guild) -> set[int]:
         return {r.id for r in (role(g, k) for k in ln.settings()["old_roles"]) if r}
 
-    def state(self) -> tuple[list, list, list]:
+    def state(self) -> tuple[dict, list, list]:
         """(what still misses, old staff, channels to archive) right now."""
         from .. import hiring as hr
         g, seats = self.main(), crew.all_seats()
-        gaps = ln.missing(hqmod.teams(), {r["team"] for r in hr.open_rounds()})
+        gaps = ln.missing({r["team"] for r in hr.open_rounds()})
         old = ln.old_staff(list(g.members), self.role_ids(g), seats, self.bosses()) if g else []
         arch = discord.utils.get(g.categories, name="ARCHIVE") if g else None
         chans = [c for c in (channel(g, k) for k in ln.ARCHIVE_KEYS) if c] if g else []
         chans += [c for c in (discord.utils.get(g.text_channels, name=n) for n in ln.ARCHIVE_NAMES) if c] if g else []
         return gaps, old, [c for c in chans if arch is None or c.category_id != arch.id]
 
-    def card(self, buttons: bool = False) -> cards.CardView:
-        gaps, old, chans = self.state()
-        s, teams, seats = ln.settings(), hqmod.teams(), crew.all_seats()
+    # ---------------------------------------------------------------- the card
+    def card(self, notice: str = "") -> cards.CardView:
         if ln.finished():
             return cards.note("Launched", f"Done <t:{int(db.kv_get('hq:launched') or 0)}:R>. Nothing is left to do.")
+        gaps, old, _chans = self.state()
+        seats = crew.all_seats()
+        what = ln.short_steps(0 if ln.done("seats") else len(ln.test_seats(seats)), 0 if ln.done("old_staff") else len(old))
+        parts = [cards.text(notice) if notice else None,
+                 cards.title("Launch day", "One press opens the new staff team for everyone. It takes about 2 minutes."),
+                 cards.section("Who runs it", ln.who_runs(seats)),
+                 cards.section("What happens", "\n".join(f"{i}. {x}" for i, x in enumerate(what, 1)))]
+        btns = []
+        if gaps:
+            parts.append(cards.section("Still missing", "\n".join(f"- {x}" for x in gaps.values())))
+            if "questions" in gaps:
+                btns.append(Press("Add the questions", self.ask_file, discord.ButtonStyle.primary))
+        else:
+            btns.append(Press("Launch", self.ask_sure, discord.ButtonStyle.danger))
+        btns += [Press("Read the message", self.show_message), Press("Every step", self.show_steps)]
+        if any(not crew.heads_of(t, seats) for t in ln.settings()["seats"]):
+            btns.append(go("newhead", label="Pick a Head"))
+        return cards.CardView(cards.container(*parts, cards.row(*btns)), timeout=900)
+
+    async def open(self, it: discord.Interaction, notice: str = "") -> None:
+        if not hqmod.is_boss(it.user.id):
+            return await cards.show(it, cards.note("Only for Kian and Dalz"))
+        await cards.show(it, self.card(notice))
+
+    async def go_launch(self, it: discord.Interaction, arg: str) -> None:
+        await self.open(it)
+
+    @app_commands.command(name="launch", description="Launch day: open the new staff team for everyone")
+    @app_commands.default_permissions(administrator=True)
+    async def launch_cmd(self, interaction: discord.Interaction):
+        await self.open(interaction)
+
+    async def show_message(self, it: discord.Interaction) -> None:
+        msg = ln.message("#now-hiring", None) or "It isn't written yet."
+        await cards.show(it, cards.CardView(cards.container(
+            cards.title("This goes in #announcements"), cards.text("\n".join("> " + x for x in msg[:2500].splitlines())),
+            cards.section("And this goes to the old staff", "\n".join("> " + x for x in ln.settings()["thanks"].strip()[:1000].splitlines())),
+            cards.row(Press("Back", self.open))), timeout=900))
+
+    async def show_steps(self, it: discord.Interaction) -> None:
+        _gaps, old, chans = self.state()
+        seats, s = crew.all_seats(), ln.settings()
         test = [] if ln.done("seats") else ln.test_seats(seats)
         more = {"seats": people(test) if test else "", "old_staff": people([m.id for m, _ in old]) if old else "",
                 "archive": " ".join(f"#{c.name}" for c in chans),
-                "rounds": "\n".join(f"{teams.get(t, t)}: {n} people, {s['days']} days" for t, n in s["seats"].items())}
+                "rounds": "\n".join(f"{crew.NAMES.get(t, t)}: {n} people, {s['days']} days" for t, n in s["seats"].items())}
         steps = []
         for i, k in enumerate(ln.STEPS, 1):
             extra = "" if ln.done(k) else more.get(k, "")
             steps.append(f"**{i}. {ln.STEP_NAMES[k]}**" + (" (done)" if ln.done(k) else "")
                          + "".join(f"\n-# {x}" for x in extra.splitlines()))
-        msg = ln.message("#now-hiring", None) or "(not written yet)"
-        parts = [cards.title("Launch day", "Read it once. Nothing happens before you press twice."),
-                 cards.section("Who runs it", ln.who_runs(teams, seats)), cards.divider(),
-                 cards.section("What happens", "\n".join(steps)[:1900]), cards.divider(),
-                 cards.section("The message", "\n".join("> " + x for x in msg[:1200].splitlines()))]
-        if gaps:
-            parts += [cards.divider(), cards.section("Not yet", "\n".join(f"- {x}" for x in gaps))]
-        elif buttons:
-            parts.append(cards.row(FirstButton(self)))
-        else:
-            parts.append(cards.small("Ready. `/launch go` gives you the button."))
-        return cards.CardView(cards.container(*parts), timeout=600)
+        await cards.show(it, cards.CardView(cards.container(
+            cards.title("Every step"), cards.text("\n".join(steps)[:3500]),
+            cards.small("Who had which role or seat is written down first, so it can always be put back."),
+            cards.row(Press("Back", self.open))), timeout=900))
 
-    async def only_bosses(self, it: discord.Interaction) -> bool:
-        if hqmod.is_boss(it.user.id):
-            return True
-        await cards.show(it, cards.note("Only for Kian and Dalz"))
-        return False
+    async def ask_file(self, it: discord.Interaction) -> None:
+        await it.response.send_modal(QuestionsModal(self))
 
-    @group.command(name="preview", description="What Launch will do (changes nothing)")
-    async def preview(self, interaction: discord.Interaction):
-        if await self.only_bosses(interaction):
-            await interaction.response.send_message(view=self.card(), ephemeral=True, allowed_mentions=NONE)
-
-    @group.command(name="go", description="Launch the new staff system (asks twice)")
-    async def go(self, interaction: discord.Interaction):
-        if await self.only_bosses(interaction):
-            await interaction.response.send_message(view=self.card(buttons=True), ephemeral=True, allowed_mentions=NONE)
-
-    @group.command(name="load", description="Put the try-outs, quizzes and test cases in, from the private file")
-    @app_commands.describe(file="tryout_and_quiz.yaml")
-    async def load(self, interaction: discord.Interaction, file: discord.Attachment):
+    async def load(self, it: discord.Interaction, file: discord.Attachment) -> None:
+        """The try-outs, the quizzes and the test cases from the private file."""
         from .teamsettings import load_file
-        if not await self.only_bosses(interaction):
-            return
         if file.size > MAX_FILE or not file.filename.endswith((".yaml", ".yml")):
-            return await cards.show(interaction, cards.note("That isn't the file", "It ends in .yaml and is small."))
-        await interaction.response.defer(ephemeral=True, thinking=True)
+            return await self.open(it, "That isn't the file. It is called tryout_and_quiz.yaml.")
         try:
-            lines = load_file((await file.read()).decode("utf-8"), interaction.user.id)
+            lines = load_file((await file.read()).decode("utf-8"), it.user.id)
         except Exception as e:  # noqa: BLE001  (a typo in the file must say so, not fail silently)
             log.warning("launch load: %s", e)
-            return await cards.show(interaction, cards.note("The bot can't read that file", f"{type(e).__name__}: {str(e)[:300]}"))
-        await cards.show(interaction, cards.note("It's in", "\n".join(f"- {x}" for x in lines)[:3500] or "Nothing was in the file.",
-                                                 small_line="Only the bot's own database has it. Nobody else can see it."))
+            return await self.open(it, f"The bot can't read that file. {type(e).__name__}: {str(e)[:300]}")
+        bad = [x for x in lines if "not saved" in x]
+        await self.open(it, "\n".join(bad)[:1500] if bad else "The questions are in." if lines else "That file is empty.")
+
+    async def ask_sure(self, it: discord.Interaction) -> None:
+        await cards.show(it, cards.CardView(cards.container(
+            cards.title("Are you sure?", "Old staff lose their roles, the form opens and the message goes out, now."),
+            cards.row(Press("Yes, launch now", self.launch, discord.ButtonStyle.danger), Press("Not now", self.open))), timeout=120))
+
+    async def launch(self, it: discord.Interaction) -> None:
+        await it.response.edit_message(view=cards.note("Launching", "This takes about 2 minutes. You can keep this open."))
+        out = await self.run(it.user)
+        await it.edit_original_response(view=cards.note("It's live" if ln.finished() else "Almost",
+                                                        "\n".join(f"- {x}" for x in out)[:3800]))
 
     # ---- the run ----
     async def run(self, actor: discord.abc.User) -> list[str]:
@@ -129,7 +185,7 @@ class Launch(commands.Cog):
                     note = await getattr(self, f"step_{step}")(g, actor)
                 except Exception as e:  # noqa: BLE001  stop here; pressing again resumes at this step
                     log.exception("launch step %s", step)
-                    out.append(f"**It stopped here:** {ln.STEP_NAMES[step]}. {e}\nPress Launch again to finish the rest.")
+                    out.append(f"**It stopped here:** {ln.STEP_NAMES[step]}. {e}\nType `/launch` and press it again. It only does what's left.")
                     return out
                 ln.mark(step, db.now())
                 out.append(ln.STEP_NAMES[step] + (f": {note}" if note else ""))
@@ -222,7 +278,7 @@ class Launch(commands.Cog):
             raise RuntimeError("the hiring system isn't loaded")
         there = {r["team"] for r in hr.open_rounds()}
         for team, n in s["seats"].items():
-            name = hqmod.teams().get(team, team)
+            name = crew.NAMES.get(team, team)
             if team not in there:
                 said = await hiring.open(actor, team, int(n), int(s["days"]), announce=False)
                 if team not in {r["team"] for r in hr.open_rounds()}:
@@ -244,40 +300,6 @@ class Launch(commands.Cog):
             except discord.HTTPException:
                 pass
         return msg.jump_url
-
-
-class FirstButton(discord.ui.Button):
-    def __init__(self, cog: Launch):
-        super().__init__(label="Launch", style=discord.ButtonStyle.danger)
-        self.cog = cog
-
-    async def callback(self, interaction: discord.Interaction):
-        v = cards.CardView(cards.container(
-            cards.title("Are you sure?", "Old staff lose their roles, the forms open and the message goes out, now."),
-            cards.row(SureButton(self.cog), CancelButton())), timeout=120)
-        await interaction.response.edit_message(view=v)
-
-
-class SureButton(discord.ui.Button):
-    def __init__(self, cog: Launch):
-        super().__init__(label="Yes, launch now", style=discord.ButtonStyle.danger)
-        self.cog = cog
-
-    async def callback(self, interaction: discord.Interaction):
-        if not hqmod.is_boss(interaction.user.id):
-            return await cards.show(interaction, cards.note("Only for Kian and Dalz"))
-        await interaction.response.edit_message(view=cards.note("Launching", "This takes a minute or two. You can keep this open."))
-        out = await self.cog.run(interaction.user)
-        await interaction.edit_original_response(view=cards.note(
-            "It's live" if ln.finished() else "Almost", "\n".join(f"- {x}" for x in out)[:3800]))
-
-
-class CancelButton(discord.ui.Button):
-    def __init__(self):
-        super().__init__(label="Not now", style=discord.ButtonStyle.secondary)
-
-    async def callback(self, interaction: discord.Interaction):
-        await interaction.response.edit_message(view=cards.note("Okay", "Nothing changed."))
 
 
 async def setup(bot):

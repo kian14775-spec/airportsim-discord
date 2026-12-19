@@ -82,7 +82,8 @@ class HandModal(discord.ui.Modal, title="Hand in"):
             self.link = discord.ui.TextInput(max_length=300, placeholder="https://", default=r["link"] if r["proof"] else None)
             self.add_item(discord.ui.Label(text="The link", component=self.link))
         self.text = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=10, max_length=1500,
-                                         placeholder=k.hint[:100], default=(r["proof"] or "")[:1500] or None)
+                                         placeholder=k.hint[:100], default=(
+                                             r["proof"] or (ms.news_draft(r) if k.key == "news" else ""))[:1500] or None)
         self.add_item(discord.ui.Label(text=k.ask[:45], component=self.text))
         if k.files:
             self.files = discord.ui.FileUpload(required=k.files == 2, max_values=3)
