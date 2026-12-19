@@ -50,7 +50,7 @@ class QuestionsModal(discord.ui.Modal, title="Add the questions"):
         self.cog = cog
         self.file = discord.ui.FileUpload(required=True, max_values=1)
         self.add_item(discord.ui.Label(text="The file", component=self.file,
-                                       description="tryout_and_quiz.yaml. Only the bot keeps it, nobody else can see it."))
+                                       description="questions for launch day.yaml. Only the bot keeps it, nobody else can see it."))
 
     async def on_submit(self, interaction: discord.Interaction):
         await cards.wait(interaction)
@@ -86,6 +86,13 @@ class Launch(commands.Cog):
 
     # ---------------------------------------------------------------- the card
     def card(self, notice: str = "") -> cards.CardView:
+        if ln.by_hand():
+            return cards.note("One setting is left", "Discord doesn't let a bot change it. After this Player Support can warn people.\n"
+                              "1. Main server: **Server Settings**, **Integrations**, "
+                              f"**{self.bot.user.name if self.bot.user else 'Airport Simulator'}**.\n"
+                              "2. Open **Warn**. It's there twice, so do this for both.\n"
+                              "3. **Add roles or members**, then pick **Player Support**.",
+                              go("byhand", label="Done", main=True))
         if ln.finished():
             return cards.note("Launched", f"Done <t:{int(db.kv_get('hq:launched') or 0)}:R>. Nothing is left to do.")
         gaps, old, _chans = self.state()
@@ -115,6 +122,11 @@ class Launch(commands.Cog):
 
     async def go_launch(self, it: discord.Interaction, arg: str) -> None:
         await self.open(it)
+
+    async def go_byhand(self, it: discord.Interaction, arg: str) -> None:
+        if hqmod.is_boss(it.user.id) and ln.by_hand():
+            db.kv_set(ln.BY_HAND, db.now())
+        await self.bot.get_cog("Desk").open(it, "Good. Everything is set.")
 
     @app_commands.command(name="launch", description="Launch day: open the new staff team for everyone")
     @app_commands.default_permissions(administrator=True)
@@ -152,7 +164,7 @@ class Launch(commands.Cog):
         """The try-outs, the quizzes and the test cases from the private file."""
         from .teamsettings import load_file
         if file.size > MAX_FILE or not file.filename.endswith((".yaml", ".yml")):
-            return await self.open(it, "That isn't the file. It is called tryout_and_quiz.yaml.")
+            return await self.open(it, "That isn't the file. It's called **questions for launch day.yaml**.")
         try:
             lines = load_file((await file.read()).decode("utf-8"), it.user.id)
         except Exception as e:  # noqa: BLE001  (a typo in the file must say so, not fail silently)
@@ -169,8 +181,9 @@ class Launch(commands.Cog):
     async def launch(self, it: discord.Interaction) -> None:
         await it.response.edit_message(view=cards.note("Launching", "This takes about 2 minutes. You can keep this open."))
         out = await self.run(it.user)
-        await it.edit_original_response(view=cards.note("It's live" if ln.finished() else "Almost",
-                                                        "\n".join(f"- {x}" for x in out)[:3800]))
+        await it.edit_original_response(view=cards.note(
+            "It's live" if ln.finished() else "Almost", "\n".join(f"- {x}" for x in out)[:3800],
+            go("launch", label="One setting is left" if ln.finished() else "Try again", main=True)))
 
     # ---- the run ----
     async def run(self, actor: discord.abc.User) -> list[str]:
@@ -186,7 +199,7 @@ class Launch(commands.Cog):
                     note = await getattr(self, f"step_{step}")(g, actor)
                 except Exception as e:  # noqa: BLE001  stop here; pressing again resumes at this step
                     log.exception("launch step %s", step)
-                    out.append(f"**It stopped here:** {ln.STEP_NAMES[step]}. {e}\nType `/launch` and press it again. It only does what's left.")
+                    out.append(f"**It stopped here:** {ln.STEP_NAMES[step]}. {e}\nPress it again. It only does what's left.")
                     return out
                 ln.mark(step, db.now())
                 out.append(ln.STEP_NAMES[step] + (f": {note}" if note else ""))

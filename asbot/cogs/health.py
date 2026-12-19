@@ -3,7 +3,8 @@
 If the connection has been down for WATCHDOG_MINUTES, the process exits on purpose
 and the service manager (systemd) starts a fresh one. A background loop (tasks.loop in
 any cog) that stopped is started again, with one line in #alerts. Also logs every error
-from slash commands instead of failing silently.
+from slash commands instead of failing silently, and answers buttons nobody listens to any more
+(asbot/safety_net.py).
 """
 import logging
 import os
@@ -13,6 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from .. import safety_net
 from ..core import guarded, log_staff
 
 log = logging.getLogger(__name__)
@@ -61,6 +63,10 @@ class Health(commands.Cog):
                     self.revived[what] = time.time()
                     await log_staff(g, f"Background job `{what}` had stopped and was restarted. Details in the bot log.",
                                     kind="Security", event="loop_restarted")
+
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction: discord.Interaction):
+        await safety_net.too_old(self.bot, interaction)
 
     async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.CheckFailure):   # not allowed: nothing broke

@@ -9,20 +9,21 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `layout.py` | CLI: `preview` / `export [--perms]` the server layout; `apply --from-pc` only as a fallback (below) |
 | `layout/server.yaml` | The whole main server: roles, sections, channels, permissions, forum tags |
 | `layout/hq.yaml` | Staff HQ (the staff hub server), same engine; each server has its own file (`sync.layout_file`), an unknown server gets none |
-| `config/bot.yaml` | Texts and settings: rules, FAQ answers, ticket topics, application questions |
+| `config/bot.yaml` | Texts and settings: rules, FAQ answers, ticket topics, the numbers of the staff system (`hq:`) |
+| `config/handbook.yaml` | The staff handbook, short pages in books. `tests/test_handbook.py` checks its numbers against the code |
+| `config/hq_guide.yaml` | The other Staff HQ texts: #start-here, the Staff Agreement, what each rank may do, the guide cards |
 | `asbot/ui.py` | The one visual style: palette + `card()`. Every message goes through it |
 | `asbot/cards.py` | Components V2 cards: banner, sections, buttons inside one message |
 | `asbot/core.py` | Shared helpers: settings, channel/role lookups by layout key, staff check, logs, Roblox API |
 | `asbot/paths.py` | Where data lives (`DATA`, layout `STATE`) + the boot-time seed merge |
 | `asbot/db.py` | SQLite on the volume (links, tickets, panels, applications...) |
 | `asbot/panels.py` | Bot-owned messages that are posted once and edited in place |
-| `asbot/crew.py` | Staff HQ seats + chain of command (pure rules): titles, who reports to whom, who may change a seat, Raise it routing; active days (real work only, never chat), Miles, green-week streak, leave rules (<=14 days auto, <=30 Supervisor, more = Kian), shifts (4 h cap, Still on? after 45 min idle), hourly coverage |
-| `asbot/idcard.py` | Crew ID card picture (Pillow, drawn on demand): name, AS-number, title, team stripe, local time, reports to, this week, streak, Staff of the Week count, stamps |
-| `asbot/points.py` | Staff Duty ledger: `award(member, kind, ref)` (idempotent, daily/weekly caps), ISO weeks, departments, breaks, on duty |
+| `asbot/crew.py` | Staff HQ seats (pure rules): 3 departments, 4 ranks, who is above whom, finished tasks, the week, time off |
+| `asbot/idcard.py` | The staff card picture (Pillow, drawn on demand) |
 | `asbot/transcripts.py` | Closed-ticket history + the private viewer |
 | `asbot/ticketlist.py` | The paged ticket browser (Open / Closed tabs) |
 | `asbot/faq.py`, `asbot/ai.py` | Instant answers; optional free-tier Gemini wording polish (off without a key) |
-| `asbot/names.py`, `asbot/timeline.py` | Readable names on staff cards; a member's history for the /staff lookup |
+| `asbot/names.py`, `asbot/timeline.py` | Readable names on staff cards (`names.plain` = safe in any text); a member's history for the /staff lookup |
 | `asbot/renamer.py` | Safe channel/thread renames (Discord allows 2 per 10 min) |
 | `asbot/opencloud.py` | Roblox Open Cloud: game bans, DiscordPerks DataStore (needs a key) |
 | `asbot/layout/` | Layout engine: model, planner (pure diff), executor, Discord backend, sync (state, preview, apply, backup) |
@@ -37,39 +38,36 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | File | Feature |
 |---|---|
 | `verify.py` | Welcome message (rules, Verify, role menus), Roblox verify, welcome DM |
-| `tickets.py` | DM tickets: triage, control card, priority, timers, ask-to-close, /ticket. Desks: #inbox now; with `hq.desks_live` the HQ help-desk / reports / appeals (Take next, My tickets, how-it-was-solved on close, reopen within 7 days, spam -> 14-day pause, appeals Senior Support+ and never the punisher, report needs a real player + proof). Password / login-cookie filter on member DMs. Ask a dev -> Dev Desk |
-| `devdesk.py` | Staff HQ + main: the Dev Desk for Kian + Dalz. dev-board forum (one post per item, buttons), #dev-desk live board, /dev add·mine, P1 DM, answers back into tickets, update day: Ready -> Shipped + changelog draft. Rules in `asbot/devboard.py` |
-| `answers.py` | Instant answers: /answer add (or "Save fix" on a ticket) / list / edit / remove / test |
-| `radar.py` | Incident radar: 3+ members with the same problem within an hour -> card in #alerts; "It's real" puts it on the support card |
-| `staffapps.py` | Staff applications forum |
+| `tickets.py` | Tickets: the player talks to the bot in DMs, staff answer in one post in Staff HQ #tickets. A Trainee's answer waits for the buddy; purchases and unbans wait for Kian or Dalz; private ones only they see. Password filter on member DMs |
+| `devdesk.py` | The Dev Desk for Kian + Dalz: #dev-board (one post per item, buttons), #dev-desk live card, /dev, answers back into tickets, update day. Rules in `asbot/devboard.py` |
+| `answers.py` | Help Center answers: /answer add (or right-click a good answer, **Save as an answer**). A Senior signs each one |
+| `radar.py` | 3+ players with the same problem within an hour: Player Support is asked, a Senior signs, then it is on the support card |
 | `staffcmds.py` | Quick `?` commands for staff in ticket posts and staff channels (`?help`) |
-| `strikes.py` | Warn (context menus, /staff): strikes escalate by themselves (DM, 1 h, 24 h, 7 d timeouts), 30-day expiry |
+| `strikes.py` | Warn (right-click, /staff): the punishment grows by itself; from 24 h on a Senior signs |
 | `news.py` | Announcements composer (can open prefilled), game status on the support card (Known issues = typed ones + public Dev Desk bugs), player count |
 | `forums.py` | Ideas-and-bugs (votes, duplicates, digest), airlines (/rp), liveries contest board |
 | `community.py` | Feedback votes + "your idea shipped", templates, contest start/end, lounge voice, perks |
 | `profile.py` | /profile (and right-click > Apps > Profile): Roblox account, liveries, wins, airline, badges |
-| `stats.py` | Staff #stats: live card (every 5 min) + daily report at midnight UTC |
-| `hub.py` | /help (members), /staff (staff panel), live staff summary card |
+| `stats.py` | #stats in the main server: one live card with reports |
+| `hub.py` | /help (members), /staff (look a member up, warn) |
 | `modlog.py` | Logs -> #activity: messages (7-day text store, image copies, who deleted), one-line joins and leaves, boosts; names and voice only go on the timeline |
 | `auditlog.py` | Audit log entries (staff action + who + reason) -> #actions, or #alerts when dangerous |
 | `guard.py` | Anti-spam, fake links, hacked accounts, staff-ping nudges, raid lockdown (/lockdown), anti-nuke, setup check, live status card in #alerts |
-| `duty.py` | Staff Duty: board in #stats (My week, Go on/off duty, Take a break), Monday close (DMs, #leads report, check-in + promotion cards with lead buttons), Thursday nudge, points from the audit log + public chat, 30-day staff report, Staff guide card in #staff-chat + team welcome DMs |
-| `bugs.py` | Bug -> fix loop: QA card on Bug posts (reproduce / can't / duplicate / fixed next update), Confirmed + Fixed tags, game update -> Done + DMs, QA points |
 | `pulse.py` | "Playing now" counter channel, one verify-reminder DM, question of the day, shot of the week, poll reminder, boost thank-you |
-| `events.py` | Plan an event: Discord event + cover, #announcements post, #general reminder, auto start/end, #media recap, host points |
-| `creators.py` | #creators-room card; YouTube RSS (no key) -> new game videos in #socials with credit + PR points; monthly top creators |
+| `events.py` | Plan an event (My Desk, More): a Senior signs it, the bot does the Discord event, the post, the reminder, the recap |
+| `creators.py` | Creators: link a channel, YouTube RSS (no key), new game videos in #socials with credit |
 | `admin.py` | /layout preview / apply (admins), in the main server and Staff HQ |
-| `hq.py` | Staff HQ only: /seat set·remove·info·timezone, /org, /raise (Raise it, 48 h auto-escalation), /day (Your day DM), role mirror HQ seat -> HQ roles + main team role, member access to rank-only channels, left-HQ check, launch switches `hq.mirror_enforce` / `hq.lock_door` |
-| `desk.py` | Staff HQ only: My Desk (private card: week, Miles, leave, help), Sign on / off (+ main On Duty role), Still on? DMs, Take leave + approvals, /id crew card, /desk, Handbook + Crew Agreement gate, ? help buttons, pinned cards in #start-here / #crew-notices / #duty-board (live coverage). Also the global `/staffcheck` (is this person real staff?) |
+| `hq.py` | Staff HQ seats: /seat, /org, /day, the roles that come with a seat (Staff HQ + main server), who sees which channel |
+| `desk.py` | My Desk: one private card, one next thing to do, **Start**. Also /id, /desk and the global `/staffcheck` (is this person real staff?) |
+| `signoff.py` `missions.py` `growth.py` `mentor.py` `quiet.py` `exits.py` `people.py` `hiring.py` `asks.py` `teamsettings.py` `launch.py` `nextupdate.py` `qa.py` `retest.py` `qasessions.py` `tower.py` `reports.py` `records.py` `hqguide.py` | The staff system, see below. Each cog has its rules in `asbot/<same name>.py` |
 | `health.py` | Watchdog restart, error replies |
 
 ## Commands
-Members: `/help`, `/suggest`, `/bug`, `/rp create`, `/profile`.
-Team buttons (no commands needed, so PR/QA without Timeout members can use them): the Staff board in #stats,
-the Staff guide in #staff-chat, the #creators-room card, QA buttons on bug posts, lead buttons in #leads.
-Staff (hidden from members, need the "Timeout members" permission or an Integrations override):
-`/staff`, `/ticket view|history|search|reply|close|stats|list`, `/answer ...`, `/lockdown`, `/template_add`,
-`?` commands, right-click Warn / Profile. Admins: `/layout`.
+Members: `/help`, `/suggest`, `/bug`, `/rp create`, `/profile`, `/staffcheck`, `/rejoin`.
+Staff need no commands: one button, **Start**, opens My Desk (pinned in #dashboard and #start-here, also `/desk`).
+Shortcuts for staff: `/staff`, `/ticket ...`, `/answer ...`, `/qa`, `/sign`, `/id`, `/records`, `/undo`, `?` commands in a
+ticket, right-click a message: Warn, Report message, Save as an answer. Kian and Dalz: `/launch`, `/seat`, `/dev`, `/lockdown`.
+Admins: `/layout`.
 
 ## Layout changes
 The server layout is `layout/server.yaml`; the bot keeps "layout key -> Discord id" in `ids_<guild>.json`
@@ -118,17 +116,24 @@ Seed rules on boot (`paths.seed_once`): a fresh volume gets all of `seed/`; othe
 only when the volume has none, ids keys are added only when new in the seed (`seeded_<guild>.json` remembers
 what was offered, so a key the volume dropped is not brought back), and nothing on the volume is overwritten.
 
-## Staff Duty and friends (2026-11-16)
-- Points: features call `points.award(member, kind, ref)`; `ref` makes it count once, rules/caps/targets are
-  `duty:` in config/bot.yaml. Only members of a department (`duty.departments`) score. Board refreshes ~2 min after
-  any change (`points.dirty`), else hourly.
-- Weeks are ISO weeks from Monday 00:00 UTC. The first (partial) week after the first boot is a warm-up and is
-  never closed (`duty:start_week`). `duty:closed` = last closed week; the Monday loop sets it before the DMs.
-- The bot never demotes/promotes on its own: #leads cards with buttons; leads = `duty.leads` role keys or admins.
-- Hooks: tickets.py (solved = member wrote after the first staff reply; first reply <= 15 min), strikes.py (warn),
-  duty.py (audit log ban/kick/timeout with a reason, timeout undone < 1 h = revoked; 5+ messages a day in
-  `duty.chat_channels`), bugs.py, events.py, creators.py. news.py dispatches `game_updated` when Roblox's `updated` changes.
-- Texts new staff read are `guide:` in config/bot.yaml (pages for the guide card, How this works, welcome DMs).
+## The staff system (2026-12-20)
+Three departments (`qa` Quality Assurance, `support` Player Support, `media` Media & Communications), four ranks (`trainee`,
+`junior` = Staff, `senior`, `head`), Kian and Dalz above. Keys never change, only words. `supervisor` and `ops` are old ranks
+that still load, nobody gets them any more.
+- **One next step.** `guide.steps(uid)` puts everything that waits for a person in order; `cogs/desk.py` shows the first one with
+  one button. A button is `GoButton(act, arg)` = `asbot:go:<act>:<arg>`; pressing it calls `go_<act>` on Desk, else on the one cog
+  that has it. After every result: back to the desk with one line about what happened.
+- **Two names.** Everything a player sees, loses or is punished for goes through `signoff.add(kind, ref, maker, ...)`. `signoff.KINDS`
+  says who signs, after how many hours more people are asked, and the words on the card. A signed thing calls `signed_<kind>` on
+  the cog that has it, a sent-back one `back_<kind>`. The maker and the person it is about never sign. Nothing passes by itself.
+- **Finished tasks.** `crew.work(uid, kind, ref)` counts one (the same `ref` only once); the week = 3 days with one + 15 messages. `missions.TASKS` = every task.
+- **Before the launch** (`core.launched()` is no) seats work, but nothing is posted in the main server and nobody is counted.
+  `/launch` = one card that asks twice: test seats end, hiring opens, the main server's staff channels close.
+- **Plan `staff-hq-1`** (config/planner.yaml) puts the layout of Staff HQ in at the first start of this code, once.
+- Questions of the try-outs and the quiz are private: they are not in this repo. Kian adds the file on the launch card.
+- **Tests play it:** `tests/world.py` is a pretend Discord in memory. The real bot runs in it and people press real buttons
+  (`tests/test_journey_*.py`). It refuses what Discord refuses: too long, too many parts, no right to do it.
+  `tools/look.py` makes pictures of the cards.
 
 ## Rules for new code
 - Messages: `ui.card(...)` (or `core.embed`) only, never raw colours.

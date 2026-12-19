@@ -78,6 +78,13 @@ def _again(uid: int) -> list[Step]:
     return out
 
 
+def _more(uid: int) -> list[Step]:
+    """A bug this person found, and two testers couldn't make it happen."""
+    from . import qa
+    return [Step("more", "Say more about your bug", f"{short(r['title'], 70).rstrip('.')}. Two testers couldn't make it happen.",
+                 "bugmore", str(r["id"])) for r in qa.asks(uid)[:1]]
+
+
 def _tickets(uid: int) -> list[Step]:
     """A ticket this person has, and the player wrote last. Kian and Dalz: also the private ones nobody took."""
     s, boss = crew.get(uid), uid in bosses()
@@ -204,6 +211,21 @@ def _senior(uid: int, now: float) -> list[Step]:
                  minutes=10)]
 
 
+def _launch(uid: int) -> list[Step]:
+    """Kian and Dalz, until one of them presses it: the new team isn't open yet. And the one setting that is left after it."""
+    from . import launch
+    from .core import launched
+    if uid not in signoff.bosses():
+        return []
+    if launch.halfway():
+        return [Step("launch", "Finish the launch", "One step didn't work. Press Launch once more, it only does what's left.", "launch")]
+    if launch.by_hand():
+        return [Step("launch", "One setting is left", "Only you two can change it. It takes a minute.", "launch")]
+    if launched():
+        return []
+    return [Step("launch", "Open the new staff team", "Staff HQ is ready. Nobody can apply before you press Launch.", "launch", button="Launch day")]
+
+
 def _devs(uid: int) -> list[Step]:
     from .core import cfg
     if uid not in [int(x) for x in (cfg().get("hq") or {}).get("devs") or []]:
@@ -246,13 +268,13 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
     out += _asked(uid)
     out += _sign(uid, now, False)                  # (nothing when the first one is for a player: that card has them all)
     if active:
-        out += _again(uid) + _held(uid) + _training(uid, now)
+        out += _again(uid) + _more(uid) + _held(uid) + _training(uid, now)
     out += _people(uid, now)
     if active:
         out += _senior(uid, now)
         seen = {(x.act, x.arg) for x in out} | {("task", "fix|") for x in out if x.key == "fix"}
         out += [j for j in _jobs(uid, now) if (j.act, j.arg) not in seen]
-    out += _devs(uid)
+    out += _launch(uid) + _devs(uid)
     return out
 
 

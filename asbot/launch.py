@@ -42,6 +42,19 @@ def finished() -> bool:
     return all(done(s) for s in STEPS)
 
 
+def halfway() -> bool:
+    """Somebody pressed Launch, and one step failed."""
+    return any(done(s) for s in STEPS) and not finished()
+
+
+BY_HAND = "hq:launch:warn_menu"
+
+
+def by_hand() -> bool:
+    """After the launch one setting is left that Discord doesn't let a bot change: who sees **Warn** in the main server."""
+    return finished() and not db.kv_get(BY_HAND)
+
+
 def stays(s) -> bool:
     """Only the Head of a department keeps the seat on launch day. Everyone else applies."""
     return bool(s and s.status in ("active", "paused") and s.rank == "head" and s.team)

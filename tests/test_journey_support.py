@@ -126,6 +126,31 @@ async def test_a_ban_appeal(w):
     assert "back" in joe.dm.lower() or "unban" in joe.dm.lower() or "play" in joe.dm.lower(), joe.dm
 
 
+async def test_a_ban_appeal_the_bot_can_do_itself(w):
+    """The account is linked and Roblox lets the bot in: one press of Kian or Dalz and the player is back."""
+    hana, sol, amy = await team(w)
+    joe, d, asked = await w.new("Joe"), w.person(DALZ), []
+
+    async def unban(rid):
+        asked.append(rid)
+        return True
+    w.mod("opencloud").unban = unban
+    await joe.press("Appeal a game ban", on=panel(w))
+    await joe.fill("JoeFlies", "My brother played on my account")
+    db = w.mod("db")
+    db.kv_set(f"ticket_roblox:{db.one('SELECT MAX(id) n FROM tickets')['n']}", 4242)
+    await sol.desk(1)
+    await sol.press("Hand in")
+    await sol.fill("First ban. I would give one more chance.")
+    await d.desk(1)
+    await d.press("Unban")
+    if d.form:
+        await d.answer("One more chance.")
+    await w.settle()
+    assert asked == [4242] and "You can play again" in joe.dm, joe.dm
+    assert "The bot told the player" in "\n".join(look(m) for m in sol.dms) and not w.mod("signoff").waiting()
+
+
 async def test_only_kian_and_dalz_read_these(w):
     hana, sol, amy = await team(w)
     ben, dan, k, d = await w.new("Ben"), await w.new("Dan"), w.person(KIAN), w.person(DALZ)

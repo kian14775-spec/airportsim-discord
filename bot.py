@@ -47,6 +47,8 @@ class AirportBot(commands.Bot):
         self.guild_id = int(os.environ["GUILD_ID"])
 
     async def setup_hook(self):
+        from asbot import safety_net
+        safety_net.install(self)
         for cog in COGS:
             await self.load_extension(cog)
         guild = discord.Object(self.guild_id)

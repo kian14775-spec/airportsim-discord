@@ -200,6 +200,45 @@ async def test_only_your_own_desk(w):
         assert not amy.sees(key), key
 
 
+async def test_nothing_ever_just_fails(w):
+    """A card that was open too long, a form from before a restart, something that breaks: always one clear line."""
+    k, tess, amy = w.person(KIAN), await w.staff("Tess", "qa", "junior"), await w.new("Amy")
+    await k.command("launch")
+    w.too_late()
+    await k.press("Read the message")
+    assert "That card was open too long" in k.card and "Ask for help" in k.labels, k.card
+    await w.round()
+    await tess.press("Report a bug", on=w.in_channel(w.posts("qa_bugs")[0].id)[0])
+    w.too_late()
+    await tess.fill("Stairs don't count", "1. Park the stairs.\n2. Look at the task.", "PC", "Every time")
+    assert "It wasn't sent" in tess.card and "> 1. Park the stairs.\n> 2. Look at the task." in tess.card, tess.card
+    await tess.press("Start")
+    assert "Ask for help" in tess.labels, "and back on the desk"
+    await amy.choose("Game help", on=w.in_channel("support", MAIN)[-1])
+    await amy.choose("My problem isn't listed")
+    w.too_late()
+    await amy.fill("My stairs don't count, I parked them twice.", "AmyFlies")
+    assert "> My stairs don't count, I parked them twice." in amy.card and amy.labels == [], (amy.card, amy.labels)
+
+    from asbot.cogs.desk import Desk
+    real, Desk.more_view = Desk.more_view, None                    # something breaks
+    await tess.desk()
+    await tess.press("More")
+    assert "That didn't work" in tess.card, tess.card
+    Desk.more_view = real
+    launch, w.mod("launch").settings = w.mod("launch").settings, None
+    await k.command("launch")
+    w.mod("launch").settings = launch
+    assert "Something went wrong" in k.card, k.card
+    await k.command("launch")
+    cog = w.bot.get_cog("Launch")
+    cog.state, kept = None, cog.state
+    await k.press("Every step")
+    cog.state = kept
+    assert "That didn't work" in k.card, k.card
+    w.problems.clear()                                             # (all of that was on purpose)
+
+
 @before_the_launch
 async def test_the_launch(w):
     """Kian presses one button, twice. Old roles go with a thank you, the Heads stay, the forms open, nothing pings twice."""
@@ -216,6 +255,9 @@ async def test_the_launch(w):
     await k.fill([("questions.yaml", sample().encode("utf-8"))])
     assert "The questions are in." in k.card, k.card
     assert f"<@{ed.id}> is Operations Manager. That rank is gone" in k.card and f"<@{tia.id}>" in k.card, k.card
+    await k.desk()
+    await k.press("Something else")
+    assert "Open the new staff team" in k.card, f"it is on the desk too, not only in a message: {k.card}"
     launch = w.bot.get_cog("Launch")
     real = launch.step_archive
 
@@ -227,7 +269,10 @@ async def test_the_launch(w):
     await k.press("Yes, launch now")
     launch.step_archive = real
     w.problems.clear()                              # (that one was on purpose)
-    await k.command("launch")
+    assert "It stopped here" in k.card and "Try again" in k.labels, k.card
+    await k.desk()
+    assert "Finish the launch" in k.card, k.card
+    await k.next()
     await k.press("Launch")
     await k.press("Yes, launch now")
     await w.settle()
@@ -237,8 +282,14 @@ async def test_the_launch(w):
     assert [c for c in w.bot.get_guild(MAIN).text_channels if "hiring" in c.name]
     news = [m for m in w.in_channel("announcements", MAIN) if "staff" in look(m).lower()]
     assert len(news) == 1, "one message, also when it had to run twice"
-    await k.desk()
-    assert k.card
+    await k.desk(1)                                 # the one setting a bot can't change
+    assert "One setting is left" in k.card and "Add roles or members" in k.card, k.card
+    await k.press("Done")
+    assert "Everything is set." in k.card
+    await w.person(DALZ).desk()
+    assert "One setting is left" not in w.person(DALZ).card, "done is done, for both"
+    await k.command("launch")
+    assert "Launched" in k.card and "Nothing is left to do" in k.card, k.card
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ CARD_LOOK = 2          # raise it after a new look: every open bug's card is dra
 SKIP_TAGS = {"Fixed", "Duplicate", "Rejected", "Cannot reproduce"}   # old QA server posts that are done
 HINT = {"new": "Try it in the game. Then press one.",
         "reproduced": "It's real. A Senior signs it, then the developers get it.",
-        "needs_info": "{cant} testers couldn't make it happen. Add better steps or a clip. It closes {when} by itself.",
+        "needs_info": "{cant} testers couldn't make it happen. {more} It closes {when} by itself.",
         "devs": "The developers have it now.",
         "fixed": "The developers fixed it. Test it, then press one.",
         "verified": "Fixed, tested and signed.",
@@ -72,7 +72,8 @@ def card_view(r) -> cards.CardView:
     rep, nor = qa.jl(r["repro"]), qa.jl(r["norepro"])
     when = f"<t:{int(r['state_at'] + s['needs_info_days'] * 86400)}:R>"
     hint = HINT[st].format(cant=len(nor), when=when, orig=qa.code(r["dup_of"]) if r["dup_of"] else "another bug",
-                           note=r["note"] or "")
+                           note=r["note"] or "", more="The bot asked the one who found it." if qa.wants_more(r)
+                           else "Can you? Then press a button.")
     small = [f"Happens for {people(rep)}" if rep else "", f"Not for {people(nor)}" if nor else "",
              qa.how_bad(r["severity"])]
     parts = [cards.title(f"{qa.code(r['id'])} {r['title']}", hint)]
@@ -182,19 +183,74 @@ class VoteModal(discord.ui.Modal):
         cog: QA = interaction.client.get_cog("QA")
         uid = interaction.user.id
         await cards.wait(interaction)
-        err, _ = qa.vote(self.bid, uid, self.yes)
+        err, now = qa.vote(self.bid, uid, self.yes)
         if err:
             return await cog.back_to_desk(interaction, err)
         note = " ".join(str(self.note).split())[:300]
         qa.log(self.bid, f"note: {note}", uid)
-        crew.work(uid, "prove", f"qa:{self.bid}:vote:{uid}")
+        crew.work(uid, "prove", qa.work_ref(self.bid, uid))
         files = await got_files(self.proof)
         await cog.say_in_post(self.bid, f"<@{uid}>: {'it happens for me too' if self.yes else 'not for me'}.\n> {note}", files)
         text = "Saved. Thank you."
         if self.yes:
             text = await cog.it_happens(self.bid, interaction.user, int(self.bad.value or 3), note)
+        elif now == "needs_info":
+            await cog.ask_for_more(self.bid)
         await cog.refresh(self.bid)
         await cog.back_to_desk(interaction, text)
+
+
+class MoreButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:qam:(?P<act>more|gone):(?P<id>\d+)"):
+    """In the message to the one who found a bug that two testers couldn't make happen. (A player, or somebody on staff.)"""
+    LABELS = {"more": ("Tell us more", discord.ButtonStyle.primary), "gone": ("It's gone now", discord.ButtonStyle.secondary)}
+
+    def __init__(self, act: str, bid: int):
+        label, style = self.LABELS[act]
+        super().__init__(discord.ui.Button(label=label, style=style, custom_id=f"asbot:qam:{act}:{bid}"))
+        self.act, self.bid = act, bid
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["act"], int(match["id"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        cog: QA = interaction.client.get_cog("QA")
+        uid, r = interaction.user.id, qa.get(self.bid)
+        if r is None or uid not in qa.jl(r["reporters"]) or not qa.wants_more(r):
+            return await cards.show(interaction, cards.note("Thank you", "We don't need more about this one."))
+        if self.act == "more":
+            return await interaction.response.send_modal(MoreModal(self.bid))
+        await cards.wait(interaction)
+        qa.close(self.bid, "It's gone, says the one who found it.", uid)
+        await cards.show(interaction, cards.note("Good to know", "It's closed. Does it come back? Report it again."))
+        await cog.refresh(self.bid)
+
+
+class MoreModal(discord.ui.Modal, title="Tell us more"):
+    def __init__(self, bid: int):
+        super().__init__(timeout=3600)
+        self.bid = bid
+        self.steps = discord.ui.TextInput(min_length=10, max_length=900, style=discord.TextStyle.paragraph,
+                                          placeholder="iPad. A320 at La Palma, gate 3. I open the door, call the stairs, and nothing happens.")
+        self.add_item(discord.ui.Label(text="What do you do, step by step?",
+                                       description="Your device, the plane, the airport.", component=self.steps))
+        self.proof = discord.ui.FileUpload(required=False, max_values=3)
+        self.add_item(discord.ui.Label(text="Picture or clip (if you have one)", component=self.proof))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        cog: QA = interaction.client.get_cog("QA")
+        uid = interaction.user.id
+        await cards.wait(interaction)
+        files = await got_files(self.proof, 3)
+        sent = qa.more(self.bid, uid)
+        if sent:
+            said = "\n".join("> " + x for x in str(self.steps).strip().splitlines() if x.strip())
+            await cog.say_in_post(self.bid, f"The one who found it says:\n{said}\nTry it again.", files)
+            await cog.refresh(self.bid)
+        if hqmod.can_work(uid):
+            return await cog.back_to_desk(interaction, "Sent. They try it again." if sent else "Thank you. It's sorted out already.")
+        await cards.show(interaction, cards.note("Thank you", "We try it again. You get a message when it's fixed." if sent
+                                                 else "It's sorted out already."))
 
 
 async def got_files(field, most: int = 2) -> list:
@@ -328,7 +384,7 @@ class QA(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         qa.tables()
-        bot.add_dynamic_items(QAButton, LogButton, QAGateButton)
+        bot.add_dynamic_items(QAButton, MoreButton, LogButton, QAGateButton)
         self.loop.start()
 
     def cog_unload(self):
@@ -355,6 +411,23 @@ class QA(commands.Cog):
         except discord.HTTPException as e:
             log.warning("qa bug %s note: %s", bid, e)
 
+    async def ask_for_more(self, bid: int) -> None:
+        """Two testers couldn't make it happen: one question to the one who found it. (On staff: it's on My Desk too.)"""
+        r, hq = qa.get(bid), self.bot.get_cog("HQ")
+        if hq is None or not qa.wants_more(r):
+            return
+        await hq.dm(r["reporter_id"], view=cards.note(
+            "We can't make it happen", f"**{r['title']}**\nTwo testers tried it, and it worked for them.\n"
+            "What do you do right before it goes wrong?", MoreButton("more", bid), MoreButton("gone", bid),
+            small_line=f"No answer in {qa.settings()['needs_info_days']} days? Then we close it."))
+
+    async def go_bugmore(self, it: discord.Interaction, arg: str) -> None:
+        """My Desk: **Say more about your bug**."""
+        r = qa.get(int(arg)) if arg.isdigit() else None
+        if r is None or not qa.wants_more(r) or it.user.id not in qa.jl(r["reporters"]):
+            return await self.back_to_desk(it, "That one is sorted out already.")
+        await it.response.send_modal(MoreModal(r["id"]))
+
     async def it_happens(self, bid: int, user: discord.abc.User, sev: int, note: str) -> str:
         """Somebody made it happen: a Senior signs it now. (A Senior who tried a tester's bug did that already.)"""
         r, uid = qa.get(bid), user.id
@@ -369,7 +442,7 @@ class QA(commands.Cog):
         link = f"https://discord.com/channels/{hq_id()}/{r['thread_id']}" if r["thread_id"] else None
         signoff.add("bug_real", f"bug:{bid}", uid, f"{qa.code(bid)} {r['title']}",
                     f"{qa.how_bad(sev)}\n> {note}", team="qa", link=link, skip=qa.jl(r["reporters"]),
-                    extra={"bug": bid, "sev": sev, "work": [f"qa:{bid}:vote:{uid}"], "task": f"qa:{bid}:vote:{uid}"})
+                    extra={"bug": bid, "sev": sev, "work": [qa.work_ref(bid, uid)], "task": qa.work_ref(bid, uid)})
         return "Saved. It's a 1, so the developers have it already." if sev == 1 else "Saved. A Senior signs it now."
 
     async def signed_bug_real(self, row, by: int) -> str | None:
@@ -750,7 +823,7 @@ class QA(commands.Cog):
             await self.import_v3()
         await self.redraw_all()
         for bid in qa.stale_needs_info(db.now()):
-            qa.close(bid, f"Nobody could make it happen in {qa.settings()['needs_info_days']} days.")
+            qa.close(bid, f"{qa.GAVE_UP} in {qa.settings()['needs_info_days']} days.")
             await self.refresh(bid)
 
     @loop.before_loop

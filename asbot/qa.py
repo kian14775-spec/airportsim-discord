@@ -173,6 +173,39 @@ def one_press(r, uid: int, level: int) -> bool:
     return level >= LEVEL["senior"] and r["source"] == "tester" and rep is not None and rep.user_id != uid
 
 
+# ---------- two testers couldn't make it happen: the one who found it is asked ----------
+GAVE_UP = "Nobody could make it happen"
+COPIED = ("import", "retest", "player", "oldhub")        # old bugs that were copied in: nobody is asked about them
+
+
+def wants_more(r) -> bool:
+    """Does the one who found this bug still have to tell us more? (Also after it closed because nobody could.)"""
+    return bool(r and r["reporter_id"]) and r["source"] not in COPIED and (
+        r["state"] == "needs_info" or r["state"] == "closed" and (r["note"] or "").startswith(GAVE_UP))
+
+
+def asks(uid: int) -> list:
+    """The bugs this person found that nobody else could make happen."""
+    tables()
+    return [r for r in db.q("SELECT * FROM qa_bugs WHERE state='needs_info' AND reporter_id=? ORDER BY state_at", uid) if wants_more(r)]
+
+
+def more(bid: int, uid: int) -> bool:
+    """They told us more: everybody tries again, also the ones it didn't happen for."""
+    r = get(bid)
+    if r is None or not wants_more(r) or uid not in jl(r["reporters"]):
+        return False
+    _set(bid, state="new", norepro="[]", note=None)
+    log(bid, "told us more", uid)
+    return True
+
+
+def work_ref(bid: int, uid: int) -> str:
+    """The name of one try in the list of finished tasks. A try after they told us more is a new one."""
+    n = db.one("SELECT COUNT(*) n FROM qa_log WHERE bug_id=? AND what='told us more'", bid)["n"]
+    return f"qa:{bid}:vote:{uid}" + (f":{n + 1}" if n else "")
+
+
 def ask_again(bid: int, by: int, why: str) -> None:
     """The Senior sent it back: the testers try it again and say more."""
     _set(bid, state="new", repro="[]", repro_at=None)

@@ -1079,6 +1079,9 @@ def _(d, iid, token, body, files, **_k):
     if d.w.now - t["at"] > 3:
         raise Refused(404, "Unknown interaction", 10062)
     t["answered"] = True
+    first = d.calls[t["calls"]:-1]                          # what the bot asked Discord for before it answered
+    if len(first) > 3:
+        d.w.problems.append(f"too slow: {len(first)} things before the first answer to {t['name']} (Discord waits 3 seconds): {first[:4]}")
     kind, data = body["type"], body.get("data") or {}
     out = {"interaction": {"id": str(iid), "type": t["type"], "response_message_loading": False, "response_message_ephemeral": False}}
     if kind == 4:                                           # a new message
@@ -1371,7 +1374,7 @@ class Person:
         self.w.now += 7                                    # a person needs a moment for everything
         token, iid = f"tok{d.id()}", d.id()
         t = d.tokens[token] = {"type": kind, "user": self.id, "channel": cid, "guild": gid, "message": msg, "answered": False,
-                               "at": self.w.now, "original": None}
+                               "at": self.w.now, "original": None, "calls": len(d.calls), "name": data.get("custom_id") or data.get("name")}
         ch = d.channels[cid]
         raw = {"id": str(iid), "application_id": str(BOT), "type": kind, "data": data, "token": token, "version": 1, "locale": "en-US",
                "attachment_size_limit": 10485760, "entitlements": [], "channel": clean(ch), "channel_id": str(cid),
@@ -1736,6 +1739,14 @@ class World:
         self._patch(discord.utils, "utcnow", lambda: real.fromtimestamp(world.now, dt.timezone.utc))
 
     KEEP = ("n", "users", "guilds", "channels", "messages", "files", "dms", "closed_dms", "invites", "events")
+
+    def too_late(self) -> None:
+        """Every private card and form on the screens is too old now (15 minutes went by, or the bot restarted)."""
+        s = self.bot._connection._view_store
+        for items in s._views.values():
+            for k in [k for k, x in items.items() if x.view and x.view.timeout]:
+                del items[k]
+        s._modals.clear()
 
     def save(self, file: Path) -> None:
         """Everything Discord remembers, for start(again=file): the same servers after a restart or with newer code.

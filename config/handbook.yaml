@@ -125,6 +125,7 @@ chapters:
     sections:
       - ["Steps", "1. Same plane, same airport, same device.\n2. Count your tries: 3 of 3, or 1 of 5.\n3. Press **It happens for me too** or **Not for me**."]
       - ["How bad is it?", "- **1:** the game breaks.\n- **2:** a big thing doesn't work.\n- **3:** a small problem.\n- **4:** it only looks wrong."]
+      - ["Works for you?", "Counts too. After two, the bot asks the finder."]
       - ["A new one?", "Press **Report a bug** in {#qa_bugs}."]
       - ["A way to cheat?", "Never post it. Press **Emergency**."]
 

@@ -147,6 +147,69 @@ async def test_a_bug_from_new_to_gone(w):
     assert "**It works.**" in "\n".join(look(m) for m in w.in_channel(item.id))
 
 
+async def test_two_testers_cant_make_it_happen(w):
+    """Then the one who found it gets one question. They say more, and everybody tries again."""
+    sam, tess = await w.staff("Sam", "qa", "senior"), await w.staff("Tess", "qa", "junior")
+    tim, tia, amy = await w.staff("Tim", "qa", "junior"), await w.staff("Tia", "qa", "junior"), await w.new("Amy")
+    await w.person(KIAN).desk(2)
+    await w.round()
+    qa, crew = w.mod("qa"), w.mod("crew")
+    cog = w.bot.get_cog("QA")
+
+    async def bug(title: str, who, source: str) -> int:
+        r = qa.add(title, "It happens every time.", reporter=who.id, source=source)
+        await cog.post_bug(r["id"])
+        return r["id"]
+
+    async def not_for(title: str, *who):
+        for p in who:
+            await p.press("Not for me", on=w.in_channel(post(w, "qa_bugs", title).id)[1])
+            await p.fill("PC, A320 at Palanga. I tried it 3 times, all fine.")
+
+    # a player's bug: one message with two buttons, and what they say goes to the post
+    a = await bug("The stairs don't count", amy, "ticket")
+    await not_for("stairs", tess)
+    assert not amy.dms, "one tester is not enough to ask"
+    await not_for("stairs", tim)
+    assert "We can't make it happen" in amy.dm and "The stairs don't count" in amy.dm, amy.dm
+    assert "The bot asked the one who found it" in look(w.in_channel(post(w, "qa_bugs", "stairs").id)[1])
+    done = crew.finished(tess.id)
+    await amy.press("Tell us more", on=amy.dms[-1])
+    await amy.fill("iPad. I land at La Palma.\nI open the door and call the stairs. @everyone")
+    assert "Thank you" in amy.card and "You get a message when it's fixed" in amy.card and "My Desk" not in amy.card
+    said = look(w.in_channel(post(w, "qa_bugs", "stairs").id)[-1])
+    assert "> iPad. I land at La Palma.\n> I open the door" in said, said
+    assert qa.get(a)["state"] == "new" and qa.jl(qa.get(a)["norepro"]) == []
+    await w.wait(days=1)
+    await tess.press("It happens for me too", on=w.in_channel(post(w, "qa_bugs", "stairs").id)[1])
+    await tess.fill("2: a big thing doesn't work", "iPad at La Palma. 3 of 3 now.")
+    assert qa.get(a)["state"] == "reproduced" and crew.finished(tess.id) == done + 1, "the second try is a new task"
+
+    # a tester's own bug: it is on My Desk too. This one is gone by now.
+    b = await bug("The horn stays on", tia, "tester")
+    await not_for("horn", tess, tim)
+    await tia.desk()
+    assert "Say more about your bug" in tia.card, tia.card
+    await tia.next()
+    assert tia.form["title"] == "Tell us more"
+    await tia.press("It's gone now", on=tia.dms[-1])
+    assert qa.get(b)["state"] == "closed" and "Good to know" in tia.card
+    await tia.desk()
+    assert "Say more" not in tia.card
+
+    # nobody answers: it closes after a week, and an answer after that opens it again
+    c = await bug("The map is empty", amy, "ticket")
+    await not_for("map", tess, tim)
+    await w.wait(days=8)
+    await w.tick("QA")
+    assert qa.get(c)["state"] == "closed"
+    await amy.press("Tell us more", on=amy.dms[-1])
+    await amy.fill("On my phone, right after I join. The whole map is grey.")
+    assert qa.get(c)["state"] == "new"
+    assert not [x for x in amy.dms if "Tell us more" in look(x)], "an answered message has no buttons left"
+    assert sam.id and not w.problems, w.problems
+
+
 async def test_an_update_waits_for_every_signature(w):
     mara, hana = await w.staff("Mara", "qa", "head"), await w.staff("Hana", "support", "head")
     sam, tess = await w.staff("Sam", "qa", "senior"), await w.staff("Tess", "qa", "junior")
