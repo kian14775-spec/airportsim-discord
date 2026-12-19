@@ -123,8 +123,7 @@ def open_incident(kind: str, guild_id: int | None, subject_id: int | None, summa
     sev = KINDS[kind][0]
     iid = db.run("INSERT INTO tower_incidents(kind, sev, guild_id, subject_id, opened, summary, data, log) "
                  "VALUES(?,?,?,?,?,?,?,?)", kind, sev, guild_id, subject_id, now, summary[:500],
-                 json.dumps(extra or {}), json.dumps([(now, "Detected"), (now, first_log)] if first_log else
-                                                     [(now, "Detected")]))
+                 json.dumps(extra or {}), json.dumps([(now, first_log or "The bot saw it")]))
     return iid, True
 
 
@@ -331,7 +330,8 @@ SEV_WORD = {1: "very serious", 2: "serious", 3: "small"}
 
 
 def sev_text(sev: int) -> str:
-    return SEV_WORD.get(sev, "small").capitalize()
+    """The start of a line: "**Serious.** ". A small one says nothing."""
+    return f"**{SEV_WORD[sev].capitalize()}.** " if sev in (1, 2) else ""
 
 
 def on_duty(seats: dict) -> set[int]:

@@ -21,7 +21,7 @@ def monday_card(week: str, seats: dict, teams: dict[str, str]) -> cards.CardView
         *[cards.section(name, rp.line(rp.numbers(key, week, seats))) for key, name in teams.items()],
         cards.section("Nobody was here", "\n".join(f"{h} (UTC)" for h in hours[:4])) if hours else None,
         cards.row(GoButton("people", label="My people", main=True)),
-        cards.small("Five finished tasks of last week wait on every Head's desk. Look if they were done well.")))
+        cards.small("A few finished tasks of last week wait on every Head's desk. Were they done well?")))
 
 
 class Reports(commands.Cog):

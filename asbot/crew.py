@@ -301,7 +301,7 @@ def jload(text: str | None) -> list:
 # Chat never counts as a day. Weeks start on Monday, 00:00 UTC.
 
 NOT_WORK = {"chat_day", "manual"}
-HALF_WORK = {"tested", "answered"}       # a part of a task (one fix of a pack, one of 3 questions): no day by itself
+HALF_WORK = {"answered"}                 # a part of a task (one of 3 questions): no day by itself
 
 
 def work(user_id: int, kind: str, ref: str, at: float | None = None) -> None:

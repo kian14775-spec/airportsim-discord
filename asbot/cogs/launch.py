@@ -91,7 +91,7 @@ class Launch(commands.Cog):
         gaps, old, _chans = self.state()
         seats = crew.all_seats()
         test = [] if ln.done("seats") else ln.test_seats(seats)
-        what = ln.short_steps(len(test), 0 if ln.done("old_staff") else len([m for m, _ in old if m.id not in test]))
+        what = ln.short_steps(test, 0 if ln.done("old_staff") else len([m for m, _ in old if m.id not in test]))
         parts = [cards.text(notice) if notice else None,
                  cards.title("Launch day", "One press opens the new staff team for everyone. It takes about 2 minutes."),
                  cards.section("Who runs it", ln.who_runs(seats)),
@@ -104,7 +104,7 @@ class Launch(commands.Cog):
         else:
             btns.append(Press("Launch", self.ask_sure, discord.ButtonStyle.danger))
         btns += [Press("Read the message", self.show_message), Press("Every step", self.show_steps)]
-        if any(not crew.heads_of(t, seats) for t in ln.settings()["seats"]):
+        if any(not crew.heads_of(t, seats) for t in crew.NAMES):
             btns.append(go("newhead", "launch", label="Pick a Head"))
         return cards.CardView(cards.container(*parts, cards.row(*btns)), timeout=900)
 

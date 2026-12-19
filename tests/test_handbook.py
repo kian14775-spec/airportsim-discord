@@ -83,7 +83,7 @@ def test_the_numbers_are_true():
          f"every {teamset.CHAT_GAP_S // 60} minutes", f"{quiet.ASK_AFTER} weeks in a row", f"{quiet.END_AFTER} of the last {quiet.OF_LAST}")
     away = next(c["key"] for c in CH if "I'm away" in body(c) and c["key"] != "week")
     said(away, f"Up to {crew.AUTO_LEAVE_DAYS} days in {crew.AUTO_LEAVE_WINDOW // 30} months", f"within {e['rejoin_days']} days")
-    said("senior_sign", f"After {signoff.Kind('').up[1]} hours it goes to the Head", f"after {signoff.Kind('').up[2] // 24} days to Kian and Dalz",
+    said("senior_sign", f"After {signoff.Kind('').up[1]} hours the Head", f"after {signoff.Kind('').up[2] // 24} days Kian and Dalz",
          f"1 in {round(1 / signoff.WRONG_SHARE)}", f"{signoff.PEN_DAYS // 7} weeks")
     hours = [f"{h} hour" if h < 24 else f"{h // 24} day" for h in strikes.STEPS.values() if h]
     said("support_report", "a warning, " + ", ".join(hours) + f", {strikes.MAX_HOURS // 24} days", f"From {strikes.TWO_NAMES // 24} day a Senior signs")

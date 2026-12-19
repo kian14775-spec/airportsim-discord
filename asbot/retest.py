@@ -254,11 +254,9 @@ def let_go(uid: int) -> int:
     return db.changes("UPDATE fix_checks SET held_by=NULL, held_at=NULL, pack=NULL WHERE held_by=? AND state='wait'", uid)
 
 
-def pack_done(uid: int, pack: str | None) -> bool:
-    """The pack is a finished task: nothing of it is left, and at least one fix got a result. (What they couldn't
-    test or gave back is no longer in the pack.)"""
-    rows = pack_of(uid, pack) if pack else []
-    return bool(rows) and not any(c["state"] == "wait" for c, _ in rows)
+def pack_counts(uid: int, pack: str | None) -> bool:
+    """The pack is a finished task: at least one fix of it got a result."""
+    return bool(pack) and any(c["state"] != "wait" for c, _ in pack_of(uid, pack))
 
 
 def to_sign() -> int:

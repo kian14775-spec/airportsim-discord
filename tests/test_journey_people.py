@@ -205,7 +205,8 @@ async def test_the_launch(w):
     """Kian presses one button, twice. Old roles go with a thank you, the Heads stay, the forms open, nothing pings twice."""
     k, crew = w.person(KIAN), w.mod("crew")
     jo, tia = await w.staff("Jo", "support", "head"), await w.staff("Tia", "qa", "trainee")
-    olga = await w.new("Olga")
+    olga, ed = await w.new("Olga"), await w.new("Ed", hq=True)
+    crew.save(crew.Seat(ed.id, None, "ops", 77, None, 60, w.now - 5 * 86400))      # a rank from before
     await w.give(olga.id, "Server Moderator")
     await w.round()
     await tia.command("launch")
@@ -214,6 +215,7 @@ async def test_the_launch(w):
     await k.press("Add the questions")
     await k.fill([("questions.yaml", sample().encode("utf-8"))])
     assert "The questions are in." in k.card, k.card
+    assert f"<@{ed.id}> is Operations Manager. That rank is gone" in k.card and f"<@{tia.id}>" in k.card, k.card
     launch = w.bot.get_cog("Launch")
     real = launch.step_archive
 
@@ -231,7 +233,7 @@ async def test_the_launch(w):
     await w.settle()
     assert w.mod("core").launched()
     assert crew.get(jo.id).status == "active" and crew.get(tia.id).status == "former", "the Heads stay, a test seat ends"
-    assert olga.roles(MAIN) == {"Former Staff"} and len([m for m in olga.dms if "Thank you" in look(m)]) == 1
+    assert crew.get(ed.id).status == "former" and olga.roles(MAIN) == {"Former Staff"} and len([m for m in olga.dms if "Thank you" in look(m)]) == 1
     assert [c for c in w.bot.get_guild(MAIN).text_channels if "hiring" in c.name]
     news = [m for m in w.in_channel("announcements", MAIN) if "staff" in look(m).lower()]
     assert len(news) == 1, "one message, also when it had to run twice"

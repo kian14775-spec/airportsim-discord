@@ -96,6 +96,25 @@ async def test_staff_to_senior(w):
     assert crew.get(tess.id).rank == "senior" and "Senior" in tess.roles() and "Staff" not in tess.roles(), tess.roles()
 
 
+async def test_one_of_three_counts_too(w):
+    """Somebody tests one fix of three, closes Discord and forgets the rest: the day and the task count, the rest goes back."""
+    sam, tess = await w.staff("Sam", "qa", "senior"), await w.staff("Tess", "qa", "junior", days=5)
+    await fixes(w, 3)
+    await tess.desk(1)
+    await tess.press("Hand in")
+    await tess.answer("La Palma, twice, on a phone. It works.")
+    crew, retest = w.mod("crew"), w.mod("retest")
+    assert len(crew.active_days(tess.id, crew.this_week())) == 1 and crew.finished(tess.id) == 1
+    assert len(retest.held(tess.id)) == 2
+    await w.wait(days=3)
+    await w.round()
+    assert not retest.held(tess.id) and len(retest.board()["wait"]) == 2
+    await sam.desk(1)
+    await sam.press("Sign")
+    await tess.desk()
+    assert "Nice work" in tess.card, tess.card
+
+
 async def test_a_bug_from_new_to_gone(w):
     """Tess reports it, Tim makes it happen, Sam signs. Kian fixes it, Tess tests, Sam signs: gone. Two names, twice."""
     sam, tess, tim = await w.staff("Sam", "qa", "senior"), await w.staff("Tess", "qa", "junior"), await w.staff("Tim", "qa", "junior")

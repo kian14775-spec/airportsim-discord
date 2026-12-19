@@ -40,7 +40,7 @@ def incident_card(inc, lockdown_on: bool = False, ping=(), private: bool = False
     d = tw.data(inc)
     lines = [inc["summary"]] if inc["summary"] else []
     if inc["subject_id"]:
-        lines.append(f"**Who:** <@{inc['subject_id']}> (`{inc['subject_id']}`)")
+        lines.append(f"**Who:** <@{inc['subject_id']}>")
     if d.get("evidence"):
         lines.append(quote(d["evidence"], 400))
     for m in list((d.get("messages") or {}).values())[-4:]:
@@ -69,7 +69,7 @@ def incident_card(inc, lockdown_on: bool = False, ping=(), private: bool = False
     sofar = "" if private else "\n-# ".join(f"<t:{int(t)}:t> {text}" for t, text in tw.timeline(inc)[-5:])
     back = GoButton("desk", label="Back") if private else None
     return cards.CardView(cards.container(
-        cards.title(name, f"**{tw.sev_text(inc['sev'])}.** {st}".strip()),
+        cards.title(name, f"{tw.sev_text(inc['sev'])}{st}".strip() or None),
         cards.text("\n".join(lines)[:2500]) if lines else None,
         cards.text(what) if what else None,
         cards.row(*btns, *([back] if back else [])) if btns or back else None,
@@ -246,7 +246,7 @@ class Tower(commands.Cog):
         btns = [discord.ui.Button(label="Open it", url=link)] if link else []
         for uid in tw.page_targets(inc["sev"], crew.all_seats(), signoff.bosses()):
             await self.dm(uid, view=cards.note(
-                tw.KINDS[inc["kind"]][1], f"**{tw.sev_text(inc['sev'])}.** {inc['summary']}\nPress **I'll take it** there, so the "
+                tw.KINDS[inc["kind"]][1], f"{tw.sev_text(inc['sev'])}{inc['summary']}\nPress **I'll take it** there, so the "
                                           "others know.", *btns))
 
     # ---- buttons ----

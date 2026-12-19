@@ -62,7 +62,7 @@ def test_same_thing_grows_one_card():
     b, again = tw.open_incident("hacked", 1, 900, "x", None, "second", NOW + 5)
     c, other = tw.open_incident("hacked", 1, 901, "x", None, "other person", NOW)
     assert is_new and not again and a == b and other and c != a
-    assert [t for _, t in tw.timeline(tw.get(a))] == ["Detected", "first", "second"]
+    assert [t for _, t in tw.timeline(tw.get(a))] == ["first", "second"]
     r1, _ = tw.open_incident("raid", 1, None, "wave", None, "", NOW)
     r2, n2 = tw.open_incident("raid", 1, None, "wave 2", None, "more", NOW)
     assert r1 == r2 and not n2, "an open raid grows, no second raid card"

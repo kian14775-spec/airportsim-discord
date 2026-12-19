@@ -29,6 +29,20 @@ def all_issues() -> list[str]:
     return status().get("issues", []) + [i for i in auto if i not in status().get("issues", [])]
 
 
+def issue_lines() -> list[str]:
+    """The same list in two short lines for the support card: what is broken now, and what the next update fixes."""
+    from .. import devboard
+    now, soon = [], []
+    for issue in all_issues():
+        name, _, state = issue.partition(" · ")
+        (soon if state == devboard.PUBLIC_LABEL["ready"] else now).append(name)
+
+    def line(head: str, names: list[str]) -> list[str]:
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        return [f"{head}: {', '.join(names[:3])}{more}"] if names else []
+    return line("We are fixing", now) + line("Fixed in the next update", soon)
+
+
 def may_ping(uid: int) -> bool:
     """A ping for everyone: Kian and Dalz alone, and the Head of Media & Communications. All others get a signature first."""
     from . import hq as hqmod
@@ -170,9 +184,7 @@ class News(commands.Cog):
         name, colour = STATES.get(s["state"], STATES["ok"])
         from .tickets import eta_text
         lines = [f"Game: **{name}**" + (f", {self.players:,} playing" if self.players is not None else "")]
-        issues = all_issues()
-        if issues:
-            lines.append("We are fixing: " + ", ".join(issues))
+        lines += issue_lines()
         lines.append(f"We usually answer in {eta_text()}.")
         if s.get("next_update"):
             lines.append(f"Next update: {s['next_update']}")

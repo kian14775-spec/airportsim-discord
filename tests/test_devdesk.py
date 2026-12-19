@@ -86,6 +86,7 @@ def test_priorities_public_and_known_issues():
     assert dv.known_issues() == ["Lights stay on · Fixed in the next update"]
     with mock.patch.object(news, "status", lambda: {"state": "ok", "issues": ["Servers slow"], "next_update": None}):
         assert news.all_issues() == ["Servers slow", "Lights stay on · Fixed in the next update"]
+        assert news.issue_lines() == ["We are fixing: Servers slow", "Fixed in the next update: Lights stay on"]
     shipped = dv.ship_ready()
     assert [r["id"] for r in shipped] == [bug["id"]] and dv.known_issues() == []
     assert dv.changelog(shipped) == "**Fixed**\n- Lights stay on"

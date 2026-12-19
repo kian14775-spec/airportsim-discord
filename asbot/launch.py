@@ -89,21 +89,30 @@ def who_runs(seats: dict) -> str:
         heads = crew.heads_of(t, seats)
         lines.append(f"{name}: " + (", ".join(f"<@{u}>" for u in heads) if heads
                                     else f"<@{asked[t]}>, as soon as both of you said yes" if asked.get(t) else "Kian and Dalz, no Head yet"))
+    for u in old_managers(seats):
+        if u not in asked.values():
+            lines.append(f"\n<@{u}> is Operations Manager. That rank is gone: make them a Head, or their seat ends too.")
     return "\n".join(lines)
+
+
+def old_managers(seats: dict) -> list[int]:
+    """The rank above the Heads from before: it doesn't exist any more."""
+    return [s.user_id for s in seats.values() if s.rank == "ops" and s.status == "active"]
 
 
 def count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def short_steps(test: int, old: int) -> list[str]:
-    """What happens, in a few short lines (the card for Kian and Dalz)."""
+def short_steps(test: list[int], old: int) -> list[str]:
+    """What happens, in a few short lines (the card for Kian and Dalz). Who loses a seat is there by name."""
     s = settings()
     out = []
     if old:
         out.append(count(old, "person loses their old staff role and gets", "people lose their old staff role and get") + " a thank-you message.")
     if test:
-        out.append(count(test, "test seat ends", "test seats end") + ". The Heads stay.")
+        names = ", ".join(f"<@{u}>" for u in test[:10]) + (f" and {len(test) - 10} more" if len(test) > 10 else "")
+        out.append(f"{count(len(test), 'test seat ends', 'test seats end')}: {names}. The Heads stay.")
     out.append("The form opens for " + " and ".join(f"{n} in {crew.NAMES.get(t, t)}" for t, n in s["seats"].items()) + ".")
     out.append("One message goes in #announcements.")
     return out

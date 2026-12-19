@@ -172,10 +172,11 @@ def test_a_pack_is_up_to_five_that_belong_together():
     assert [p[1]["id"] for p in retest.take_pack(B, 1)] == [c], "nobody gets a fix somebody else holds"
     assert retest.take_pack(DALZ, 99) == [] and len(retest.board()["now"]) == 3
     pack = retest.held(A)[0][0]["pack"]
+    assert not retest.pack_counts(A, pack)
     retest.record(a, A, True, "fine twice")
-    assert not retest.pack_done(A, pack) and len(retest.pack_of(A, pack)) == 2
+    assert retest.pack_counts(A, pack) and len(retest.pack_of(A, pack)) == 2, "one result: a finished task"
     retest.cant(b, A)
-    assert retest.pack_done(A, pack) and retest.held(A) == [], "could not test the last one: the pack is done"
+    assert retest.pack_counts(A, pack) and retest.held(A) == [], "could not test the last one: the pack is over"
     assert retest.take_pack(A, 1) == [], "and that one is not shown to them again"
     retest.let_go(B)
     assert sorted(p[1]["id"] for p in retest.free_for(B, 1)) == [b, c]
@@ -199,7 +200,7 @@ def test_only_couldnt_test_is_no_task():
     bug()
     c, item = retest.take_pack(A, 1)[0]
     retest.cant(item["id"], A)
-    assert not retest.pack_done(A, c["pack"]), "nothing was tested, so nothing counts"
+    assert not retest.pack_counts(A, c["pack"]), "nothing was tested, so nothing counts"
 
 
 def test_sweep_and_old_reports():
@@ -444,13 +445,13 @@ def test_one_card_from_start_to_hand_in():
     v = it.edit_original_response.call_args.kwargs["view"]
     assert "Saved. A Senior signs it." in words(v) and ids(v) == [f"asbot:rtk:do:{b}:0", "asbot:rtk:stop:0:0"]
     assert "Handed in: still broken" in words(v) and retest.to_sign() == 1
-    assert crew.active_days(A, crew.this_week()) == [], "half a pack is no finished task yet"
+    assert len(crew.active_days(A, crew.this_week())) == 1 and crew.finished(A) == 1, "one tested fix: the day counts"
     desk = NS(open=mock.AsyncMock())
     k.table["Desk"] = desk
     it = inter(A, k, private=True)
     asyncio.run(fill(rmod.ResultModal(k.rt, dv.get(b), None, uid=A), "pass", "closes every time").on_submit(it))
     assert desk.open.await_args.args[1].startswith("Handed in."), "the pack is done: back to My Desk"
-    assert len(crew.active_days(A, crew.this_week())) == 1 and crew.finished(A) == 1
+    assert len(crew.active_days(A, crew.this_week())) == 1 and crew.finished(A) == 1, "the whole pack is still one task"
     it = inter(B, k, private=True)
     asyncio.run(rmod.TestButton(0).callback(it))
     assert desk.open.await_args.args[1] == retest.why_nothing(B, crew.LEVEL["junior"])

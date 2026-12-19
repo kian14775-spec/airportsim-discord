@@ -726,6 +726,7 @@ class Missions(commands.Cog):
         if db.kv_get("look_week") == wk:
             return 0
         db.kv_set("look_week", wk)
+        signoff.drop_all("look")                    # never more than five on a desk: last Monday's are over
         a, b = crew.week_bounds(crew.prev_weeks(wk, 1)[0])
         n = 0
         for team in crew.SHORT:

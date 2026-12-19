@@ -85,6 +85,9 @@ def test_nobody_there_is_skipped_at_once():
     assert who(sid) == ("head", [HEAD_SUP]), "own Head is away: another Head"
     away(HEAD_SUP)
     assert who(sid) == ("boss", [KIAN, DALZ])
+    fresh(HEAD_QA, SENIOR)
+    sid = fix()
+    assert who(sid) == ("boss", [KIAN, DALZ]), "nobody runs that department yet: not the Head of another one"
     fresh(HEAD_QA, HEAD_SUP, SENIOR)
     sid = fix()
     assert who(sid) == ("boss", [KIAN, DALZ]), "no Senior and no Head yet: Kian and Dalz, the first one signs"
@@ -92,14 +95,18 @@ def test_nobody_there_is_skipped_at_once():
     assert who(fix(KIAN, "check:9")) == ("boss", [DALZ]), "Kian's own: only Dalz"
 
 
-def test_the_clock_moves_it_up_and_never_signs():
+def test_the_clock_asks_more_people_and_never_signs():
     fresh()
     t0 = db.now()
     sid = fix(at=t0)
+    so.told(SENIOR, [so.get(sid)], t0)
     assert so.step_up(t0 + 23 * H) == []
-    assert [r["id"] for r in so.step_up(t0 + 25 * H)] == [sid] and who(sid) == ("head", [HEAD_QA])
+    assert [r["id"] for r in so.step_up(t0 + 25 * H)] == [sid] and who(sid) == ("senior", [SENIOR, HEAD_QA])
+    assert list(so.to_tell(t0 + 25 * H)) == [HEAD_QA], "the Senior knows already"
     assert so.step_up(t0 + 26 * H) == [], "one step, once"
-    assert [r["id"] for r in so.step_up(t0 + 73 * H)] == [sid] and who(sid) == ("boss", [KIAN, DALZ])
+    assert so.block(so.get(sid), SENIOR) is None, "a Senior who was away for a day can still sign it"
+    assert so.block(so.get(sid), TRAINEE) == "A Senior signs this one."
+    assert [r["id"] for r in so.step_up(t0 + 73 * H)] == [sid] and who(sid) == ("senior", [SENIOR, HEAD_QA, KIAN, DALZ])
     assert so.step_up(t0 + 500 * H) == [] and so.get(sid)["state"] == "waits", "nothing ever passes by itself"
 
 

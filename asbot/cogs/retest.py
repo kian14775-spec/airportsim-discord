@@ -36,7 +36,7 @@ def board_view() -> cards.CardView:
 
     n = len(b["wait"]) + len(b["now"])
     art = cards.art(ART, opsart.dev_board({"To test": col(b["wait"]), "Testing now": col(b["now"]),
-                                           "To sign": col(b["sign"]), "Done this week": col(b["pass"] + b["fail"])},
+                                           "To sign": col(b["sign"]), "Done": col(b["pass"] + b["fail"])},
                                           title="TEST BOARD", right=f"{n} to test"))
     if n:
         text = (f"**{n}** fix{' waits' if n == 1 else 'es wait'} for a test.\nPress **Test fixes**: you get up to "
@@ -254,33 +254,20 @@ class Retest(commands.Cog):
 
     async def cant(self, it: discord.Interaction, iid: int) -> None:
         uid = it.user.id
-        c = retest.waiting_for(iid)
-        pack = c["pack"] if c is not None else None
         retest.cant(iid, uid)
         self.mark()
-        self.count(uid, pack)
         await self.after_hand_in(it, iid, "OK, someone else tries that one.")
 
     async def stop(self, it: discord.Interaction) -> None:
         """**Stop here**: what is left goes back on the board, what they handed in counts."""
         uid = it.user.id
         mine = retest.held(uid)
-        pack = mine[0][0]["pack"] if mine else None
         retest.let_go(uid)
         self.mark()
-        self.count(uid, pack)
         desk = self.bot.get_cog("Desk")
         if desk is not None:
             return await desk.open(it, "The rest is back on the board." if mine else "")
         await cards.show(it, pack_view(uid, []))
-
-    @staticmethod
-    def count(uid: int, pack: str | None) -> bool:
-        """A finished pack is one finished task (and the day counts)."""
-        if pack and retest.pack_done(uid, pack):
-            crew.work(uid, "fix_pack", f"pack:{pack}")
-            return True
-        return False
 
     async def ask(self, interaction: discord.Interaction, item, passed: bool) -> None:
         """**Fixed for me** / **Still broken** on a QA bug card: the same result form as on the test board."""
@@ -300,7 +287,8 @@ class Retest(commands.Cog):
             return no
         c = retest.record(item_id, uid, passed, note, device, session_id)
         crew.work(uid, "tested", f"retest:{c['id']}")
-        self.count(uid, c["pack"])
+        if c["pack"]:               # one tested fix and the pack is a finished task, also when they never come back for the rest
+            crew.work(uid, "fix_pack", f"pack:{c['pack']}")
         if files and item["thread_id"]:
             await self.post_files(item, uid, files)
         on = f" ({c['device']})" if c["device"] else ""
@@ -351,7 +339,7 @@ class Retest(commands.Cog):
         pack = (retest.get(cid) or {"pack": None})["pack"]
         gone = not db.one("SELECT 1 FROM hq_work WHERE ref=?", f"retest:{cid}")
         retest.again(cid, None if gone else row["maker"])
-        if gone and pack and not retest.pack_done(row["maker"], pack):
+        if gone and pack and not retest.pack_counts(row["maker"], pack):
             crew.unwork(f"pack:{pack}", gone=True)        # nothing real is left of that pack
         self.mark()
         return None

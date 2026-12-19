@@ -407,20 +407,17 @@ class Desk(commands.Cog):
         s = crew.get(uid)
         seated = bool(s and s.status == "active")
         lead = self.is_lead(uid)
-        out = ["file"] if seated else []
-        out.append("book")
-        if seated:
-            out += ["profile", "back" if crew.on_leave_now(uid, today()) else "away"]
+        out = ["people", "hire", "team"] if lead else []       # what a Head needs most comes first
         from .qasessions import can_plan
         if can_plan(uid):
             out.append("plan")
         from .events import can_host
-        if can_host(discord.Object(uid)):
+        if can_host(discord.Object(uid)) and (hqmod.is_boss(uid) or s and s.team == "media"):
             out.append("event")
-        if lead:
-            out += ["people", "hire", "team"]
+        out.append("book")
         if seated:
-            out.append("stay" if exits.pending(uid) else "bye")
+            out += ["file", "profile", "back" if crew.on_leave_now(uid, today()) else "away",
+                    "stay" if exits.pending(uid) else "bye"]
         return out
 
     def more_view(self, uid: int) -> cards.CardView:

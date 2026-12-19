@@ -6,9 +6,10 @@ through this one list: a tested fix, a long time-out, a ban, a Trainee's first t
 Who is asked, one step at a time (a step with nobody in it, or only people who are away, is skipped at once):
     buddy  -> the Trainee's buddy
     senior -> the Seniors of that department
-    head   -> the Head of that department, else another Head
+    head   -> the Head of that department (away: another Head; no Head yet: Kian and Dalz)
     boss   -> Kian and Dalz, the first one signs
-Nobody signed? After 24 hours it goes to the Head, after 72 hours to Kian and Dalz. Nothing ever passes by itself.
+Nobody signed? After 24 hours the Head is asked too, after 72 hours Kian and Dalz too. Nobody loses it, and nothing ever
+passes by itself.
 (A Trainee's answer to a player moves faster: 2 hours, 6 hours, 24 hours. Somebody is waiting for it.)
 Sent back twice? The people who sent it back can't decide the third time.
 A Senior who signs too many wrong ones (more than 1 in 10) gives the pen to the Head for 2 weeks.
@@ -22,6 +23,7 @@ from . import crew, db
 
 STEPS = ("buddy", "senior", "head", "boss")
 WRONG_OF, WRONG_MIN, WRONG_SHARE, PEN_DAYS = 30, 10, 0.10, 14
+NEVER = 10 ** 6
 
 
 @dataclass(frozen=True)
@@ -34,7 +36,7 @@ class Kind:
     no: str = "Send back"
     player: bool = False           # somebody outside staff waits for it: on top of the list
     ask_why: bool = True           # sending it back needs one line
-    up: tuple = (0, 24, 72)        # after how many hours it goes to a Senior, the Head, Kian and Dalz
+    up: tuple = (0, 24, 72)        # after how many hours a Senior, the Head, Kian and Dalz are asked too
     tell: bool = False             # the maker gets a DM when it is signed (they have to do something next)
     ask: str = "What should they change?"                       # the question when it goes back
     hint: str = "One kind, clear line. They read it."
@@ -89,13 +91,15 @@ KINDS: dict[str, Kind] = {
     "away": Kind("A long time away", "head", "Life goes first. Say yes when you can.", "Yes", "No"),
     "quiet": Kind("Someone missed 4 weeks", "head", "Write to them first. Ending a seat needs a second name.",
                   "Ask to end the seat", "Give them time", ask_why=False),
-    "look": Kind("A finished task of last week", "head", "One quick look. Was it done well?", "Fine", "Not good"),
+    "look": Kind("A finished task of last week", "head", "One quick look. Was it done well?", "Fine", "Not good",
+                 up=(0, 24, NEVER)),
 }
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS signoffs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, ref TEXT NOT NULL,
     team TEXT, maker INTEGER NOT NULL, about INTEGER, buddy INTEGER, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
-    link TEXT, data TEXT NOT NULL DEFAULT '{}', level TEXT NOT NULL, level_at REAL NOT NULL, made_at REAL NOT NULL,
+    link TEXT, data TEXT NOT NULL DEFAULT '{}', start TEXT NOT NULL, level TEXT NOT NULL, level_at REAL NOT NULL,
+    made_at REAL NOT NULL,
     state TEXT NOT NULL DEFAULT 'waits', signer INTEGER, done_at REAL, reason TEXT, skip TEXT NOT NULL DEFAULT '[]',
     told TEXT NOT NULL DEFAULT '{}', wrong INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS signoffs_state ON signoffs(state, kind);
@@ -196,6 +200,8 @@ def at_step(r, step: str, seats: dict, now: float) -> list[int]:
         return [s.user_id for s in ok if s.team == r["team"] and s.rank in ("senior", "supervisor")
                 and not pen_paused(s.user_id, now)]
     if step == "head":
+        if r["team"] and not any(s.rank == "head" and s.team == r["team"] and s.status == "active" for s in seats.values()):
+            return []               # nobody runs that department yet: Kian and Dalz do
         own = [s.user_id for s in ok if s.rank == "head" and s.team == r["team"]]
         return own or [s.user_id for s in ok if s.rank == "head"]
     people = [b for b in bosses() if not _blocked(r, b)]
@@ -203,14 +209,19 @@ def at_step(r, step: str, seats: dict, now: float) -> list[int]:
 
 
 def asked(r, seats: dict | None = None, now: float | None = None) -> tuple[str, list[int]]:
-    """(step, people) who are asked to sign this now: the first step from its level up that has somebody."""
+    """(step, people) who are asked to sign this now: the first step that has somebody, and everyone the clock added since
+    (after a day the Head too, after three days Kian and Dalz too). Nobody loses it, the first one who looks signs."""
     seats = crew.all_seats() if seats is None else seats
     now = now or db.now()
-    for step in STEPS[STEPS.index(r["level"]):]:
-        people = at_step(r, step, seats, now)
-        if people:
-            return step, people
-    return "boss", []
+    top, first, people = STEPS.index(r["level"]), None, []
+    for i in range(STEPS.index(r["start"]), len(STEPS)):
+        if people and i > top:
+            break
+        new = [u for u in at_step(r, STEPS[i], seats, now) if u not in people]
+        if new and first is None:
+            first = STEPS[i]
+        people += new
+    return first or "boss", people
 
 
 def block(r, uid: int, seats: dict | None = None, now: float | None = None) -> str | None:
@@ -237,7 +248,7 @@ def block(r, uid: int, seats: dict | None = None, now: float | None = None) -> s
         return "This one belongs to another department."
     if s.rank in ("senior", "supervisor") and pen_paused(uid, now):
         return "Your Head signs for these two weeks."
-    need = {"buddy": 3, "senior": 3, "head": 5, "boss": 99}[step if step != "boss" else r["level"]]
+    need = {"buddy": 3, "senior": 3, "head": 5, "boss": 99}[step if step != "boss" else r["start"]]
     if s.level < need:
         return {3: "A Senior signs this one.", 5: "The Head signs this one."}.get(need, "Kian or Dalz signs this one.")
     return None
@@ -280,10 +291,10 @@ def add(kind: str, ref: str, maker: int, title: str, body: str = "", *, team: st
         return cur["id"]
     back = senders_back(kind, ref)
     skip = sorted({u for u in skip if u} | (set(back) if len(back) >= 2 else set()))     # back twice: someone else
-    s = crew.get(maker)
-    return db.run("INSERT INTO signoffs(kind, ref, team, maker, about, buddy, title, body, link, data, level, level_at, "
-                  "made_at, skip) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", kind, ref, team or (s.team if s else None), maker,
-                  about, buddy, title[:200], body[:1800], link, json.dumps(extra or {}), first or KINDS[kind].first, now, now,
+    s, start = crew.get(maker), first or KINDS[kind].first
+    return db.run("INSERT INTO signoffs(kind, ref, team, maker, about, buddy, title, body, link, data, start, level, level_at, "
+                  "made_at, skip) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", kind, ref, team or (s.team if s else None), maker,
+                  about, buddy, title[:200], body[:1800], link, json.dumps(extra or {}), start, start, now, now,
                   json.dumps(skip))
 
 
@@ -346,6 +357,11 @@ def drop(kind: str, ref: str) -> None:
     db.run("UPDATE signoffs SET state='gone', done_at=? WHERE kind=? AND ref=? AND state='waits'", db.now(), kind, ref)
 
 
+def drop_all(kind: str) -> None:
+    tables()
+    db.run("UPDATE signoffs SET state='gone', done_at=? WHERE kind=? AND state='waits'", db.now(), kind)
+
+
 def new_buddy(uid: int, buddy: int) -> None:
     """A Trainee got another buddy: what waits for a yes goes to the new one."""
     tables()
@@ -376,7 +392,7 @@ def seen(sid: int) -> None:
 
 # ---------------------------------------------------------------- the clock
 def step_up(now: float | None = None) -> list:
-    """Nobody signed in time: one step up. Returns the rows that moved. Nothing passes by itself."""
+    """Nobody signed in time: the next step is asked too. Returns those rows. Nothing passes by itself."""
     now = now or db.now()
     moved = []
     for r in waiting():
@@ -386,7 +402,7 @@ def step_up(now: float | None = None) -> list:
         senior, head, boss = KINDS[r["kind"]].up
         want = "boss" if age >= boss else "head" if age >= head else "senior" if senior and age >= senior else r["level"]
         if STEPS.index(want) > STEPS.index(r["level"]):
-            db.run("UPDATE signoffs SET level=?, level_at=?, told='{}' WHERE id=?", want, now, r["id"])
+            db.run("UPDATE signoffs SET level=?, level_at=? WHERE id=?", want, now, r["id"])
             moved.append(get(r["id"]))
     return moved
 
