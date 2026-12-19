@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import cards, crew, db, records, teamset
+from .. import cards, crew, db, names, records, teamset
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
@@ -61,11 +61,15 @@ class RecordsSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:
         await interaction.response.send_message(view=view, ephemeral=True)
 
 
+def undo_head(r) -> str:
+    """"Seat changed: Tess"."""
+    return records.KIND_TEXT.get(r["kind"], r["kind"]) + (f": {names.plain(r['target'])}" if r["target"] else "")
+
+
 class UndoSelect(discord.ui.Select):
     def __init__(self, rows: list):
         super().__init__(placeholder="Pick what to undo", options=[
-            discord.SelectOption(label=f"{records.KIND_TEXT.get(r['kind'], r['kind'])}"[:100], value=str(r["id"]),
-                                 description=_plain(r["label"])[:100])
+            discord.SelectOption(label=undo_head(r)[:100], value=str(r["id"]), description=_plain(records.say(r["label"]))[:100])
             for r in rows[:25]])
 
     async def callback(self, interaction: discord.Interaction):
@@ -130,7 +134,7 @@ class Records(commands.Cog):
         records.mark_undone(rid, user.id)
         if hq:
             await hq.hq_log(f"Undo: {_plain(r['label'])} · by <@{user.id}>")
-        return f"Undone: {r['label']}"
+        return f"Undone. **{undo_head(r)}**"
 
     # ---------------- commands (Staff HQ only) ----------------
     @app_commands.command(name="undo", description="Take back something you did")
@@ -140,7 +144,7 @@ class Records(commands.Cog):
             return await interaction.response.send_message("Nothing to undo right now.", ephemeral=True)
         v = discord.ui.View(timeout=300)
         v.add_item(UndoSelect(rows))
-        lines = "\n".join(f"- {r['label']}, <t:{int(r['at'])}:R>" for r in rows[:10])
+        lines = "\n".join(f"- **{undo_head(r)}**, <t:{int(r['at'])}:R>\n  {records.say(r['label'])}" for r in rows[:10])
         await interaction.response.send_message(f"**What do you want to undo?**\n{lines}", view=v, ephemeral=True,
                                                 allowed_mentions=NONE)
 

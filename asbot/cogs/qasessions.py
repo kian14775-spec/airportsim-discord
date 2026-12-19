@@ -49,13 +49,14 @@ def card_view(r) -> cards.CardView:
             "live": f"**It's on now**, in {where}.", "ended": f"It's over. What came out is in {where}.",
             "cancelled": "**Called off.**"}[st]
     parts = [cards.title(r["title"], when)]
-    if st != "cancelled":
+    if st in ("planned", "live"):
         parts += [cards.section("What we test", checklist_text(r)),
                   cards.section("Who joins", f"{people(joined) or 'Nobody yet. Be the first.'}" + (
                       f"\n{r['slots'] - len(joined)} places left" if st == "planned" and len(joined) < r["slots"] else ""))]
     if st == "planned":
         parts.append(cards.row(SessionButton("join", r["id"]), SessionButton("leave", r["id"]), SessionButton("cancel", r["id"])))
-    parts.append(cards.small(f"<@{r['host_id']}> runs it." + (" The bot reminds you." if st == "planned" else "")))
+    if st in ("planned", "live"):
+        parts.append(cards.small(f"<@{r['host_id']}> runs it." + (" The bot reminds you." if st == "planned" else "")))
     return cards.CardView(cards.container(*parts))
 
 

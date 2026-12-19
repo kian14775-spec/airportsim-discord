@@ -21,6 +21,19 @@ WHY = {"fired": "broke the rules, can apply again after 180 days", "stepped": "l
        "mistake": "a mistake or a test", "resigned": "left by themselves"}
 TWO_NAMES = ("seat_remove", "seat_change", "warn")     # one person alone never takes these back, except who signed
 
+
+def say(what: str) -> str:
+    """"none -> QA Trainee" in words a person reads."""
+    a, arrow, b = (what or "").partition(" -> ")
+    if not arrow:
+        return what or ""
+    if a == "none":
+        return f"joined as {b}"
+    if b == "removed":
+        return f"was {a}. The seat ended"
+    return f"is {a} again" if b.startswith("restored") else f"went from {a} to {b}"
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS undo_log (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, actor INTEGER NOT NULL,
     target INTEGER, data TEXT NOT NULL, at REAL NOT NULL, until REAL NOT NULL, undone REAL, undone_by INTEGER,
@@ -184,23 +197,29 @@ def rows(view: str, people: set[int] | None, uid: int | None = None, limit: int 
         for r in db.q(f"SELECT * FROM seat_log WHERE {cond} ORDER BY id DESC LIMIT 300"):
             if ok(r["user_id"]):
                 why = f" · {WHY.get(r['why'], r['why'])}" if r["why"] else ""
-                out.append((r["at"], f"<@{r['user_id']}> {r['what']}{why} · by <@{r['by_id']}>"
+                what = r["what"] if view == "seats" else f"got a {r['what'].lower()}"
+                out.append((r["at"], f"<@{r['user_id']}> {say(what)}{why} · by <@{r['by_id']}>"
                             + (f" · {r['reason'][:80]}" if r["reason"] else "")))
     elif view == "incidents":
+        from .tower import KINDS
         try:
             for r in db.q("SELECT * FROM tower_incidents ORDER BY id DESC LIMIT 100"):
                 if uid is not None and r["subject_id"] != uid:
                     continue
-                who = f" · resolved by <@{r['resolved_by']}>" if r["resolved_by"] else ""
+                name = KINDS[r["kind"]][1] if r["kind"] in KINDS else r["kind"]
+                about = f": <@{r['subject_id']}>" if r["subject_id"] else ""
+                who = (f" · done by <@{r['resolved_by']}>" if r["resolved_by"] else " · done by the bot"
+                       if r["status"] == "resolved" else " · still open")
                 note = f" · {r['note'][:60]}" if r["note"] else ""
-                out.append((r["opened"], f"#{r['id']} SEV-{r['sev']} {r['kind']} · {r['status']}{who}{note}"))
+                out.append((r["opened"], f"{name}{about}{who}{note}"))
         except Exception:  # noqa: BLE001
             pass
     elif view == "hiring":
         try:
             for r in db.q("SELECT * FROM hq_rounds ORDER BY id DESC LIMIT 30"):
                 n = db.one("SELECT COUNT(*) n, SUM(state='hired') h FROM hq_apps WHERE round_id=?", r["id"])
-                out.append((r["opened"], f"Round {r['id']} · {r['team']} · {n['n']} applied, {n['h'] or 0} hired · {r['state']}"))
+                out.append((r["opened"], f"{crew.NAMES.get(r['team'], r['team'])} · {n['n']} sent a form, {n['h'] or 0} hired"
+                            + ("" if r["state"] != "open" else " · still open")))
         except Exception:  # noqa: BLE001
             pass
     elif view == "settings":
@@ -211,7 +230,7 @@ def rows(view: str, people: set[int] | None, uid: int | None = None, limit: int 
     elif view == "waits":
         for r in db.q("SELECT * FROM waits_lifted ORDER BY id DESC LIMIT 50"):
             if ok(r["user_id"]):
-                out.append((r["at"], f"<@{r['user_id']}> {r['kind']} wait lifted by <@{r['by_id']}> · {r['reason']}"))
+                out.append((r["at"], f"<@{r['user_id']}> may apply again earlier · by <@{r['by_id']}> · {r['reason']}"))
     out.sort(key=lambda x: -(x[0] or 0))
     return out[:limit]
 

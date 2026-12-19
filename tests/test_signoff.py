@@ -240,7 +240,7 @@ def test_the_card_signs_in_one_window():
     asyncio.run(c.send_back(it, b, "Which airport?"))
     dm = hq.dm.await_args
     assert dm.args[0] == TESTER and "Which airport?" in words(dm.kwargs["view"])
-    assert desk.open.await_args.args[1].startswith("Send back: done"), "the list is empty: back to My Desk"
+    assert desk.open.await_args.args[1] == "Sent back. They know why.", "the list is empty: back to My Desk"
     asyncio.run(c.press(press(SENIOR, c), "ok", b))
     assert desk.open.await_args.args[1] == "This one is already decided."
 
@@ -270,7 +270,7 @@ def test_the_reminder():
 
 def test_every_kind_is_complete():
     for key, k in so.KINDS.items():
-        assert k.first in so.STEPS and k.what and k.yes and k.no, key
+        assert k.first in so.STEPS and k.what and k.yes and (k.no or key in ("access", "by_hand")), key
         assert len(k.yes) <= 25 and len(k.no) <= 25, key
         for bad in ("Supervisor", "Mission", "Miles", "Junior", "Operations"):
             assert bad not in k.what + k.look, key

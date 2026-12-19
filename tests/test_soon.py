@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from asbot import cards, points  # noqa: E402
+from asbot import cards  # noqa: E402
 
 
 def test_burst_is_one_redraw():
@@ -51,16 +51,6 @@ def test_no_loop_does_nothing():
         raise AssertionError
     cards.soon("t4", never)          # no running loop: silently skipped, the card's own loop catches up
     assert "t4" not in cards._soon_waiting
-
-
-def test_duty_listeners_fire_and_a_bad_one_is_ignored():
-    hits = []
-    points.duty_listeners[:] = [lambda: 1 / 0, lambda: hits.append(1)]
-    try:
-        points._duty_changed()
-    finally:
-        points.duty_listeners.clear()
-    assert hits == [1] and points.dirty
 
 
 if __name__ == "__main__":

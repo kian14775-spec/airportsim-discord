@@ -278,22 +278,15 @@ def test_radar_old_incidents_and_double_fixed():
     iid = db.run("INSERT INTO incidents(key, label, status, opened, tickets, issue) VALUES('word:fall', 'fall', "
                  "'real', ?, '[]', 'Falling through')", db.now())
 
-    def click():
-        return NS(user=NS(id=1), guild=NS(id=1), client=NS(), response=NS(defer=Calls(), send_message=Calls()),
-                  followup=NS(send=Calls(pause=False)))
-
     async def double():
-        close_out = Calls(result=0)
-        with mock.patch.object(radar, "is_staff", lambda u: True), mock.patch.object(radar, "refresh", Calls()), \
-                mock.patch.object(radar, "close_out", close_out):
-            b = radar.RadarButton("fixed", iid)
-            i1, i2 = click(), click()
-            await asyncio.gather(b.callback(i1), b.callback(i2))
-        return close_out, i1, i2
+        me, row = NS(calm=Calls(), tell=Calls(result=0)), {"ref": f"trouble_over:{iid}"}
+        said = await asyncio.gather(*(radar.Radar.signed_trouble_over(me, row, by) for by in (1, 2)))
+        await me.telling
+        return me, said
 
-    close_out, i1, i2 = asyncio.run(double())
-    assert len(close_out.calls) == 1 and radar.incident(iid)["status"] == "fixed"
-    assert len(i1.response.send_message.calls) + len(i2.response.send_message.calls) == 1   # "already handled"
+    me, said = asyncio.run(double())
+    assert len(me.calm.calls) == len(me.tell.calls) == 1 and radar.incident(iid)["status"] == "fixed"
+    assert said.count("Someone was faster.") == 1            # nobody gets the good news twice
 
 
 # ---------- H1: a ticket without an inbox post is rolled back ----------
@@ -311,7 +304,7 @@ class FakeForum:
 def test_ticket_open_rolls_back():
     forum = FakeForum()
     user = NS(id=31337, name="pilot", display_name="Pilot", created_at=discord.utils.utcnow(), send=Calls(pause=False))
-    me = NS(guild=NS(id=1, get_member=lambda uid: None), blocked_reason=lambda u: None, desk=lambda topic: forum)
+    me = NS(guild=NS(id=1, get_member=lambda uid: None), blocked_reason=lambda u, topic="": None, desk=lambda topic: forum)
     inter = NS(user=user, followup=NS(send=Calls(pause=False)))
     with mock.patch.object(discord, "ForumChannel", FakeForum), mock.patch.object(tickets, "channel", lambda g, k: forum), \
             mock.patch.object(tickets.log, "exception"):

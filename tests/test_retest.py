@@ -273,15 +273,14 @@ def test_it_works_reaches_the_dev_card_and_the_qa_bug():
     assert signoff.queue(A) == [] and signoff.queue(B) == []
     row = signoff.queue(SENIOR)[0]
     assert "It works" in row["body"] and "Mobile" in row["body"] and "closes every time" in row["body"]
-    with mock.patch.object(qmod.points, "award") as award:
-        sign(k)
+    sign(k)
     assert retest.tested(i) and dv.get(i)["status"] == "ready", "it stays Ready until the update"
     assert qa.get(b1)["state"] == "verified" and qa.get(b1)["verified_by"] == A
     assert qa.get(b2)["state"] == "fixed", "a bug that joined later now waits for its own re-test"
     assert k.dd.refresh_item.await_count >= 1 and k.qc.refresh.await_count >= 1 and k.rt.mark.called
     text = th.send.call_args.args[0]
-    assert "it works" in text and f"<@{A}>" in text and "on Mobile" in text and f"Signed by <@{SENIOR}>" in text
-    assert not k.user(KIAN).send.called and not award.called, "no DM for good news; nobody had reproduced it"
+    assert "**It works.**" in text and f"<@{A}>" in text and "on Mobile" in text and f"Signed by <@{SENIOR}>" in text
+    assert not k.user(KIAN).send.called, "no DM for good news"
     forum = NS(available_tags=[NS(name=n, id=n) for n in ("Bug", "Ready", "Ground crew", "Tested", "P1", "Mobile")])
     assert [t.name for t in k.dd.tags_for(forum, dv.get(i))] == ["Bug", "Ready", "Ground crew", "Tested"]
     assert asyncio.run(k.rt.verdict(i, k.user(B), True)) == "This fix isn't waiting for a test (any more)."
@@ -302,9 +301,9 @@ def test_still_broken_goes_back_with_the_testers_words():
     item = dv.get(i)
     assert item["status"] == "doing" and "it opens again after 2 seconds" in item["reason"]
     assert qa.get(b1)["state"] == "devs" and retest.waiting_for(i) is None and retest.last_fail(i)["by_id"] == A
-    assert "still broken" in th.send.call_args.args[0]
-    dm = k.user(KIAN).send.call_args.kwargs["embed"]
-    assert "Still broken" in dm.title and "opens again" in dm.description and "Doing" in dm.description
+    assert "Still broken" in th.send.call_args.args[0] and "Back in **Doing**" in th.send.call_args.args[0]
+    dm = words(k.user(KIAN).send.call_args.kwargs["view"])
+    assert "Still broken" in dm and "opens again" in dm
     assert "Still broken" in retest.line(i) and "Still broken" in words(ddmod.item_view(item))
     # nobody owns it and it never had a post (an old report checked from the QA side): New, and it gets its post
     old, _ = dv.add("bug", "Seat clips into the floor", merge=False)
@@ -374,8 +373,8 @@ def test_a_session_sees_its_results():
     assert d["fixes"] == [(f"DEV-{a}", "Cargo door won't close", "pass", A), (f"DEV-{b}", "Tug won't move", "wait",
                                                                              None)]
     assert d["earned"] == [A], "on the roll call and tested a fix"
-    text = smod.debrief_text(qs.get(s), d)
-    assert "Fixes tested (1 of 2)" in text and "**works**" in text and "**not tested**" in text
+    text = words(smod.debrief_view(qs.get(s), d))
+    assert "Cargo door won't close" in text and "Tug won't move" in text
 
 
 def test_the_board_and_the_pack_card():
@@ -454,7 +453,7 @@ def test_one_card_from_start_to_hand_in():
     assert len(crew.active_days(A, crew.this_week())) == 1 and crew.finished(A) == 1
     it = inter(B, k, private=True)
     asyncio.run(rmod.TestButton(0).callback(it))
-    assert desk.open.await_args.args[1] == "No fix waits for you right now."
+    assert desk.open.await_args.args[1] == retest.why_nothing(B, crew.LEVEL["junior"])
     c = bug(title="Lights stay on")
     it = inter(B, k, private=True)
     asyncio.run(rmod.TestButton(0).callback(it))

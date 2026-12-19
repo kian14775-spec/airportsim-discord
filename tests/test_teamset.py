@@ -1,6 +1,5 @@
-"""Offline tests for Team Settings (Staff HQ v4): Kian's limits, changes start next Monday, locks, the chat counter
-(bursts count once, deletes uncount), team goals in the week status, the training plan (own steps + quiz),
-the panel and the Monday news. python tests/test_teamset.py"""
+"""Offline tests for My department: what a Head may change (training, quiz, try-out, hiring questions, welcome line), the
+message counter (a burst counts once, a deleted message doesn't count) and the week. python tests/test_teamset.py"""
 import asyncio
 import datetime as dt
 import os
@@ -8,7 +7,6 @@ import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -34,32 +32,13 @@ def fresh():
     teamset.tables()
     records.tables()
     tr.tables()
-    for t in ("crew", "seat_log", "hq_work", "kv", "team_week", "team_settings", "settings_log", "team_locks",
+    for t in ("crew", "seat_log", "hq_work", "kv", "team_settings", "settings_log",
               "chat_count", "hq_training", "undo_log"):
         db.run(f"DELETE FROM {t}")
     for uid, team, rank, mgr in ((HEAD, "qa", "head", None), (SUP, "qa", "supervisor", None), (JUN, "qa", "junior", SUP),
                                  (TRN, "qa", "trainee", SUP), (BUD, "qa", "senior", SUP),
                                  (SHEAD, "support", "head", None)):
         crew.save(crew.Seat(uid, team, rank, uid, mgr, 0, 1.0))
-
-
-def test_limits_and_next_monday():
-    fresh()
-    with mock.patch.object(db, "now", return_value=NOW):
-        assert "0-50" in teamset.set_week_value("qa", "chats", 80, HEAD)
-        assert "can't be counted" in teamset.set_week_value("qa", "tickets", 3, HEAD), "tickets are Support's"
-        assert teamset.set_week_value("qa", "chats", 20, HEAD) is None
-        assert teamset.week_targets("qa", WK)["chats"] == 15, "this week stays as it was"
-        nxt = teamset.next_week(NOW)
-        assert teamset.week_targets("qa", nxt)["chats"] == 20, "the change starts next Monday"
-        assert teamset.set_week_value("qa", "chats", 15, HEAD) is None
-        assert teamset.pending_week("qa", NOW) is None, "back to what's in force = nothing pending"
-        teamset.set_lock("qa", "week", KIAN, True)
-        assert "locked" in teamset.set_week_value("qa", "chats", 20, HEAD)
-        teamset.set_lock("qa", "week", KIAN, False)
-        assert teamset.may_edit(HEAD, "qa", False) and not teamset.may_edit(SUP, "qa", False)
-        assert teamset.may_view(SUP, "qa", False) and not teamset.may_view(JUN, "qa", False)
-        assert not teamset.may_edit(SHEAD, "qa", False), "a Head only changes their own team"
 
 
 def test_chat_bursts_count_once_and_deletes_uncount():
@@ -86,10 +65,7 @@ def test_goals_decide_the_week_status():
         teamset.count_chat(100 + i, JUN, 5, a + 4 * 86400 + i * 200)
     assert crew.week_status(JUN, WK) == "green"
     assert teamset.targets_for(HEAD, WK) == {"active_days": 3}, "Heads: active days only"
-    db.kv_set(f"quiet:qa:{WK}", 1)
-    t = teamset.targets_for(JUN, WK)
-    assert t["active_days"] == 2 and "qa_actions" not in t, "a quiet week is lighter"
-    assert "sessions" not in t, "no test session that week = no sessions goal"
+    assert teamset.targets_for(JUN, WK) == {"active_days": 3, "chats": 15}, "the same for everyone who isn't a Head"
 
 
 def test_training_plan_steps_and_quiz():
@@ -98,16 +74,16 @@ def test_training_plan_steps_and_quiz():
                                           "steps": [{"text": "Watch the video", "kind": "buddy"}]}, HEAD) is None
     qs = tsmod.parse_quiz("Where do bugs go? | #qa-bugs | #general | DMs\nbad line\nOK? | yes | no")
     assert len(qs) == 2 and qs[0]["opts"][qs[0]["a"]] == "#qa-bugs"
-    assert tsmod.parse_quiz(tsmod.quiz_text({"questions": qs})) == qs, "the form shows what was saved"
+    again = tsmod.parse_quiz(tsmod.quiz_text({"questions": qs}))
+    assert [(q["q"], q["opts"][q["a"]], sorted(q["opts"])) for q in again] == \
+        [(q["q"], q["opts"][q["a"]], sorted(q["opts"])) for q in qs], "the form shows what was saved"
     assert teamset.put("qa", "quiz", {"questions": qs, "pass": 100}, HEAD) is None
     tr.start(TRN, "qa", BUD, now=NOW)
     r = tr.get(TRN)
-    assert r["due"] == NOW + 10 * 86400 and set(tr.status(r)) == {"id", "guide", "shadow", "solo", "steps", "quiz",
-                                                                  "signoff"}
+    assert r["due"] == NOW + 10 * 86400 and list(tr.status(r)) == ["read", "watch", "solo", "steps", "quiz", "ready"]
     teamset.put("qa", "training", {"days": 20, "shadow": 5, "solo": 5, "steps": []}, HEAD)
     assert tr.settings_for(tr.get(TRN))["shadow"] == 1, "a change never moves the goalposts mid-training"
-    assert "These checks are still open" in tr.sign_off(TRN, SUP)
-    assert tr.tick_step(TRN, 0, BUD) is None and tr.tick_step(TRN, 0, BUD) == "Already ticked."
+    assert tr.tick_step(TRN, 0, BUD) is None and tr.tick_step(TRN, 0, BUD) == "That one is done already."
     wrong = [(q["a"] + 1) % len(q["opts"]) for q in qs]
     assert not tr.save_quiz(TRN, tr.quiz_score(tr.get(TRN), wrong))
     assert tr.save_quiz(TRN, tr.quiz_score(tr.get(TRN), [q["a"] for q in qs]))
@@ -119,7 +95,7 @@ def test_hiring_uses_the_heads_questions():
     fresh()
     std = hiring.text("qa").get("questions")
     assert "Kian" not in str(std)
-    assert "1-5 questions" in teamset.put("qa", "hiring", {"questions": [{"q": "x" * 50}]}, HEAD)
+    assert "1 to 5 questions" in teamset.put("qa", "hiring", {"questions": [{"q": "x" * 50}]}, HEAD)
     assert teamset.put("qa", "hiring", {"questions": [{"q": "Your best bug ever?"}]}, HEAD) is None
     assert hiring.text("qa")["questions"] == [{"q": "Your best bug ever?"}]
     assert teamset.put("qa", "hiring", None, HEAD) is None
@@ -128,49 +104,20 @@ def test_hiring_uses_the_heads_questions():
 
 def test_words_limits():
     fresh()
-    assert "Max 120 words" in teamset.put("qa", "chapter", "word " * 130, HEAD)
-    assert "Max 25 words" in teamset.put("qa", "welcome", "hi " * 30, HEAD)
+    assert f"{teamset.WELCOME_WORDS} words at most" in teamset.put("qa", "welcome", "hi " * 60, HEAD)
     assert teamset.put("qa", "welcome", "Welcome to QA, glad you're here.", HEAD) is None
     assert teamset.get("qa", "welcome").startswith("Welcome")
 
 
-def test_panel_renders_for_head_and_supervisor():
+def test_the_card_and_a_way_back():
     fresh()
-
-    async def run():
-        with mock.patch.object(db, "now", return_value=NOW):
-            teamset.set_week_value("qa", "chats", 20, HEAD)
-            head = tsmod.panel(HEAD, "qa")
-            sup = tsmod.panel(SUP, "qa")
-        def walk(v):
-            out = []
-            for it in v.walk_children():
-                out.append(it)
-            return out
-        htxt = " ".join(getattr(i, "content", "") or "" for i in walk(head))
-        assert "chats 15 → 20" in htxt.lower() or "15 → 20" in htxt
-        assert any(isinstance(i, discord.ui.Select) for i in walk(head))
-        assert not any(isinstance(i, discord.ui.Select) for i in walk(sup)), "Supervisors look, don't change"
-    asyncio.run(run())
-
-
-def test_monday_news_posts_once():
-    fresh()
-
-    async def run():
-        with mock.patch.object(db, "now", return_value=NOW):
-            teamset.set_week_value("qa", "chats", 20, HEAD)
-        c = tsmod.TeamSettings.__new__(tsmod.TeamSettings)
-        c.bot = NS(get_guild=lambda g: NS(id=g))
-        sent = []
-        ch = NS(send=mock.AsyncMock(side_effect=lambda **kw: sent.append(kw)))
-        nxt = crew.week_bounds(teamset.next_week(NOW))[0] + 3600
-        with mock.patch.object(tsmod, "channel", return_value=ch):
-            assert await c.post_news(NOW) == 0, "not before Monday"
-            assert await c.post_news(nxt) == 1
-            assert await c.post_news(nxt + 900) == 0, "once"
-        assert len(sent) == 1
-    asyncio.run(run())
+    card = " ".join(getattr(i, "content", "") or "" for i in tsmod.panel("qa").walk_children())
+    assert all(name in card for name in teamset.SECTIONS.values()) and "Nothing yet" in card
+    assert teamset.put("qa", "welcome", "Glad you're here.", HEAD) is None
+    assert teamset.undo(teamset.history("qa", 1)[0]["id"], HEAD) == "Undone."
+    assert not teamset.get("qa", "welcome"), "back to how it was"
+    assert teamset.may_edit(HEAD, "qa", False) and teamset.may_edit(KIAN, "qa", True)
+    assert not teamset.may_edit(SHEAD, "qa", False) and not teamset.may_edit(SUP, "qa", False), "a Head: only their own department"
 
 
 def test_chat_listener_filters():
@@ -194,15 +141,6 @@ def test_chat_listener_filters():
         a, b = crew.week_bounds(WK)
         assert teamset.count(JUN, "chats", a, b, WK) == 1
     asyncio.run(run())
-
-
-def test_settings_change_is_undoable():
-    fresh()
-    assert teamset.put("qa", "promo", {"senior_green": 5}, HEAD) is None
-    h = teamset.history("qa", 1)[0]
-    assert teamset.undo(h["id"], HEAD) == "Undone."
-    assert teamset.get("qa", "promo")["senior_green"] == 6
-    assert "4-8" in teamset.put("qa", "promo", {"senior_green": 2}, HEAD)
 
 
 def test_cog_registered_in_hq_only():

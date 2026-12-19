@@ -94,18 +94,17 @@ def test_who_handles_and_steps_in():
     assert not h(QASEN, 3, seats, False), "other teams' seniors don't handle incidents"
     assert h(NOBODY, 1, seats, True) and not h(NOBODY, 3, seats, False)
     i = new()
-    assert tw.may_act(SJUN, tw.get(i), seats, False).startswith("Claim it first")
+    assert tw.may_act(SJUN, tw.get(i), seats, False).startswith("Press **I'll take it** first")
     tw.claim(i, SJUN, NOW)
     assert tw.may_act(SJUN, tw.get(i), seats, False) is None
-    assert tw.may_act(SSEN, tw.get(i), seats, False).startswith(f"<@{SJUN}> has it")
-    for boss in (SSUP, SHEAD, QAHEAD, OPS):
+    for boss in (SSEN, SSUP, SHEAD, QAHEAD, OPS):     # a Senior or a Head may step in
         assert tw.may_act(boss, tw.get(i), seats, False) is None, boss
     assert tw.may_act(KIAN, tw.get(i), seats, True) is None
     tw.resolve(i, SJUN, "done", NOW)
-    assert tw.may_act(SJUN, tw.get(i), seats, False) == "This one is already resolved."
+    assert tw.may_act(SJUN, tw.get(i), seats, False) == "This one is done already."
     h2 = new("hacked", 901)
     tw.claim(h2, SSEN, NOW)
-    assert tw.may_act(SJUN, tw.get(h2), seats, False).startswith("SEV-1 and SEV-2")
+    assert tw.may_act(SJUN, tw.get(h2), seats, False) == "A Senior or the Head takes this one."
 
 
 def test_undo_rules():
@@ -125,8 +124,8 @@ def test_undo_rules():
     assert tw.can_undo(tw.get(nuke), False)
     assert tw.mark_undone(nuke, OPS, NOW) and not tw.mark_undone(nuke, OPS, NOW)
     assert not tw.can_undo(tw.get(nuke), False), "only once"
-    assert tw.can_undo_sev1(OPS, seats, False) and tw.can_undo_sev1(KIAN, seats, True)
-    assert not tw.can_undo_sev1(SHEAD, seats, False) and not tw.can_undo_sev1(SSEN, seats, False)
+    assert tw.can_undo_sev1(KIAN, seats, True), "giving power back: only Kian and Dalz"
+    assert not any(tw.can_undo_sev1(u, seats, False) for u in (OPS, SHEAD, SSEN))
 
 
 def test_escalate_and_resolve_counts_work():
@@ -134,7 +133,7 @@ def test_escalate_and_resolve_counts_work():
     i = new()
     assert tw.escalate(i, SSEN, NOW) is None and tw.get(i)["sev"] == 2
     tw.escalate(i, SSEN, NOW)
-    assert tw.escalate(i, SSEN, NOW) == "It's already SEV-1."
+    assert tw.escalate(i, SSEN, NOW) == "It is very serious already."
     assert tw.resolve(i, SSEN, "  handled it  ", NOW) and not tw.resolve(i, SSEN, "again", NOW)
     assert tw.get(i)["note"] == "handled it"
     assert db.one("SELECT COUNT(*) n FROM hq_work WHERE user_id=? AND kind='incident'", SSEN)["n"] == 1
@@ -143,19 +142,19 @@ def test_escalate_and_resolve_counts_work():
 def test_page_targets_per_sev():
     fresh()
     seats = crew.all_seats()
-    assert tw.page_targets(2, seats, [KIAN], []) == [SHEAD], "nobody on duty: the Head of Support"
-    assert tw.page_targets(3, seats, [KIAN], []) == []
+    assert tw.page_targets(2, seats, [KIAN]) == [SHEAD], "nobody on duty: the Head of Support"
+    assert tw.page_targets(3, seats, [KIAN]) == []
     crew.sign_on(SSEN, NOW)
     crew.sign_on(SJUN, NOW)
     seats = crew.all_seats()
-    assert tw.page_targets(2, seats, [KIAN], []) == [SSEN], "on-duty Senior+ only (not the Junior)"
-    one = tw.page_targets(1, seats, [KIAN], [7])
-    assert one[0] == KIAN and 7 not in one and {OPS, SHEAD, QAHEAD, SSEN} <= set(one) and SJUN not in one
+    assert tw.page_targets(2, seats, [KIAN]) == [SSEN], "on-duty Senior+ only (not the Junior)"
+    one = tw.page_targets(1, seats, [KIAN])
+    assert one[0] == KIAN and {OPS, SHEAD, QAHEAD, SSEN} <= set(one) and SJUN not in one
     assert len(one) == len(set(one))
     assert tw.mention_targets(3, seats) == sorted([SSEN, SJUN])
     seat(SHEAD, "support", "head", status="left")
     db.run("DELETE FROM hq_shifts")
-    assert tw.page_targets(2, crew.all_seats(), [KIAN], []) == [OPS], "no Head of Support: Ops"
+    assert tw.page_targets(2, crew.all_seats(), [KIAN]) == [KIAN], "no Head of Support: Kian and Dalz"
 
 
 def test_reporters_and_add_report():
@@ -169,18 +168,13 @@ def test_reporters_and_add_report():
     assert tw.data(tw.get(i))["messages"]["5"]["why"] == ["scam"]
 
 
-def test_red_hours_and_digest():
+def test_red_hours():
     assert tw.red_hours([1] * 24) == "none"
     assert tw.red_hours([0] * 24).startswith("every hour")
     cov = [1] * 24
     for h in (2, 3, 4, 5, 14, 23):
         cov[h] = 0
     assert tw.red_hours(cov) == "02-06, 14, 23 UTC"
-    fresh()
-    assert tw.digest(NOW) is None
-    new("raid", None, at=NOW - 3 * 3600)
-    new("report", 5)
-    assert tw.digest(NOW) == "2 open (1 SEV-1). The oldest is 3 hours old."
 
 
 def test_yesterday_numbers():
@@ -242,31 +236,6 @@ class FakeGuild:
         return self.members.get(uid)
 
 
-def test_ban_cap_freezes_and_opens_sev1():
-    fresh()
-    bot = FakeBot()
-    g = FakeGuild()
-    bot.guilds[1] = g
-    cog = tower_cog(bot)
-    ids = []
-    for n in range(6):
-        i = new("report", 1000 + n)
-        tw.claim(i, SSEN, db.now())
-        ids.append(i)
-    with mock.patch.object(tmod.timeline, "add"):
-        for i in ids[:5]:
-            assert run(cog.ban(FakeUser(SSEN), i, "spam")) == "Banned. Resolve the card when you're done."
-        msg = run(cog.ban(FakeUser(SSEN), ids[5], "spam"))
-    assert msg.startswith("Stopped") and len(g.bans) == 5 and tw.frozen(SSEN, db.now())
-    spree = tw.live("ban_spree", SSEN)
-    assert spree and spree["sev"] == 1
-    assert bot.users[KIAN].sent and "SEV-1" in bot.users[KIAN].sent[0]["content"], "Kian paged"
-    assert tw.can_undo(spree, False)
-    tw.claim(spree["id"], SHEAD, db.now())
-    assert run(cog.undo(FakeUser(SHEAD), spree["id"])).startswith("Giving roles back or unfreezing")
-    assert run(cog.undo(FakeUser(OPS), spree["id"])) == "Unfrozen." and not tw.frozen(SSEN, db.now())
-
-
 class FakeMember:
     def __init__(self, uid, staff=False):
         self.id, self.bot, self.timeouts = uid, False, []
@@ -316,40 +285,6 @@ def test_report_rate_limit():
     cog = tower_cog()
     assert not any(cog.too_many(5) for _ in range(5))
     assert cog.too_many(5)
-
-
-def test_staff_subject_goes_privately_to_their_lead():
-    fresh()
-    bot = FakeBot()
-    g = FakeGuild()
-    cog = tower_cog(bot)
-    m = FakeMessage(78, FakeMember(SJUN), g)
-    with mock.patch.object(tmod, "is_staff", return_value=False):
-        msg = run(cog.report(FakeUser(1), m, "rude"))
-    assert msg == "Thanks. It goes privately to their lead."
-    assert bot.users[SSUP].sent and tw.open_list() == [], "their Supervisor gets a DM, no public card"
-
-
-def ids(view):
-    return [c.custom_id.split(":")[2] for c in view.children]
-
-
-def test_buttons_by_state():
-    fresh()
-    i = new("report", 900)
-    assert ids(tmod.incident_view(tw.get(i))) == ["claim", "esc", "help"]
-    tw.claim(i, SJUN, NOW)
-    assert ids(tmod.incident_view(tw.get(i))) == ["ban", "resolve", "esc", "help"]
-    tw.set_data(i, timeout=True)
-    assert ids(tmod.incident_view(tw.get(i))) == ["undo", "ban", "resolve", "esc", "help"]
-    r = new("raid", None)
-    tw.claim(r, SSEN, NOW)
-    assert ids(tmod.incident_view(tw.get(r), lockdown_on=True)) == ["undo", "kick", "resolve", "help"], "SEV-1: no Escalate"
-    assert tmod.incident_view(tw.get(r), True).children[0].item.label == "End lockdown"
-    tw.resolve(i, SJUN, "ok", NOW)
-    assert ids(tmod.incident_view(tw.get(i))) == []
-    card = tmod.incident_card(tw.get(i))
-    assert card.title == "Solved: Member report, SEV-3 (small)"      # the number comes with its meaning
 
 
 def test_button_ids_round_trip():
@@ -444,23 +379,6 @@ def test_wiring():
     for hook in ('self.tower("hacked"', 'self.tower("raid"', '"staff_nuke" if staffish', "tw.note_noise("):
         assert hook in g, hook
     assert discord.ButtonStyle.danger == tmod.TowerButton.LOOK["ban"][1]
-
-
-def test_solved_cards_shrink_then_leave():
-    fresh()
-    iid = new()
-    db.run("UPDATE tower_incidents SET ch_id=5, msg_id=6 WHERE id=?", iid)
-    assert tw.resolve(iid, SSEN, "timed out 1h", NOW)
-    card = tmod.incident_card(tw.get(iid))
-    assert "Solved" in card.title and "/records" in card.description and not card.fields, "one line"
-    c = tmod.Tower.__new__(tmod.Tower)
-    msg = NS(delete=mock.AsyncMock())
-    c.bot = NS(get_channel=lambda i: NS(get_partial_message=lambda m: msg))
-    assert run(c.tidy(NOW + 300)) == 0, "stays 10 minutes"
-    assert run(c.tidy(NOW + 601)) == 1
-    msg.delete.assert_awaited()
-    assert tw.get(iid)["msg_id"] is None and tw.get(iid)["status"] == "resolved", "the record stays"
-    assert run(c.tidy(NOW + 900)) == 0
 
 
 if __name__ == "__main__":

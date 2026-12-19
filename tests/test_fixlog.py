@@ -144,7 +144,7 @@ def test_a_line_becomes_a_card_once():
             await cog.take(m)                                    # the restart sweep sees the same line again
         assert m.channel.send.await_count == 1 and m.delete.await_count == 1
         card = words(m.channel.send.call_args.kwargs["view"])
-        assert "Doing · **DEV-1** · Tug won't move" in card and "Claude" in card
+        assert "**DEV-1** Tug won't move" in card and "Claude" in card and " · " not in card
         assert cog.post_score.await_count == 1 and len(fixlog.state()["events"]) == 1
     asyncio.run(run())
 

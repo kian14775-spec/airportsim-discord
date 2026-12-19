@@ -195,7 +195,7 @@ def world(*posts):
         return None if th is None or th.deleted else th
 
     desk = NS(send=mock.AsyncMock())
-    tickets = NS(blocked_reason=lambda u: None, fetch_thread=mock.AsyncMock(return_value=desk))
+    tickets = NS(blocked_reason=lambda u, topic="": None, fetch_thread=mock.AsyncMock(return_value=desk))
     g.bot = NS(get_cog={"Tickets": tickets, "IdeasGate": g}.get, get_user=user, guild_id=1, user=NS(id=999),
                get_guild=lambda i: NS(id=1))
     g.thread = thread
@@ -367,11 +367,11 @@ def test_the_ticket_button_takes_the_words_and_the_pictures_along():
     it = press(k, OTHER, bug)
     run(k, gmod.GateButton("ticket", 2).callback(it))
     assert "Only the author" in it.response.send_message.call_args.args[0]
-    k.tickets.blocked_reason = lambda u: "You already have ticket 0007 open. Reply to the bot in your DMs."
+    k.tickets.blocked_reason = lambda u, topic="": "You already have ticket 0007 open. Reply to the bot in your DMs."
     it = press(k, AUTHOR, bug)
     run(k, gmod.GateButton("ticket", 2).callback(it))
     assert "ticket 0007" in it.response.send_message.call_args.args[0] and not it.response.send_modal.called
-    k.tickets.blocked_reason = lambda u: None
+    k.tickets.blocked_reason = lambda u, topic="": None
     it = press(k, AUTHOR, bug)
     topics = {"bug": {"key": "bug", "label": "Bug or glitch"}}
     with mock.patch.object(tk, "topics", lambda: topics), mock.patch.object(tk, "knows_roblox", lambda i: True):
@@ -487,12 +487,12 @@ def test_suggest_and_bug_commands():
         asyncio.run(fmod.posted(NS(client=k.g.bot, user=k.user(AUTHOR)), "Suggestion", BUG[0], BUG[1], "it says bug"))
     assert ig.get(30)["state"] == "kept" and "The author says it is an idea" in logged(k)
     # /bug and the Support menu share one road into a topic
-    cog = NS(blocked_reason=lambda u: "You are blocked.")
+    cog = NS(blocked_reason=lambda u, topic="": "You are blocked.")
     it = NS(user=k.user(AUTHOR), client=NS(get_cog=lambda n: cog), guild=None,
             response=NS(send_message=mock.AsyncMock(), send_modal=mock.AsyncMock()))
     asyncio.run(tk.start_topic(it, "bug"))
     assert it.response.send_message.call_args.args[0] == "You are blocked."
-    cog.blocked_reason = lambda u: None
+    cog.blocked_reason = lambda u, topic="": None
     topics = {"bug": {"key": "bug", "label": "Bug or glitch"}}
     with mock.patch.object(tk, "topics", lambda: topics), mock.patch.object(tk, "knows_roblox", lambda i: True), \
             mock.patch.object(tk.hc, "enabled", lambda: True), mock.patch.object(tk.hc, "has_topic", lambda key: True), \

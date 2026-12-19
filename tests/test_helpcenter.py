@@ -208,7 +208,7 @@ def test_topic_menu_shows_the_list_first():
     fresh()
     sel = tk.TopicSelect()
     assert "livery" in [o.value for o in sel.options]
-    cog = NS(blocked_reason=lambda u: None)
+    cog = NS(blocked_reason=lambda u, topic="": None)
     for on, want in ((True, "list"), (False, "modal")):
         sent, modals = [], []
         inter = interaction(sent, modals)
@@ -232,7 +232,7 @@ def test_form_then_ticket_flows():
 
     async def open_(inter, topic, text, extra, username, tried=()):
         opened.append((topic, text, list(tried)))
-    cog = NS(blocked_reason=lambda u: None, open=open_)
+    cog = NS(blocked_reason=lambda u, topic="": None, open=open_)
     sent, modals = [], []
     inter = interaction(sent, modals)
     inter.client = NS(get_cog=lambda n: cog)
@@ -271,8 +271,8 @@ def test_open_with_help_center_goes_to_a_person():
         c = tk.Tickets(None)
     guild = NS(id=1347984080842788914, get_member=lambda uid: None)
     c.bot = NS(get_guild=lambda gid: guild, guild_id=guild.id)
-    c.blocked_reason = lambda u: None
-    thread = NS(id=7001)
+    c.blocked_reason = lambda u, topic="": None
+    thread = NS(id=7001, send=mock.AsyncMock())
     forum = NS(available_tags=[], create_thread=mock.AsyncMock(return_value=NS(thread=thread)))
     c.desk = lambda topic: forum
     c.ping_on_duty = mock.AsyncMock()

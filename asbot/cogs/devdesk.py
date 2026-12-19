@@ -1112,7 +1112,7 @@ class DevDesk(commands.Cog):
             lines.append(f"**{ready}** ready for the next update. QA signed **{ok}** of them.")
         other = [r for r in items if r["kind"] not in dv.FIXABLE and r["status"] != "ready"]
         if other:
-            lines.append(f"**{len(other)}** idea{'s' if len(other) != 1 else ''}, questions and notes.")
+            lines.append("**1** idea, question or note." if len(other) == 1 else f"**{len(other)}** ideas, questions and notes.")
 
         def line(r):
             who = f", {self.short_name(r['owner'])} has it" if r["owner"] else ""

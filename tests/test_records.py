@@ -1,5 +1,5 @@
-"""Offline tests for Records + Undo (Staff HQ v4): removal why, the 180-day wait only for Fired, Lift, /undo for
-removals, promotions, warnings and settings, and who sees which records. python tests/test_records.py"""
+"""Offline tests for records and undo: why a seat ended (180 days only for broken rules), an earlier return, /undo for
+seats, warnings and settings, and who sees which records. python tests/test_records.py"""
 import asyncio
 import os
 import sys
@@ -52,7 +52,7 @@ def fresh():
     crew.tables()
     records.tables()
     teamset.tables()
-    for t in ("crew", "seat_log", "raises", "undo_log", "waits_lifted", "agreements", "settings_log", "team_week",
+    for t in ("crew", "seat_log", "raises", "undo_log", "waits_lifted", "agreements", "settings_log",
               "team_settings"):
         db.run(f"DELETE FROM {t}")
     bot = FakeBot()
@@ -73,9 +73,16 @@ def fresh():
     return hq, rec
 
 
+def test_a_record_reads_like_a_sentence():
+    assert records.say("none -> QA Trainee") == "joined as QA Trainee"
+    assert records.say("QA Tester -> Senior QA Tester") == "went from QA Tester to Senior QA Tester"
+    assert records.say("QA Tester -> removed") == "was QA Tester. The seat ended"
+    assert records.say("QA Tester -> restored (undo)") == "is QA Tester again" and records.say("Warning") == "Warning"
+
+
 async def staff(hq):
     await hq.set_seat(user(KIAN), user(HEAD), "qa", "head", None)
-    await hq.set_seat(user(KIAN), user(SUP), "qa", "supervisor", None)
+    await hq.set_seat(user(KIAN), user(SUP), "qa", "senior", None)
     await hq.set_seat(user(HEAD), user(JUN), "qa", "junior", None)
     await hq.set_seat(user(KIAN), user(OTHER), "support", "junior", None)
 
@@ -85,11 +92,13 @@ def test_only_fired_waits_and_lift():
 
     async def run():
         await staff(hq)
-        msg = await hq.remove_seat(HEAD, JUN, "gone quiet", why="stepped")
+        assert "two names" in await hq.remove_seat(HEAD, JUN, "gone quiet"), "a Head never ends a seat alone"
+        assert "two names" in await hq.remove_seat(KIAN, JUN, "broke the rules", why="fired"), "nor does Kian"
+        msg = await hq.remove_seat(KIAN, JUN, "gone quiet", why="stepped")
         assert "180" not in msg and "/undo" in msg
         assert records.fired_wait(JUN) is None, "stepping down never blocks applying"
-        await hq.set_seat(user(HEAD), user(JUN), "qa", "junior", None)
-        msg = await hq.remove_seat(HEAD, JUN, "broke the rules", why="fired")
+        await hq.set_seat(user(KIAN), user(JUN), "qa", "junior", None)
+        msg = await hq.remove_seat(HEAD, JUN, "broke the rules", auto=True, why="fired")     # two names signed it
         assert "180 days" in msg and records.fired_wait(JUN) is not None
         records.lift_wait(JUN, "fired", HEAD, "talked it through")
         assert records.fired_wait(JUN) is None
@@ -102,16 +111,16 @@ def test_undo_removal_puts_everything_back():
     async def run():
         await staff(hq)
         no = crew.get(JUN).staff_no
-        await hq.remove_seat(HEAD, JUN, "oops", why="mistake")
+        await hq.remove_seat(HEAD, JUN, "oops", auto=True, why="mistake")
         assert crew.get(JUN).status == "former"
         rows = records.open_for(HEAD, False)
         assert rows and rows[0]["kind"] == "seat_remove"
         assert "yourself" in await rec.undo(user(JUN), rows[0]["id"])
-        assert "Only the person" in await rec.undo(user(OTHER), rows[0]["id"])
+        assert "Only who signed it" in await rec.undo(user(OTHER), rows[0]["id"])
         msg = await rec.undo(user(HEAD), rows[0]["id"])
         assert msg.startswith("Undone"), msg
         s = crew.get(JUN)
-        assert s.status == "active" and s.staff_no == no and s.rank == "junior" and s.manager_id == SUP
+        assert s.status == "active" and s.staff_no == no and s.rank == "junior"
         assert records.fired_wait(JUN) is None
         assert "Already undone" in await rec.undo(user(HEAD), rows[0]["id"])
     asyncio.run(run())
@@ -122,14 +131,15 @@ def test_undo_promotion_and_time_window():
 
     async def run():
         await staff(hq)
-        await hq.set_seat(user(HEAD), user(JUN), "qa", "senior", None)
-        r = [x for x in records.open_for(HEAD, False) if x["kind"] == "seat_change"][0]
-        assert (await rec.undo(user(HEAD), r["id"])).startswith("Undone")
+        await hq.set_seat(user(KIAN), user(JUN), "qa", "senior", None)
+        r = [x for x in records.open_for(KIAN, True) if x["kind"] == "seat_change"][0]
+        assert "Only who signed it" in await rec.undo(user(HEAD), r["id"])
+        assert (await rec.undo(user(KIAN), r["id"])).startswith("Undone")
         assert crew.get(JUN).rank == "junior"
-        await hq.set_seat(user(HEAD), user(JUN), "qa", "senior", None)
-        r = records.open_for(HEAD, False)[0]
+        await hq.set_seat(user(KIAN), user(JUN), "qa", "senior", None)
+        r = records.open_for(KIAN, True)[0]
         db.run("UPDATE undo_log SET until=? WHERE id=?", db.now() - 1, r["id"])
-        assert "Too late" in await rec.undo(user(HEAD), r["id"])
+        assert "Too late" in await rec.undo(user(KIAN), r["id"])
     asyncio.run(run())
 
 
@@ -143,12 +153,10 @@ def test_undo_warning_and_setting():
         rid = records.add("warn", HEAD, JUN, {"log_id": lid}, "Warning for 30")
         assert (await rec.undo(user(HEAD), rid)).startswith("Undone")
         assert db.one("SELECT what FROM seat_log WHERE id=?", lid)["what"] == "Warning (removed)"
-        assert teamset.set_week_value("qa", "chats", 25, HEAD) is None
-        assert teamset.pending_week("qa")[1]["chats"] == 25
+        assert teamset.put("qa", "welcome", "Glad you're here.", HEAD) is None
         h = teamset.history("qa", 1)[0]
-        rid = records.add("setting", HEAD, None, {"log_id": h["id"]}, "QA chats 25")
-        assert (await rec.undo(user(HEAD), rid)).startswith("Undone")
-        assert teamset.pending_week("qa") is None, "undoing a change that hasn't started drops it"
+        rid = records.add("setting", HEAD, None, {"log_id": h["id"]}, "The welcome line changed")
+        assert (await rec.undo(user(HEAD), rid)).startswith("Undone") and not teamset.get("qa", "welcome")
     asyncio.run(run())
 
 
@@ -159,7 +167,7 @@ def test_who_sees_which_records():
         await staff(hq)
         assert records.visible_people(KIAN, True) is None
         assert records.visible_people(HEAD, False) == {HEAD, SUP, JUN}
-        assert JUN in records.visible_people(SUP, False) and OTHER not in records.visible_people(SUP, False)
+        assert records.visible_people(SUP, False) == {SUP}, "a Senior sees their own, like everyone"
         assert records.visible_people(JUN, False) == {JUN}
         assert records.visible_people(12345, False) == set()
         records.sign(JUN, 2)

@@ -1,7 +1,6 @@
-"""Offline tests for QA bug cards (asbot/qa.py + cogs/qa.py, step 5a): New -> Reproduced -> With devs -> Fixed ->
-Verified, can't-reproduce -> Needs info -> closed, the 48 h small-team rule, duplicates, the Dev Desk link (test-build
-bugs never public), Send to QA from a ticket, the QA-server import filter, and the old cogs ignoring other servers.
-Nothing connects to Discord: python tests/test_qa.py"""
+"""Offline tests for bug reports (asbot/qa.py + cogs/qa.py): new, somebody else makes it happen, a Senior signs it, the
+developers fix it, somebody tests it. Also: needs info, duplicates, what stays private, the old imports, and the old QA
+server that the bot leaves alone. Nothing connects to Discord: python tests/test_qa.py"""
 import asyncio
 import os
 import sys
@@ -18,7 +17,7 @@ os.environ.setdefault("GUILD_ID", "1347984080842788914")
 import discord  # noqa: E402
 
 from asbot import crew, db, devboard as dv, qa  # noqa: E402
-from asbot.cogs import qa as qmod, tickets as tk  # noqa: E402
+from asbot.cogs import qa as qmod  # noqa: E402
 
 KIAN, DALZ = 1324764902451314698, 1085493941853503539
 REP, T1, T2, T3, SENIOR, JUNIOR, SUPPORT = 11, 12, 13, 14, 15, 16, 17
@@ -48,55 +47,50 @@ def test_levels():
     assert qmod.level(999) == 0
 
 
-def test_full_path_new_to_verified():
+def test_a_bug_from_new_to_gone():
     fresh()
     b = new_bug()["id"]
-    assert qa.vote(b, REP, True)[0], "the reporter can't reproduce their own bug"
-    assert qa.vote(b, T1, True) == (None, None)
-    assert qa.vote(b, T1, True) == (None, None), "pressing twice counts once"
-    assert qa.vote(b, T2, True) == (None, "reproduced")
-    r = qa.get(b)
-    assert qa.confirm_block(r, crew.LEVEL["junior"], db.now()), "Juniors don't confirm"
-    assert qa.confirm_block(r, crew.LEVEL["senior"], db.now()) is None
+    assert qa.vote(b, REP, True)[0], "somebody else has to try it"
+    assert qa.vote(b, T1, True) == (None, "reproduced"), "one more person is enough: a Senior signs it now"
+    assert qa.vote(b, T2, True)[0] is None, "more people may still say it happens for them too"
     qa.confirm(b, 2, SENIOR, dev_item=7)
     assert qa.get(b)["state"] == "devs" and qa.get(b)["severity"] == 2
     assert qa.dev_changed("doing", 7) == [] and qa.get(b)["state"] == "devs"
     assert qa.dev_changed("ready", 7) == [b] and qa.get(b)["state"] == "fixed"
     r = qa.get(b)
-    assert qa.verify_block(r, DALZ, 99, dev_owner=DALZ), "the dev who fixed it doesn't re-test it"
+    assert qa.verify_block(r, DALZ, 99, dev_owner=DALZ), "whoever fixed it doesn't test it"
     assert qa.verify_block(r, SUPPORT, 0, dev_owner=DALZ)
     assert qa.verify_block(r, T1, qmod.level(T1), dev_owner=DALZ) is None
     qa.verify(b, T1, works=False)
-    assert qa.get(b)["state"] == "devs", "still broken goes back to the devs"
+    assert qa.get(b)["state"] == "devs", "still broken goes back to the developers"
     qa.dev_changed("ready", 7)
     qa.verify(b, T3, works=True)
     r = qa.get(b)
     assert r["state"] == "verified" and r["verified_by"] == T3 and r["state"] not in qa.OPEN
 
 
-def test_cant_reproduce_then_needs_info_then_closed():
+def test_nobody_can_make_it_happen():
     fresh()
     b = new_bug()["id"]
-    qa.vote(b, T1, False)
-    qa.vote(b, T2, False)
-    assert qa.vote(b, T3, False) == (None, "needs_info")
-    assert qa.vote(b, SENIOR, True) == (None, "new"), "someone can reproduce it: back in testing"
-    assert qa.vote(b, SENIOR, False) == (None, "needs_info"), "changed their mind: 4 can't, 0 can"
+    assert qa.vote(b, T1, False) == (None, None)
+    assert qa.vote(b, T2, False) == (None, "needs_info")
+    assert qa.vote(b, SENIOR, True) == (None, "reproduced"), "somebody can after all"
+    qa.ask_again(b, SENIOR, "Which plane?")
+    assert qa.get(b)["state"] == "new" and qa.jl(qa.get(b)["repro"]) == [], "sent back: it starts again"
     b2 = new_bug()["id"]
-    for t in (T1, T2, T3):
+    for t in (T1, T2):
         qa.vote(b2, t, False)
-    assert qa.stale_needs_info(db.now()) == []
-    assert qa.stale_needs_info(db.now() + 8 * 86400) == [b, b2]
+    assert qa.stale_needs_info(db.now()) == [] and qa.stale_needs_info(db.now() + 8 * 86400) == [b2]
 
 
-def test_small_team_rule_48h():
+def test_who_signs_with_one_press():
+    """Two names on every bug. A Senior who makes a tester's bug happen is the second name already."""
     fresh()
-    b = new_bug()["id"]
-    qa.vote(b, T1, True)
-    r = qa.get(b)
-    assert "testers" in qa.confirm_block(r, crew.LEVEL["senior"], db.now())
-    assert qa.confirm_block(r, crew.LEVEL["senior"], db.now() + 49 * 3600) is None, "1 repro + 48 h: a Senior may"
-    assert qa.confirm_block(qa.get(new_bug()["id"]), 99, db.now()) is None, "Kian / Dalz can always confirm"
+    tester, player = new_bug(reporter=T2)["id"], new_bug(reporter=900, source="ticket", ticket_id=5)["id"]
+    senior = crew.LEVEL["senior"]
+    assert qa.one_press(qa.get(tester), SENIOR, senior) and not qa.one_press(qa.get(tester), T3, crew.LEVEL["junior"])
+    assert not qa.one_press(qa.get(player), SENIOR, senior), "a player's bug: the Senior is only the first name"
+    assert qa.one_press(qa.get(player), KIAN, 99)
 
 
 def test_duplicate_merges_reporters_and_testers():
@@ -151,16 +145,13 @@ def ids(view) -> list:
             if isinstance(c, (discord.ui.Button, discord.ui.DynamicItem))]
 
 
-def test_card_buttons_follow_the_state():
+def test_the_card_shows_only_what_fits_now():
     fresh()
     b = new_bug()["id"]
-    assert ids(qmod.card_view(qa.get(b))) == [f"asbot:qab:{a}:{b}" for a in ("yes", "no", "dup", "ok")]
-    qa.confirm(b, 2, KIAN, dev_item=None)
-    assert ids(qmod.card_view(qa.get(b))) == [], "with the devs: nothing to press without an item link"
-    db.run("UPDATE qa_bugs SET state='fixed' WHERE id=?", b)
-    assert ids(qmod.card_view(qa.get(b))) == [f"asbot:qab:works:{b}", f"asbot:qab:broken:{b}"]
-    db.run("UPDATE qa_bugs SET state='verified' WHERE id=?", b)
-    assert ids(qmod.card_view(qa.get(b))) == []
+    for state, acts in (("new", "yes no dup"), ("needs_info", "yes no dup"), ("reproduced", "ok dup"),
+                        ("devs", ""), ("fixed", "works broken"), ("verified", ""), ("closed", ""), ("dup", "")):
+        db.run("UPDATE qa_bugs SET state=? WHERE id=?", state, b)
+        assert ids(qmod.card_view(qa.get(b))) == [f"asbot:qab:{a}:{b}" for a in acts.split()], state
     assert "asbot:qalog" in ids(qmod.guide_view())
 
 
@@ -196,25 +187,6 @@ def test_confirm_makes_a_dev_item_test_bugs_stay_private():
     e = new_bug(title="Money exploit with the shop", body="dupe cash")["id"]
     asyncio.run(c.confirm(e, 1, NS(id=KIAN)))
     assert dv.get(qa.get(e)["dev_item"])["kind"] == "exploit" and dv.get(qa.get(e)["dev_item"])["priority"] == 1
-
-
-def test_send_to_qa_from_a_ticket_once():
-    fresh()
-    c, _ = make_cog()
-    c.forum = lambda: object()
-    c.post_bug = mock.AsyncMock(return_value=NS(mention="#post"))
-    t = {"id": 42, "user_id": 900}
-    text = asyncio.run(c.from_ticket(t, "Plane falls through the runway\nat La Palma", "PLQ", NS(id=SENIOR)))
-    assert text.startswith("Sent to QA as QA-")
-    r = qa.by_thread(0) or qa.get(int(text.split("QA-")[1].split(".")[0].split(":")[0]))
-    assert ": #post." in text                                   # the code links to its post, never a dead end
-    assert r["source"] == "ticket" and r["reporter_id"] == 900 and r["title"].startswith("Plane falls through the runway")
-    assert r["body"].startswith("**What the player said**") and "**Where:** La Palma" in r["body"], r["body"]
-    assert asyncio.run(c.from_ticket(t, "x", "", NS(id=SENIOR))).startswith("Already sent")
-    assert any(isinstance(x, tk.TicketButton) and x.action == "qa" for x in tk.staff_view(
-        {"id": 1, "topic": "bug", "user_id": 900}).children)
-    assert not any(getattr(x, "action", None) == "qa" for x in tk.staff_view(
-        {"id": 2, "topic": "purchase", "user_id": 900}).children)
 
 
 def test_import_takes_only_open_posts_once():
@@ -283,7 +255,7 @@ def test_import_v3_once():
     """Staff HQ v3: every bug outside HQ comes over once: Retest / From players tags, a reply on #ideas posts,
     duplicate hints, DEV-3 "Test" closed, a summary for QA supervisors; a second run does nothing."""
     fresh()
-    forum = NS(available_tags=[tag(x) for x in ("New", "S2", "Retest", "From players", "Reproduced")])
+    forum = NS(available_tags=[tag(x) for x in ("New", "Bad", "Retest", "From players", "Real")])
     old = [post(101, "landing issue", ["New"], archived=True), post(102, "Landing issue", archived=True)]
     ideas_posts = [post(201, "Passengers not spawning", ["New", "Bug"]), post(202, "More planes", ["Suggestion"]),
                    post(203, "Old one", ["Bug", "Done"])]
@@ -338,76 +310,7 @@ def test_import_v3_once():
     names = lambda r: {t.name for t in qmod.QA.tags_for(forum, r)}   # noqa: E731
     assert names(qa.get(ids[0])) == {"New", "Retest"} and names(qa.get(ids[2])) == {"New", "From players"}
     db.run("UPDATE qa_bugs SET state='reproduced' WHERE id=?", ids[0])
-    assert names(qa.get(ids[0])) == {"Reproduced"}                   # reproduced: no longer "Retest"
-
-
-def test_send_to_qa_checks_writes_and_copies_screenshots():
-    """Kian, 2026-12-10 ("Yes, add it"): Send to QA works like Send to devs. The bot checks it is a game bug, writes
-    the report and copies the member's screenshots. A question is not sent by itself; money and exploits go to devs."""
-    fresh()
-    c, _ = make_cog()
-    c.forum = lambda: object()
-    posted, replies, notes = [], [], []
-
-    async def post_bug(bid, files=()):
-        posted.append((bid, list(files)))
-        return NS(mention="#post")
-    c.post_bug = post_bug
-    story = {"said": "the baggage cart falls through the floor at la palma on mobile", "shots": ["A", "B"]}
-
-    async def ticket_story(t):
-        return story["said"], story["shots"]
-
-    async def shot_files(shots):
-        return [f"FILE-{s}" for s in shots]
-    dev = NS(ticket_story=ticket_story, shot_files=shot_files)
-    tcog = NS(may_handle=lambda u, t: None)
-    c.bot = NS(get_cog=lambda n: {"DevDesk": dev, "Tickets": tcog}.get(n))
-    db.run("DELETE FROM tickets")
-    tid = db.run("INSERT INTO tickets(user_id, topic, status, created, thread_id) VALUES(900,'bug','open',?,77)",
-                 db.now())
-    tk.set_card(tid, problem=story["said"], profile={"roblox": {"id": 9, "name": "pilot"}})
-
-    async def chan_send(*a, **k):
-        notes.append(a[0])
-    it = NS(user=NS(id=SENIOR, mention=f"<@{SENIOR}>"), response=NS(is_done=lambda: False, defer=mock.AsyncMock()),
-            followup=NS(send=mock.AsyncMock(side_effect=lambda *a, **k: replies.append((a, k)))),
-            channel=mock.Mock(spec=discord.Thread, send=chan_send))
-
-    def words(view):
-        return " ".join(i.content for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay))
-
-    async def run():
-        await c.send_from_ticket(it, tid)
-        text = replies[-1][0][0]
-        assert text.startswith("Sent to QA as QA-") and "**2** screenshots" in text, text
-        bid, files = posted[-1]
-        r = qa.get(bid)
-        assert files == ["FILE-A", "FILE-B"] and r["reporter_id"] == 900 and r["source"] == "ticket"
-        assert r["body"].startswith("**What the player said**") and "**Area:** Ground crew" in r["body"], r["body"]
-        assert "**Device:** Mobile" in r["body"] and "pilot" in r["body"] and "**Screenshots:** **2**" in r["body"]
-        assert notes and notes[-1].startswith(f"<@{SENIOR}>: Sent to QA as QA-")
-        await c.send_from_ticket(it, tid)
-        assert replies[-1][0][0].startswith("Already sent") and len(posted) == 1
-
-        # a question: not sent, the card says why and what to do; one press sends it anyway
-        tid2 = db.run("INSERT INTO tickets(user_id, topic, status, created, thread_id) VALUES(901,'bug','open',?,78)",
-                      db.now())
-        story["said"], story["shots"] = "how do i get the bigger planes in the game", []
-        await c.send_from_ticket(it, tid2)
-        gate = replies[-1][1]["view"]
-        assert "Not sent to QA" in words(gate) and "Answer the member yourself" in words(gate) and len(posted) == 1
-        assert f"asbot:qag:{tid2}" in [getattr(i, "custom_id", None) for i in gate.walk_children()]
-        await c.send_from_ticket(it, tid2, force=True)
-        assert len(posted) == 2 and "**Bot check:**" in qa.get(posted[-1][0])["body"]
-
-        # money and exploits never go to the QA board
-        tid3 = db.run("INSERT INTO tickets(user_id, topic, status, created, thread_id) VALUES(902,'bug','open',?,79)",
-                      db.now())
-        story["said"] = "someone is using exploits to fly around the airport"
-        await c.send_from_ticket(it, tid3, force=True)
-        assert "Send to devs" in words(replies[-1][1]["view"]) and len(posted) == 2
-    asyncio.run(run())
+    assert names(qa.get(ids[0])) == {"Real"}                         # it happens here too: no longer "Retest"
 
 
 if __name__ == "__main__":

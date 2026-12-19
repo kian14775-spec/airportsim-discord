@@ -65,7 +65,7 @@ def test_the_real_file_is_clean():
     assert ids == ["tw1-cast", "tw-geo-training", "tw-geo-training-2", "tw-uhxylor-reset", "tw-uhxylor-apply", "dev7-back",
                    "bug-export-1", "devdesk-rebuild-1", "devdesk-rebuild-2", "devdesk-rebuild-3", "devdesk-rebuild-4",
                    "ideas-cleanup-1", "ideas-cleanup-2", "fix-log-1", "tw2-cast", "bug-export-2", "devdesk-rebuild-5", "devdesk-rebuild-6",
-                   "devdesk-rebuild-7", "devdesk-rebuild-8"]
+                   "devdesk-rebuild-7", "devdesk-rebuild-8", "staff-hq-1"]
     order = [p["id"] for p in planner.due(planner.when(plans[-1]), plans)]
     assert order.index("bug-export-1") < order.index("devdesk-rebuild-1") < order.index("devdesk-rebuild-2") \
         < order.index("devdesk-rebuild-3") < order.index("devdesk-rebuild-4") < order.index("ideas-cleanup-1") \
@@ -181,43 +181,6 @@ def test_loop_runs_a_due_plan_exactly_once():
     with mock.patch.object(planner, "load", return_value=[PLAN]), mock.patch.object(db, "now", return_value=T0 + 60):
         asyncio.run(body(cog))
     assert len(seen.calls) == 5 and not planner.done("t1"), "waits for the full member list"
-
-
-def test_training_step_starts_it_and_does_the_buddy_part():
-    """Test week 2026-12-10: geo's buddy (the Head) was away, so the Trainee was stuck on day 1."""
-    from asbot import training as tr
-    fresh()
-    tr.tables()
-    for t in ("crew", "hq_training"):
-        db.run(f"DELETE FROM {t}")
-    GEO, VELAR = 501, 502
-    crew.save(crew.Seat(VELAR, "qa", "head", 0, None, 0, T0, "active"))
-    crew.save(crew.Seat(GEO, "qa", "trainee", 0, None, 0, T0, "active"))
-    dms, finished = [], []
-
-    async def start_training(uid, team):
-        tr.start(uid, team, VELAR)
-
-    async def after_check(uid):
-        finished.append(tr.finish_if_done(uid))
-
-    async def dm(uid, **kw):
-        dms.append((uid, kw))
-    grow = NS(start_training=start_training, after_check=after_check, dm=dm)
-    cog = pmod.Planner.__new__(pmod.Planner)
-    cog.bot = NS(get_cog=lambda name: grow if name == "Growth" else None, user=NS(id=1))
-    said = asyncio.run(cog.train({"user": GEO, "checks": True}, KIAN))
-    r = tr.get(GEO)
-    st = tr.status(r)
-    assert r["state"] == "on" and st["shadow"] and st["solo"] and st.get("steps", True), st
-    assert not st["signoff"] and not st["guide"], "the trainee's part and the sign-off are not done for them"
-    assert "started" in said and "buddy check(s) ticked" in said and "final talk" in said, said
-    assert dms and dms[0][0] == GEO and "embed" in dms[0][1], "the trainee is told, with their card"
-    again = asyncio.run(cog.train({"user": GEO, "checks": True}, KIAN))
-    assert "started" not in again and "0 buddy check(s)" in again, "running it twice changes nothing"
-    assert "sign-off not yet" in asyncio.run(cog.train({"user": GEO, "sign": True}, KIAN)), "never signed off early"
-    assert "isn't a Trainee" in asyncio.run(cog.train({"user": VELAR, "checks": True}, KIAN))
-    assert planner.check([{"id": "x", "at": "2026-12-10T08:00:00Z", "training": [{"usr": 1}]}])
 
 
 def test_jobs_step_runs_once_and_a_crash_does_not_stop_the_rest():

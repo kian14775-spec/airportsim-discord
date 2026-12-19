@@ -17,14 +17,14 @@ os.environ.setdefault("GUILD_ID", "1347984080842788914")
 
 import discord  # noqa: E402
 
-from asbot import crew, db, devboard as dv, jobs, points, qa, retest, transcripts  # noqa: E402
+from asbot import crew, db, devboard as dv, jobs, qa, retest, signoff, transcripts  # noqa: E402
 from asbot.cogs import devdesk as ddmod, qa as qmod, retest as rmod  # noqa: E402
 from asbot.jobs import devdesk_rebuild as rb, ideas_cleanup as ic, layout_step as ls  # noqa: E402
 from asbot.layout.planner import Action, Plan  # noqa: E402
 
 KIAN = 1324764902451314698
 HQ = NS(id=1515668090619428917)
-TESTER = 22
+TESTER, SENIOR = 22, 23
 
 
 def lplan(*actions, errors=()):
@@ -120,12 +120,14 @@ def world():
     qa.tables()
     retest.tables()
     crew.tables()
-    points._db().run("DELETE FROM duty_points")
     for t in ("dev_items", "fix_checks", "qa_bugs", "qa_log", "tickets", "ticket_messages", "kv", "crew", "hq_work",
               "hq_shifts"):
         db.run(f"DELETE FROM {t}")
     db.run("DELETE FROM sqlite_sequence WHERE name IN ('dev_items', 'fix_checks', 'qa_bugs', 'tickets')")
     crew.save(crew.Seat(TESTER, "qa", "junior", 0, None, 0, 0, "active"))
+    crew.save(crew.Seat(SENIOR, "qa", "senior", 0, None, 0, 0, "active"))
+    signoff.tables()
+    db.run("DELETE FROM signoffs")
     posts: dict[int, Post] = {}
     with mock.patch.object(ddmod.DevDesk, "__init__", lambda self, bot: None):
         dd = ddmod.DevDesk(None)
@@ -278,9 +280,6 @@ def test_rebuild_sorts_every_report():
     said = k.posts[b["thread_id"]].sent
     assert [t for t, _kw in said] == ["Evidence from QA-17.", "Evidence from the first report."], said
     assert [len(kw["files"]) for _t, kw in said] == [2, 1], "QA-50 and QA-26 have no pictures"
-    paid = db.q("SELECT user_id, ref, kind, at FROM duty_points ORDER BY ref")
-    assert [(r["user_id"], r["ref"], r["kind"]) for r in paid] == [(TESTER, "qabug:17:22", "bug_confirmed")]
-    assert paid[0]["at"] < db.now() - 600 and not db.q("SELECT 1 FROM hq_shifts"), "Miles, but nobody is signed on"
     # an idea from a player report: on the board, but the ticket is not "with the developers"
     c = db.one("SELECT * FROM dev_items WHERE kind='idea' AND title LIKE 'Players can%'")
     assert c["status"] == "new" and dv.jl(c["tickets"]) == [] and db.kv_get("ticket_dev:50") is None
@@ -492,15 +491,18 @@ def test_a_tester_settles_an_old_report():
     rebuild(k, LIST)
     v = db.one("SELECT * FROM dev_items WHERE title='Crew access waits repeats'")
     t = db.one("SELECT * FROM dev_items WHERE title='Tug won''t move'")
-    with mock.patch.object(qmod.points, "award"):
-        assert asyncio.run(k.rt.verdict(v["id"], k.user(TESTER), True, "parks fine", "PC")) is None
-        assert asyncio.run(k.rt.verdict(t["id"], k.user(TESTER), False, "the tug still sits there", "PC")) is None
+    assert asyncio.run(k.rt.verdict(v["id"], k.user(TESTER), True, "parks fine", "PC")) is None
+    assert asyncio.run(k.rt.verdict(t["id"], k.user(TESTER), False, "the tug still sits there", "PC")) is None
+    assert qa.get(58)["state"] == "fixed", "nothing happens before a Senior signs"
+    for r in signoff.queue(SENIOR):
+        assert signoff.sign(r["id"], SENIOR) is None
+        asyncio.run(k.rt.signed_fix(signoff.get(r["id"]), SENIOR))
     assert qa.get(58)["state"] == "verified" and dv.get(v["id"])["status"] == "shipped"
     assert dv.get(v["id"])["thread_id"] is None, "it works: the developers never see it"
     back = dv.get(t["id"])
     assert back["status"] == "new" and back["owner"] is None and back["thread_id"] in k.posts, "now it is a real bug"
     assert [qa.get(n)["state"] for n in (53, 31)] == ["devs", "devs"]
-    assert "still broken" in k.posts[back["thread_id"]].sent[0][0] and "the tug still sits there" in back["reason"]
+    assert "Still broken" in k.posts[back["thread_id"]].sent[0][0] and "the tug still sits there" in back["reason"]
     assert retest.waiting_for(t["id"]) is None and t["id"] in [r["id"] for r in dv.queue()]
 
 
