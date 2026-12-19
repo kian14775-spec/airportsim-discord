@@ -228,7 +228,8 @@ class Missions(commands.Cog):
         elif k.team == "media":
             url = await self.media_post(r, title, files) or url
         if need:
-            self.ask(need, uid, f"task:{mid}", title, quote(text, 900) if k.key != "write" else f"**{what}**\n{quote(text, 900)}",
+            body = "" if text.strip() == title else quote(text, 900)
+            self.ask(need, uid, f"task:{mid}", title, body if k.key != "write" else f"**{what}**\n{body}",
                      k.team, link=url, work=f"task:{mid}", mid=mid, what=what)
             said = ("Handed in. " if not bad else said + " ") + LOOKS[signoff.KINDS[need].first]
         self.dirty()
@@ -246,6 +247,10 @@ class Missions(commands.Cog):
         k = ms.TASKS[r["kind"]]
         if k.key == "write":
             return f"New answer: {short(what, 80)}"
+        if k.key in ("shot", "livery", "clip") and (r["proof"] or "").strip():      # their own line says it best
+            return short(r["proof"].strip().splitlines()[0], 80)
+        if k.key == "creator" and r["link"]:
+            return short(r["link"].split("://", 1)[-1].removeprefix("www."), 80)
         return k.name + (f": {short(r['body'], 80)}" if r["body"] and k.key in ("round", "new_thing", "clip") else "")
 
     async def bug_from(self, r, text: str, files) -> str | None:
@@ -344,7 +349,7 @@ class Missions(commands.Cog):
             from .tickets import TicketButton
             btns.append(TicketButton("hand", tid))
         if report and d.get("about_id") and not ms.still_checked(it.user.id):
-            btns.append(go("warn", tid, label="Warn them"))
+            btns.append(go("warnthem", tid, label="Warn them"))
         btns.append(go("untake", tid, label="Give it back"))
         await cards.show(it, cards.CardView(cards.container(
             cards.title(f"{'Report' if report else 'Appeal' if t['topic'] == 'appeal' else 'Ticket'} {tid:04d}", "This one is yours now."),

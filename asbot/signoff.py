@@ -82,7 +82,7 @@ KINDS: dict[str, Kind] = {
     "removal": Kind("Someone has to leave", "boss", "Read both sides first.", "Yes, end their seat", "No, they stay",
                     tell=True),
     "paused": Kind("Someone is paused", "boss", "Read their side. They can't see any staff channel right now.",
-                   "End their seat", "Let them back", tell=True),
+                   "End their seat", "Let them back", tell=True, ask="Why can they come back?"),
     "rejoin": Kind("Someone wants to come back", "head", "They know the job already.", "Welcome back", "Not this time"),
     "away": Kind("A long time away", "head", "Life goes first. Say yes when you can.", "Yes", "No"),
     "quiet": Kind("Someone missed 4 weeks", "head", "Write to them first. Ending a seat needs a second name.",
@@ -242,11 +242,15 @@ def block(r, uid: int, seats: dict | None = None, now: float | None = None) -> s
 
 
 def queue(uid: int, seats: dict | None = None, now: float | None = None) -> list:
-    """What waits for this person's name: people outside staff first, then the oldest."""
+    """What waits for this person's name: players first, then somebody who is paused or about to lose their seat,
+    then the oldest. The quick looks of last week come last."""
     seats = crew.all_seats() if seats is None else seats
     now = now or db.now()
     rows = [r for r in waiting() if r["kind"] in KINDS and uid in asked(r, seats, now)[1]]
-    return sorted(rows, key=lambda r: (not KINDS[r["kind"]].player, r["made_at"], r["id"]))
+
+    def turn(kind: str) -> int:
+        return 0 if KINDS[kind].player else 1 if kind in ("paused", "removal") else 3 if kind == "look" else 2
+    return sorted(rows, key=lambda r: (turn(r["kind"]), r["made_at"], r["id"]))
 
 
 def group(rows: list, most: int = 5) -> list:
@@ -292,6 +296,17 @@ def sign(sid: int, uid: int, note: str = "") -> str | None:
         return "Someone was faster."
     crew.work(uid, "sign", f"sign:{sid}")
     return None
+
+
+NICE = ("fix", "bug_real", "answer", "news", "post", "event", "reply", "step", "watch")   # no DM for these: the desk says it
+
+
+def signed_since(uid: int, since: float) -> list:
+    """This person's work that got a name since then (for one nice line on their desk)."""
+    tables()
+    marks = ",".join("?" * len(NICE))
+    return db.q(f"SELECT * FROM signoffs WHERE maker=? AND state='signed' AND done_at>? AND kind IN ({marks}) ORDER BY id",
+                uid, since, *NICE)
 
 
 def send_back(sid: int, uid: int, reason: str = "", void: bool = False) -> str | None:

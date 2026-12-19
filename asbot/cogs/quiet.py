@@ -1,4 +1,4 @@
-"""People who miss their week, the Discord side (rules: asbot/quiet.py). Runs with the launch switch `hq.crew_work`.
+"""People who miss their week, the Discord side (rules: asbot/quiet.py). Starts at the launch.
 
 One missed week: a friendly DM. Two in a row: somebody of their department asks how they are (a step on My Desk).
 Four of eight: the Head is asked. Nothing here ends a seat: that takes the Head's yes and a second name."""
@@ -10,14 +10,14 @@ import discord
 from discord.ext import commands, tasks
 
 from .. import cards, crew, db, names, quiet, signoff, training
-from ..core import guarded, switch
+from ..core import guarded, launched, switch
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
 
 
 def is_on() -> bool:
-    return switch("crew_work")
+    return launched() and switch("crew_work")       # before the launch nobody has a week to keep
 
 
 def go(*a, **k):

@@ -1,5 +1,5 @@
 """Leaving and coming back (rules: asbot/exits.py). My Desk, More: **Leave the team**, and **I'll stay** until the last day.
-/rejoin is a main-server command: people who left aren't in Staff HQ any more. Coming back waits on the Head's sign list."""
+/rejoin is a main-server command: people who left can't see Staff HQ any more. Coming back waits on the Head's sign list."""
 from __future__ import annotations
 
 import discord

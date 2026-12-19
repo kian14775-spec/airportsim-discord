@@ -207,7 +207,7 @@ class Strikes(commands.Cog):
             return await cards.show(interaction, cards.note("Not this time", why))
         await interaction.response.send_modal(WarnModal(member, context))
 
-    async def go_warn(self, it: discord.Interaction, arg: str) -> None:
+    async def go_warnthem(self, it: discord.Interaction, arg: str) -> None:
         """**Warn them** on a report ticket: the bot knows who it is about."""
         from .tickets import card_data
         tid = int(arg) if arg.isdigit() else 0

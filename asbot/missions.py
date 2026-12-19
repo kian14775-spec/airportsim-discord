@@ -415,8 +415,11 @@ def hand_in(mid: int, uid: int, text: str, link: str = "", t: float | None = Non
         return None, "That task isn't yours (any more)."
     k = TASKS[r["kind"]]
     link = (link or "").strip()
+    if re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", link):
+        link = "https://" + link                         # youtube.com/@plane is fine too
     if k.link and not re.match(r"^https?://\S+\.\S+$", link):
-        return None, "The link has to start with https://"
+        db.run("UPDATE hq_missions SET proof=? WHERE id=?", text.strip()[:1800], mid)       # the form keeps their words
+        return None, "That isn't a link. Copy the whole address. Your text is saved, press **Hand in** again."
     need = k.sign or ("task" if still_checked(uid) else None)
     db.run("UPDATE hq_missions SET status=?, proof=?, link=?, proof_at=?, closed=? WHERE id=?", "proof" if need else "done",
            text.strip()[:1800], link or r["link"], t, None if need else t, mid)

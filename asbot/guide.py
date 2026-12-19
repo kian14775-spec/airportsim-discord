@@ -59,6 +59,8 @@ def _sign(uid: int, now: float, player: bool) -> list[Step]:
     title = f"Sign {n} things" if n > 1 else f"Sign: {what[:1].lower()}{what[1:]}" if k.yes == "Sign" and not what.endswith("?") else what
     who = names.plain(first[0]["maker"]) if first[0]["maker"] else ""
     one = first[0]["title"].rstrip(".") + (f", from {who}." if who and who not in first[0]["title"] else ".")
+    if who and first[0]["title"] in {t.name for t in missions.TASKS.values()}:
+        one = f"From {who}."
     why = ("A player waits for this. " if waits else "") + (f"First: {k.what[:1].lower()}{k.what[1:]}. {short(one)}" if n > 1 else short(one))
     return [Step("sign", title, why, "sign")]
 

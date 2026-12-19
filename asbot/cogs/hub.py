@@ -10,7 +10,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import cards, db, names, timeline, ui
-from ..core import staff_only
+from ..core import is_staff
 from .community import LiveryPick, kits
 from .forums import FeedbackModal, RpModal
 from .news import PINGS, STATES, TARGETS
@@ -130,7 +130,7 @@ class StaffMenu(discord.ui.Select):
             return await ticketlist.send(interaction)
         if act == "event":
             from .events import PlanModal
-            return await interaction.response.send_modal(PlanModal())
+            return await interaction.response.send_modal(PlanModal(interaction.user.id))
         if act == "announce":
             return await interaction.response.send_message("Where, and who gets pinged?",
                                                            view=AnnounceSetup(), ephemeral=True)
@@ -281,7 +281,6 @@ class Hub(commands.Cog):
 
     @app_commands.command(description="Staff tools")
     @app_commands.default_permissions(moderate_members=True)
-    @staff_only()
     async def staff(self, interaction: discord.Interaction):
         from .. import crew
         from .desk import GoButton
@@ -290,6 +289,8 @@ class Hub(commands.Cog):
         desk, s = self.bot.get_cog("Desk"), crew.get(u)
         if desk and s and s.status in ("active", "paused") and not desk.is_lead(u):
             return await desk.open(interaction)
+        if not is_staff(interaction.user):
+            return await interaction.response.send_message("Staff only.", ephemeral=True)
         view = cards.CardView(cards.container(
             cards.title("Tools", "Only you can see this."), cards.row(StaffMenu()),
             cards.row(GoButton("desk", label="Open my desk", main=True)) if desk and can_work(u) else None), timeout=600)

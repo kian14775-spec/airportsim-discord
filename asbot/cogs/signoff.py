@@ -9,16 +9,19 @@ The line they return is shown to the signer. A kind without a method just gets s
 from __future__ import annotations
 
 import logging
+import re
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, names, qa, signoff
+from .. import cards, crew, db, missions, names, qa, signoff
 from ..core import guarded, switch
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
+LINK = re.compile(r"https://discord\.com/channels/\d+/(\d+)(?:/(\d+))?")
+TASK_NAMES = {t.name for t in missions.TASKS.values()}
 FAKE = ("It was empty or fake", "Then it doesn't count as work.")
 VOID_OK = {"fix": FAKE, "task": FAKE, "look": FAKE, "bug_real": ("It isn't a bug", "Then the bug is closed.")}
 
@@ -78,7 +81,9 @@ class BackPick(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:sigb:
         await cog.press(interaction, "no", int(self.item.values[0]) if self.item.values else 0)
 
 
-EXAMPLE = {"update": "Like: the answer about refunds is old", "reply": "Like: ask which airport it was first",
+BOTH_SIDES = ("warning", "removal", "paused")      # they write their side first, then somebody decides
+EXAMPLE = {"paused": "Like: it was a mistake, and they took it down", "removal": "Like: they had exams, and they are back now",
+           "update": "Like: the answer about refunds is old", "reply": "Like: ask which airport it was first",
            "answer": "Like: the second line isn't true any more", "timeout": "Like: the message isn't a rule break",
            "ban": "Like: a 7 day time-out is enough", "news": "Like: the ATR isn't in the game yet", "post": "Like: hide the buttons",
            "partner": "Like: the last 10 posts have no real comments", "event": "Like: most players sleep at that time",
@@ -134,7 +139,27 @@ class Signing(commands.Cog):
         self.loop.cancel()
 
     # ---------------------------------------------------------------- the card
-    def card(self, uid: int, rows: list, notice: str = "", left: int = 0) -> cards.CardView:
+    async def pictures(self, r) -> list[str]:
+        """The pictures and clips of what is signed, so nobody has to open another channel to see them."""
+        m = LINK.fullmatch(r["link"] or "")
+        if not m:
+            return []
+        place, mid = int(m[1]), int(m[2] or m[1])              # a post without a message number: its first message
+        try:
+            ch = self.bot.get_channel(place) or await self.bot.fetch_channel(place)
+            msg = await ch.fetch_message(mid)
+        except (discord.HTTPException, AttributeError):
+            return []
+        return [a.url for a in msg.attachments if (a.content_type or "").startswith(("image/", "video/"))][:4]
+
+    async def show(self, it: discord.Interaction, rows: list, notice: str = "", left: int = 0) -> None:
+        pics = []
+        if len(rows) == 1 and rows[0]["link"] and rows[0]["kind"] in ("post", "fix", "bug_real", "partner", "task"):
+            await cards.wait(it)
+            pics = await self.pictures(rows[0])
+        await cards.show(it, self.card(it.user.id, rows, notice, left, pics))
+
+    def card(self, uid: int, rows: list, notice: str = "", left: int = 0, pics=()) -> cards.CardView:
         """One thing to sign (or one pack of fixes by the same person)."""
         a = rows[0]
         k = signoff.KINDS[a["kind"]]
@@ -144,8 +169,12 @@ class Signing(commands.Cog):
             parts.append(cards.title(signoff.data(a).get("what") or k.what))
             known = [u for u in (a["maker"], a["about"]) if u and names.plain(u) in a["title"] + a["body"][:60]]
             about = f"\nAbout {names.who(a['about'])}" if a["about"] and a["about"] not in (a["maker"], *known) else ""
-            parts.append(cards.text(f"**{a['title']}**" + ("" if not a["maker"] or a["maker"] in known else f"\nFrom {maker}") + about
-                                    + (f"\n{a['body']}" if a["body"] else "")))
+            lines = ["" if a["title"] in TASK_NAMES else f"**{a['title']}**",          # "Patch notes" says it already
+                     "" if not a["maker"] or a["maker"] in known else f"From {maker}", about.strip(), a["body"] or ""]
+            if a["kind"] in BOTH_SIDES and "Their side:" not in (a["body"] or ""):
+                lines.append(f"Their side: nothing yet. They were asked <t:{int(a['made_at'])}:R>.")
+            parts.append(cards.text("\n".join(x for x in lines if x)))
+            parts.append(discord.ui.MediaGallery(*[discord.MediaGalleryItem(u) for u in pics]) if pics else None)
             parts.append(cards.small(k.look) if k.look else None)
             btns = [SignButton("ok", a["id"])] + ([SignButton("no", a["id"])] if k.no else [])
             if a["kind"] not in ("paused", "look", "watch", "step", "ready", "update", "access", "trouble", "trouble_over"):
@@ -173,13 +202,13 @@ class Signing(commands.Cog):
         why = signoff.block(r, it.user.id)
         if why:
             return await cards.show(it, cards.note("Not for you", why))
-        await cards.show(it, self.card(it.user.id, [r], "", max(0, len(signoff.queue(it.user.id)) - 1)))
+        await self.show(it, [r], "", max(0, len(signoff.queue(it.user.id)) - 1))
 
     async def open(self, it: discord.Interaction, notice: str = "") -> None:
         """The next thing to sign, else back to My Desk."""
         rows, left = self.next_rows(it.user.id)
         if rows:
-            return await cards.show(it, self.card(it.user.id, rows, notice, left))
+            return await self.show(it, rows, notice, left)
         desk = self.bot.get_cog("Desk")
         if desk is not None:
             return await desk.open(it, notice or "Nothing to sign right now.")

@@ -325,7 +325,7 @@ class Desk(commands.Cog):
             parts += [cards.title("All good", line), cards.row(GoButton("desk", label="Look again", main=True)), cards.divider(),
                       cards.row(*self.side_buttons(uid))]
             return cards.CardView(cards.container(*parts), timeout=900)
-        line = first.why + (f"\n-# About {first.minutes} minutes." if first.minutes else "")
+        line = first.why + (f"\n-# About {first.minutes} minute{'' if first.minutes == 1 else 's'}." if first.minutes else "")
         btns = [GoButton(first.act, first.arg, label=first.button, main=True)]
         if len(todo) > 1:
             btns.append(GoButton("others", label="Something else"))
@@ -338,7 +338,7 @@ class Desk(commands.Cog):
         if guide.after_training(uid, now):
             foot.append("Your training list is done. Your buddy and your Head look at it.")
         elif n and n.waits:
-            foot.append(f"{n.waits} of your tasks wait{'s' if n.waits == 1 else ''} for a signature.")
+            foot.append("1 thing you sent waits for a signature." if n.waits == 1 else f"{n.waits} things you sent wait for a signature.")
         if foot:
             parts.append(cards.small(" ".join(foot)))
         return cards.CardView(cards.container(*parts), timeout=900)
@@ -358,6 +358,17 @@ class Desk(commands.Cog):
         return opsart.Strip(**base, days=n.days, need_days=n.need_days, chats=n.chats, need_chats=n.need_chats, path=n.path,
                             path_text=n.path_text)
 
+    @staticmethod
+    def good_news(uid: int) -> str:
+        """One line about what got signed since they last looked."""
+        rows = signoff.signed_since(uid, float(db.kv_get(f"desk_news:{uid}") or 0))
+        if not rows:
+            return ""
+        db.kv_set(f"desk_news:{uid}", db.now())
+        if len(rows) > 1:
+            return f"**{len(rows)}** of your tasks are signed. Nice work."
+        return f"{names.plain(rows[0]['signer'])} signed **{guide.short(rows[0]['title'], 70)}**. Nice work."
+
     async def open(self, it: discord.Interaction, notice: str = "") -> None:
         """Show My Desk: in the private card it was pressed in, else as a new private card."""
         u = it.user.id
@@ -367,6 +378,7 @@ class Desk(commands.Cog):
         if g is not None and hiring is not None and crew.agreed(u) and g.chunked and g.get_member(u) is None:
             url = await hiring.invite(u)                # hired, but not in Staff HQ yet (they read this in a DM)
             notice = f"First open **[Staff HQ]({url})**. All the work is in there." if url else notice
+        notice = notice or self.good_news(u)
         files = []
         try:      # the data is read here, the drawing runs off the event loop
             png = await asyncio.to_thread(opsart.desk_strip, self.strip_data(u))

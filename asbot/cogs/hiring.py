@@ -247,7 +247,7 @@ def form_parts(pairs: list[tuple[str, str]], most: int = WORDS) -> tuple[list, b
     for q, ans in pairs[:13]:
         body, cut = quote(ans, cap)
         cut_any |= cut
-        out.append(cards.text(f"**{q[:120]}**\n{body}"))
+        out.append(cards.text(f"**{q if len(q) <= 120 else q[:119].rstrip() + '…'}**\n{body}"))
     return out, cut_any
 
 
@@ -500,7 +500,12 @@ class Hiring(commands.Cog):
         live = [r for r in (hr.live_round(t) for t in teams) if r]
         free = [t for t in teams if t not in {r["team"] for r in live}]
         if not live or arg == "new":
-            return await it.response.send_modal(OpenModal(free or teams))
+            ready = [t for t in free or teams if hr.tasks_of(t)]
+            if not ready:                       # the try-out comes first: show where to write it, not a form that says no
+                return await cards.show(it, cards.note(
+                    "First the try-out", "New people get 3 small tasks before you hire them. Write those first, then open the form.",
+                    go("team", label="Write it", main=True), go("more", label="Back")))
+            return await it.response.send_modal(OpenModal(ready))
         parts = [cards.title("New people")]
         for r in live:
             n = hr.count(r["id"])

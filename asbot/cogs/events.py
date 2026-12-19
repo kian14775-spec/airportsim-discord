@@ -12,7 +12,7 @@ import re
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, names, signoff
+from .. import cards, crew, db, names, qasessions, signoff, staffprofile
 from ..cards import BANNERS
 from ..core import cfg, channel, guarded, log, log_staff, role
 from . import hq as hqmod
@@ -58,6 +58,16 @@ def parse_when(text: str, now: dt.datetime) -> dt.datetime | None:
     return None
 
 
+def start_of(text: str, tz_min: int, now: dt.datetime) -> dt.datetime | None:
+    """What somebody typed, in their own time: "sat 18:00", "tomorrow 6pm", "in 2h"."""
+    at = qasessions.parse_when(text, tz_min, now.timestamp()) if "utc" not in text.lower() else None
+    if at is not None:
+        return dt.datetime.fromtimestamp(at, dt.timezone.utc)
+    tz = dt.timedelta(minutes=0 if "utc" in text.lower() else tz_min)
+    when = parse_when(text, now + tz)
+    return when - tz if when else None
+
+
 def may_alone(uid: int) -> bool:
     """Kian, Dalz and the Heads plan an event alone. All others get a Senior's name first."""
     s = crew.get(uid)
@@ -80,29 +90,37 @@ def lines_of(plan: dict) -> str:
 
 
 class PlanModal(discord.ui.Modal, title="Plan an event"):
-    def __init__(self):
+    def __init__(self, uid: int):
         super().__init__(timeout=1800)
+        s = crew.get(uid)
+        self.zone = s.tz_min if s and staffprofile.tz_set(uid) else None         # known from their profile: not asked again
         self.name = discord.ui.TextInput(max_length=100, placeholder="Rush hour at the airport")
-        self.when = discord.ui.TextInput(max_length=40, placeholder="tomorrow 18:00")
+        self.when = discord.ui.TextInput(max_length=40, placeholder="sat 18:00")
+        self.tz = discord.ui.TextInput(max_length=10, placeholder="+2")
         self.length = discord.ui.TextInput(max_length=3, default="60")
         self.about = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=800, required=False,
                                           placeholder="Join the group flight from the main airport. Bring your best livery!")
         self.add_item(discord.ui.Label(text="Name", component=self.name))
-        self.add_item(discord.ui.Label(text="When does it start? (UTC)", component=self.when,
-                                       description="Like: tomorrow 18:00, or 2026-11-20 18:00, or in 2h"))
+        self.add_item(discord.ui.Label(text="When does it start? In your own time.", component=self.when,
+                                       description="Like: sat 18:00, tomorrow 6pm, or in 2h"))
+        if self.zone is None:
+            self.add_item(discord.ui.Label(text="Your time zone", component=self.tz, description="Like: +2, or UTC-5"))
         self.add_item(discord.ui.Label(text="How many minutes?", component=self.length))
         self.add_item(discord.ui.Label(text="What happens?", component=self.about, description="You can leave this empty."))
 
     async def on_submit(self, interaction: discord.Interaction):
         now = discord.utils.utcnow()
-        start = parse_when(str(self.when), now)
+        zone = self.zone if self.zone is not None else crew.parse_tz(str(self.tz))
+        start = start_of(str(self.when), zone or 0, now)
         try:
             mins = int(str(self.length).strip())
         except ValueError:
             mins = 0
         wrong = None
-        if start is None:
-            wrong = ("The bot can't read that time", "Try `tomorrow 18:00`, `2026-11-20 18:00` or `in 2h`. It is UTC.")
+        if zone is None:
+            wrong = ("The bot can't read that time zone", "Try **+2** or **UTC-5**.")
+        elif start is None:
+            wrong = ("The bot can't read that time", "Try **sat 18:00**, **tomorrow 6pm** or **in 2h**.")
         elif start < now + dt.timedelta(minutes=SOON_MIN):
             wrong = ("That is too soon", f"Pick a start at least {SOON_MIN} minutes from now.")
         elif not 10 <= mins <= 600:
@@ -166,7 +184,7 @@ class Events(commands.Cog):
         """My Desk, More, Plan an event."""
         if not can_host(it.user):
             return await cards.show(it, cards.note("Not for you", "Media & Communications plans the events."))
-        await it.response.send_modal(PlanModal())
+        await it.response.send_modal(PlanModal(it.user.id))
 
     async def make(self, p: dict, host_id: int) -> tuple[str | None, str]:
         """Make the Discord event and the post in the main server. Returns (its link or None, why not)."""

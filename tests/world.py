@@ -863,6 +863,12 @@ def _(d, gid, uid, rid, **_k):
         _changed(d, gid, uid)
 
 
+@route("PUT", "/guilds/{g}/incident-actions")
+def _(d, gid, body, **_k):
+    d.guilds[gid]["incidents_data"] = body
+    return body
+
+
 @route("PATCH", "/guilds/{g}/members/@me")
 def _(d, gid, body, **_k):
     m = _member(d, gid, BOT)
@@ -1225,6 +1231,8 @@ def look(msg: dict) -> str:
         out += [e.get("title") or "", e.get("description") or ""] + [f"{f['name']}: {f['value']}" for f in e.get("fields") or []]
     for p in _top(msg["components"]):
         out.append(p)
+    if not msg["components"]:
+        out += [f"(file {a['filename']})" for a in msg.get("attachments") or []]
     return "\n".join(x for x in out if x)
 
 
@@ -1247,7 +1255,7 @@ def _top(parts):
         elif t == 14:
             yield "---"
         elif t == 12:
-            yield "(picture)"
+            yield "(picture)" if len(p["items"]) == 1 else f"({len(p['items'])} pictures)"
 
 
 class Person:
@@ -1386,10 +1394,14 @@ class Person:
             return on
         return self.w.last(on)
 
-    async def press(self, label: str, on=None, nth: int = 0) -> "Person":
-        """Press a button by its words: on their private card, on "dm" (their last DM), on a message, or in a channel."""
+    async def press(self, label: str, on=None, nth: int = 0, by: str = "") -> "Person":
+        """Press a button by its words: on their private card, on "dm" (their last DM), on a message, or in a channel.
+        `by` = the words next to it, when there are more buttons with the same label ("Open" by "New people")."""
         msg = self._where(on)
         found = [b for b in buttons(msg) if b.get("label") == label]
+        if by:
+            found = [p["accessory"] for p in _walk(msg["components"]) if p["type"] == 9 and p["accessory"].get("label") == label
+                     and by in "\n".join(_top(p["components"]))]
         if not found:
             raise AssertionError(f"{self} sees no button '{label}' on:\n{look(msg)}")
         b = found[nth]
@@ -1680,8 +1692,10 @@ class World:
                 self._patch(mod, "datetime", Clock)
         self._patch(discord.utils, "utcnow", lambda: real.fromtimestamp(world.now, dt.timezone.utc))
 
-    async def start(self, *, main_layout: Path | None = None, hq_layout: Path | None = None, run_plans=()) -> "World":
-        """Both servers as the layout files describe them, Kian, Dalz and starxzs in them, the bot online."""
+    async def start(self, *, main_layout: Path | None = None, hq_layout: Path | None = None, run_plans=(),
+                    launched: bool = True) -> "World":
+        """Both servers as the layout files describe them, Kian, Dalz and starxzs in them, the bot online.
+        launched=False: the days before somebody presses Launch."""
         self._cut_the_line()
         import asbot
         for name in [m for m in sys.modules if m == "bot" or m.startswith("asbot.cogs")]:
@@ -1749,6 +1763,8 @@ class World:
         for p in planner.load():                     # the plans of the past ran long ago
             if p["id"] not in run_plans:
                 planner.mark(p["id"], ["before this test"])
+        if launched:
+            db.kv_set("hq:launched", self.now)
         await bot.setup_hook()
         self.seen.clear()
         return self

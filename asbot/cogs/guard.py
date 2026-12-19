@@ -33,7 +33,7 @@ from discord.ext import commands, tasks
 
 from .. import cards, crew, db, timeline, tower as tw, ui
 from ..core import (ALERT_HOURS, cfg, channel, guarded, is_staff, known_guild, log, log_card, log_channel,
-                    log_staff, role, role_named, switch)
+                    log_staff, main_guild_id, role, role_named, switch)
 
 A = discord.AuditLogAction
 DANGER = ("administrator", "manage_guild", "manage_roles", "manage_channels", "manage_webhooks",
@@ -468,6 +468,9 @@ class Guard(commands.Cog):
     async def on_member_join(self, member: discord.Member):
         if member.bot or not known_guild(member.guild):
             return
+        s = crew.get(member.id)
+        if member.guild.id != main_guild_id() and s is not None and s.status in ("active", "paused"):
+            return                          # our own people with their own link to Staff HQ: ten at once is launch day, not a raid
         r, now, g = gs()["raid"], time.time(), member.guild
         new = (discord.utils.utcnow() - member.created_at).days < r["new_days"]
         self.joins.append((now, member.id, new))

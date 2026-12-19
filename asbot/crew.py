@@ -339,11 +339,12 @@ def finished(user_id: int, since: float = 0, until: float | None = None) -> int:
 
 
 def missed_weeks(user_id: int, week: str, n: int = 8) -> tuple[int, int]:
-    """(missed weeks in a row up to and with `week`, missed in the last n). Away weeks and weeks before they started
-    are not missed."""
+    """(missed weeks in a row up to and with `week`, missed in the last n). Away weeks, weeks before they started and
+    weeks before the launch are not missed."""
     s = get(user_id)
     weeks = [week] + prev_weeks(week, n - 1)
-    flags = [bool(s and week_bounds(w)[0] >= s.since - 86400 and week_status(user_id, w) in ("amber", "red"))
+    start = max(s.since - 86400, float(db.kv_get("hq:launched") or 0)) if s else 0
+    flags = [bool(s and week_bounds(w)[0] >= start and week_status(user_id, w) in ("amber", "red"))
              for w in weeks]
     row = 0
     for f in flags:
