@@ -68,6 +68,7 @@ TASKS: dict[str, Task] = dict((
     # ---------------------------------------------------------------- Player Support
     _t("ticket", "support", "Answer a ticket", 10, "A player is waiting for help."),
     _t("report", "support", "Look at a report", 15, "Someone was treated badly. Find out what happened.", inside=True),
+    _t("appeal", "support", "Read an appeal", 10, "Somebody is banned in the game and says it was a mistake.", inside=True),
     _t("questions", "support", "Answer 3 questions in the chat", 10, "Help where everyone can read it.",
        ("Open {link}.", "Find a question and press **Reply** on it.", "The bot counts your answers by itself.")),
     _t("ideas", "support", "Answer 5 ideas", 10, "Everyone who posts an idea gets one friendly line back.",
@@ -103,7 +104,7 @@ TASKS: dict[str, Task] = dict((
          ("This was missing: {pick}", "Do it now. Not sure how? Ask your Head."), "What did you do?",
          "The answer about refunds says the new price now.") for team in ("qa", "support", "media")],
 ))
-OWN_PLACE = ("fix", "prove", "ticket", "report", "questions", "ideas", "check")     # these have their own card
+OWN_PLACE = ("fix", "prove", "ticket", "report", "appeal", "questions", "ideas", "check")     # these have their own card
 PLANES = ("737-800", "A320neo", "ATR 72-600")
 AIRPORTS = ("Palanga", "Iloilo", "La Palma")
 LIGHT = ("early morning", "noon", "evening", "night")
@@ -220,10 +221,13 @@ def bug_for(uid: int, t: float | None = None):
     return None
 
 
-def tickets_for(uid: int, reports: bool = False) -> list:
-    """Tickets nobody took yet, the longest waiting first (reports are their own task)."""
-    q = "SELECT * FROM tickets WHERE status='open' AND claimed_by IS NULL AND user_id!=? AND topic {} ('report') ORDER BY created"
-    return [r for r in _rows(q.format("IN" if reports else "NOT IN"), uid) if r["topic"] not in PRIVATE_TOPICS]
+def tickets_for(uid: int, what: str = "ticket") -> list:
+    """Tickets nobody took yet, the longest waiting first. `what`: a normal "ticket", a "report" (its own task) or an
+    "appeal" (Seniors and Heads only)."""
+    rows = _rows("SELECT * FROM tickets WHERE status='open' AND claimed_by IS NULL AND user_id!=? ORDER BY created", uid)
+    if what in ("report", "appeal"):
+        return [r for r in rows if r["topic"] == what]
+    return [r for r in rows if r["topic"] != "report" and r["topic"] not in PRIVATE_TOPICS]
 
 
 def my_tickets(uid: int) -> list:
@@ -235,6 +239,12 @@ def my_tickets(uid: int) -> list:
 
 
 PRIVATE_TOPICS = ("appeal", "staff", "danger")       # never a normal task: Seniors, or Kian and Dalz only
+
+
+def private_waiting() -> list:
+    """Tickets only Kian and Dalz can read, that nobody took yet."""
+    return _rows("SELECT * FROM tickets WHERE status='open' AND claimed_by IS NULL AND topic IN ('staff','danger') ORDER BY "
+                 "(topic='danger') DESC, created")
 
 
 def jobs(uid: int, t: float | None = None) -> list[Job]:
@@ -261,9 +271,10 @@ def jobs(uid: int, t: float | None = None) -> list[Job]:
             break
         out += _always(uid, t, "round")
     elif s.team == "support":
-        for what in ("ticket", "report"):
-            rows = tickets_for(uid, what == "report")
-            if rows:
+        for what in ("ticket", "report", "appeal"):
+            if what == "appeal" and s.level < crew.LEVEL["senior"]:
+                continue
+            if tickets_for(uid, what):
                 out.append(Job(what, "", TASKS[what].name, waits=True))
         if open_ideas():
             n = len(open_ideas())

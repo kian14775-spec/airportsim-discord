@@ -344,7 +344,7 @@ def staff_card(t) -> discord.ui.LayoutView:
     if t["topic"] in NEXT:
         btns.append(TicketButton(NEXT[t["topic"]], tid))
     btns.append(TicketButton("close", tid))
-    sug = suggestion(t, d)
+    sug = None if d.get("hc_tried") else suggestion(t, d)       # they read the Help Center already: no second round
     notes = [n for n in (d.get("helper"), d.get("flag")) if n]
     return cards.CardView(cards.container(
         cards.title(f"{topic_label(t['topic'])}, ticket {tid:04d}", "\n".join(lines)),
@@ -421,7 +421,7 @@ class TicketMenu(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:tm:
                     "purchase", "appeal", *PRIVATE) else None,
                 ("normal", "It's not urgent any more", "Back to normal.") if t["priority"] == "urgent" else
                 ("urgent", "It's urgent", "It gets the word Urgent."),
-                ("save", "Save your answer", "The next player gets it at once."),
+                ("save", "Save your answer", "The next player gets it at once.") if topic not in ("appeal", "report", *PRIVATE) else None,
                 ("past", f"Their {past} older ticket{'s' if past != 1 else ''}", "What they asked before.") if past else None,
                 ("private", "Only Kian and Dalz", "It's about somebody on staff, or very private.")
                 if topic not in PRIVATE else None,
@@ -1074,10 +1074,13 @@ class Tickets(commands.Cog):
         await cards.wait(it)
         d = card_data(tid)
         r = (d.get("profile") or {}).get("roblox") or {}
-        who = f"Player: {r['name']} (`{r['id']}`)\n" if r.get("id") else ""
+        typed = (d.get("profile") or {}).get("typed")
+        who = f"Player: {r['name']} (`{r['id']}`)\n" if r.get("id") else \
+            f"Player: they typed {discord.utils.escape_markdown(str(typed))}, the bot can't find it\n" if typed else ""
+        more = f"\n{quote(d['extra'], 300)}" if d.get("extra") else ""
         kind = "unban" if t["topic"] == "appeal" else "purchase"
         signoff.add(kind, f"ticket:{tid}", it.user.id, f"{topic_label(t['topic'])}, ticket {tid:04d}",
-                    f"{who}{quote(d.get('problem') or '-', 500)}\n**What {names.plain(it.user.id)} says**\n{quote(words, 900)}",
+                    f"{who}{quote(d.get('problem') or '-', 500)}{more}\n**What {names.plain(it.user.id)} says**\n{quote(words, 900)}",
                     team="support", link=self.url(t), extra={"tid": tid})
         db.run("UPDATE tickets SET claimed_by=COALESCE(claimed_by, ?) WHERE id=?", it.user.id, tid)
         await self.note(t, f"Handed in to Kian and Dalz:\n{quote(words, 900)}")
@@ -1392,7 +1395,7 @@ class Tickets(commands.Cog):
             inbox = channel(self.hq(), "staff_files")
         if not isinstance(inbox, discord.ForumChannel):
             return await interaction.followup.send("Support isn't set up yet. Try again later.", ephemeral=True)
-        reported = None
+        reported, here = None, None
         if topic_key == "report":   # whoever it is must exist, so staff never chase a typo
             said = extra.strip()
             here = self.member_called(said)
@@ -1481,7 +1484,7 @@ class Tickets(commands.Cog):
             profile = await gather_profile(self.guild, user, username or None)
             db.kv_set(f"tcard:{tid}", {"problem": text, "extra": extra, "profile": profile, "helper": helper,
                                        "flag": flag, "matched": bool(found or issue), "first": first_label,
-                                       "hc_tried": tried})
+                                       "hc_tried": tried, **({"about_id": here.id} if here is not None else {})})
             t = ticket(tid)
             tags = [tg for tg in inbox.available_tags if tg.name in tag_names(t)]
             made = await inbox.create_thread(name=title_of(t, user.name), view=staff_card(t), applied_tags=tags,

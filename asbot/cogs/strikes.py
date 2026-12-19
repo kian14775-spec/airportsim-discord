@@ -101,8 +101,9 @@ async def do_warn(guild: discord.Guild, member: discord.Member, reason: str, by:
         f"{names.who(member.id)}: {step_text(hours)}.{note}"
 
 
-async def warn(interaction: discord.Interaction, member: discord.Member, reason: str, now: bool = False, context: str = "") -> None:
-    uid = interaction.user.id
+async def warn(interaction: discord.Interaction, member: discord.Member, reason: str, now: bool = False, context: str = "",
+               case: int | None = None) -> None:
+    uid, tower = interaction.user.id, interaction.client.get_cog("Tower") if case else None
     why = may_warn(interaction.user)
     seat = crew.get(member.id)
     if why is None and (member.bot or is_staff(member) or (seat is not None and seat.status == "active")):
@@ -125,20 +126,24 @@ async def warn(interaction: discord.Interaction, member: discord.Member, reason:
         sid = signoff.add("timeout", f"warn:{member.id}", uid, f"{member.display_name}: {step_text(hours)}",
                           f"**What they did now**\n{quote(reason)}" + (f"\n{quote(context, 400)}" if context else "")
                           + (f"\n**Warnings before this one**\n{before}" if before else ""), team="support", about=member.id,
-                          extra={"uid": member.id, "guild": interaction.guild_id, "reason": reason, "hours": hours, "context": context})
+                          extra={"uid": member.id, "guild": member.guild.id, "reason": reason, "hours": hours, "context": context})
         signer = "A Senior" if signoff.asked(signoff.get(sid))[0] == "senior" else "The Head" if \
             signoff.asked(signoff.get(sid))[0] == "head" else "Kian or Dalz"
+        text = f"This is warning {len(last) + 1} for {names.who(member.id)}: {step_text(hours)}.\n{signer} signs it first. You get a message."
+        if tower is not None:
+            return await tower.warned(interaction, case, text, reason, hours, True)
         return await cards.show(interaction, cards.note(
-            "Handed in", f"This is warning {len(last) + 1} for {names.who(member.id)}: {step_text(hours)}.\n{signer} signs it first. "
-                         "You get a message.", small_line="Is it happening right now? Press Warn again and pick 1 hour now."))
-    said = await do_warn(interaction.guild, member, reason, interaction.user, hours, context=context)
+            "Handed in", text, small_line="Is it happening right now? Press Warn again and pick 1 hour now."))
+    said = await do_warn(member.guild, member, reason, interaction.user, hours, context=context)
+    if tower is not None:
+        return await tower.warned(interaction, case, said + " The message is gone.", reason, hours, False)
     await cards.show(interaction, cards.note("Done", said + "\nThe bot told them why."))
 
 
 class WarnModal(discord.ui.Modal, title="Warn"):
-    def __init__(self, member: discord.Member, context: str = ""):
+    def __init__(self, member: discord.Member, context: str = "", case: int | None = None):
         super().__init__(timeout=900)
-        self.member, self.context = member, context
+        self.member, self.context, self.case = member, context, case     # case = the card at the safety desk it is about
         n = len(active(member.id))
         step = step_text(hours_of(n + 1))
         self.reason = discord.ui.TextInput(max_length=300, min_length=3, placeholder="Like: spamming in chat")
@@ -150,7 +155,7 @@ class WarnModal(discord.ui.Modal, title="Warn"):
         self.add_item(discord.ui.Label(text="What should happen?", component=self.how))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await warn(interaction, self.member, str(self.reason).strip(), self.how.value == "now", self.context)
+        await warn(interaction, self.member, str(self.reason).strip(), self.how.value == "now", self.context, self.case)
 
 
 StrikeModal = WarnModal             # /staff still calls it by its old name
@@ -201,6 +206,13 @@ class Strikes(commands.Cog):
         if why:
             return await cards.show(interaction, cards.note("Not this time", why))
         await interaction.response.send_modal(WarnModal(member, context))
+
+    async def go_warn(self, it: discord.Interaction, arg: str) -> None:
+        """**Warn them** on a report ticket: the bot knows who it is about."""
+        from .tickets import card_data
+        tid = int(arg) if arg.isdigit() else 0
+        d, g = card_data(tid), self.bot.get_guild(main_guild_id())
+        await self._form(it, g.get_member(int(d.get("about_id") or 0)) if g else None, f"ticket {tid:04d}: {d.get('problem') or ''}"[:400])
 
     async def warn_member(self, interaction: discord.Interaction, member: discord.Member):
         await self._form(interaction, member)

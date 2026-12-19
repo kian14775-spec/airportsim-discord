@@ -33,7 +33,7 @@ def _tk():
 
 def _feedback_button(guild) -> discord.ui.Button | None:
     feed = channel(guild, "feedback") if guild else None
-    return discord.ui.Button(label="Post an idea", url=feed.jump_url, emoji="💡") if feed else None
+    return discord.ui.Button(label="Post an idea", url=feed.jump_url) if feed else None
 
 
 def _card(*parts) -> cards.CardView:
@@ -83,7 +83,7 @@ def pick_card(topic: str, ids: list[str], issue: str | None) -> cards.CardView:
     if ids:
         parts.append(cards.row(*[HCButton("show", topic, aid) for aid in ids]))
     if issue:
-        parts += [cards.divider(), cards.text(f"⚠️ **We already know about this:** {issue}\nThe team is fixing it."),
+        parts += [cards.divider(), cards.text(f"**We already know about this:** {issue}\nThe team is fixing it."),
                   cards.row(HCButton("known", topic, ""))]
     parts += [cards.divider(), cards.row(HCButton("none", topic, ""))]
     return _card(*parts)
@@ -91,7 +91,7 @@ def pick_card(topic: str, ids: list[str], issue: str | None) -> cards.CardView:
 
 def idea_card(topic: str, guild) -> cards.CardView:
     feed = _feedback_button(guild)
-    return _card(cards.title("That sounds like an idea for the game 💡"),
+    return _card(cards.title("That sounds like an idea for the game"),
                  cards.text("Support can't add things to the game. Post it where the team and other players see it, "
                             "and people can vote on it."),
                  cards.row(*[b for b in (feed, HCButton("help", topic, "")) if b is not None]))
@@ -155,7 +155,7 @@ async def run_action(interaction: discord.Interaction, aid: str) -> None:
 class ProblemSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:hc:list:(?P<topic>[a-z]+)"):
     def __init__(self, topic: str):
         opts = [discord.SelectOption(label=hc.get(aid)["title"][:100], value=aid) for aid in hc.topic_ids(topic)]
-        opts.append(discord.SelectOption(label="My problem isn't listed", value=MORE, emoji="✏️"))
+        opts.append(discord.SelectOption(label="My problem isn't listed", value=MORE))
         super().__init__(discord.ui.Select(custom_id=f"asbot:hc:list:{topic}", placeholder="Which one is it?",
                                            options=opts[:25]))
         self.topic = topic
@@ -202,12 +202,12 @@ class HCButton(discord.ui.DynamicItem[discord.ui.Button],
             hc.unpause(aid)
             log.info("help center: %s turned back on by %s", aid, uid)
             return await interaction.response.edit_message(
-                content=f"✅ Turned back on by {interaction.user.mention} (its count starts again).", view=None)
+                content=f"Turned back on by {interaction.user.mention} (its count starts again).", view=None)
         if act == "fix":
             hc.note(aid, "fixed")
             hc.drop(uid)
             return await interaction.response.edit_message(
-                view=done_card("Glad that fixed it! ✈️", "Need anything else? Pick a topic in the menu again."))
+                view=done_card("Glad that fixed it", "Need anything else? Pick a topic in the menu again."))
         if act == "still":
             if hc.note(aid, "broken"):
                 await interaction.client.get_cog("Tickets").answer_paused(aid)

@@ -280,12 +280,12 @@ class Missions(commands.Cog):
             cards.text("1. Do the same steps.\n2. Count how often it happens.\n3. Press what you saw."),
             cards.row(*btns)), timeout=900))
 
-    async def open_ticket(self, it: discord.Interaction, reports: bool = False) -> None:
+    async def open_ticket(self, it: discord.Interaction, what: str = "ticket") -> None:
         """The longest waiting ticket is yours now."""
         await cards.wait(it)
         uid = it.user.id
         cog = self.bot.get_cog("Tickets")
-        for t in ms.tickets_for(uid, reports):
+        for t in ms.tickets_for(uid, what):
             if cog is None or cog.may_handle(it.user, t):
                 continue
             if db.changes("UPDATE tickets SET claimed_by=? WHERE id=? AND claimed_by IS NULL", uid, t["id"]):
@@ -295,7 +295,23 @@ class Missions(commands.Cog):
         await self.desk(it, "Nobody waits for an answer right now. Nice.")
 
     async def open_report(self, it: discord.Interaction) -> None:
-        await self.open_ticket(it, reports=True)
+        await self.open_ticket(it, "report")
+
+    async def open_appeal(self, it: discord.Interaction) -> None:
+        await self.open_ticket(it, "appeal")
+
+    async def go_private(self, it: discord.Interaction, arg: str) -> None:
+        """Kian's or Dalz's desk: a private ticket is theirs now."""
+        await cards.wait(it)
+        from .tickets import ticket
+        cog, t = self.bot.get_cog("Tickets"), ticket(int(arg))
+        if t is None or cog is None or cog.may_handle(it.user, t):
+            return await self.desk(it, "That one is gone.")
+        if not db.changes("UPDATE tickets SET claimed_by=? WHERE id=? AND (claimed_by IS NULL OR claimed_by=?)", it.user.id,
+                          t["id"], it.user.id):
+            return await self.desk(it, "Somebody else has that one already.")
+        await cog.refresh(t["id"])
+        await self.ticket_card(it, t["id"])
 
     async def ticket_card(self, it: discord.Interaction, tid: int) -> None:
         from .tickets import card_data, ticket
@@ -305,11 +321,15 @@ class Missions(commands.Cog):
         d = card_data(tid)
         g = self.hq()
         home = g.id if g and g.get_channel_or_thread(t["thread_id"] or 0) else main_guild_id()
-        report = t["topic"] == "report"
+        report, private = t["topic"] == "report", t["topic"] in ms.PRIVATE_TOPICS[1:]
         steps = ("1. Open it and look at what happened.\n"
-                 "2. In the chat: hold the message (PC: right click), **Apps**, **Warn**.\n"
+                 "2. In the chat: " + ("press **Warn them**.\n" if d.get("about_id") else
+                                       "hold the message (PC: right click), **Apps**, **Warn**.\n") +
                  "3. In the game: Kian or Dalz decides. Write them what you found with **Ask for help**.\n"
                  "4. Tell the player it is handled, then close it.") if report else (
+                 "1. Open it and read it. Say hi to the player.\n2. Press **Hand in** and write what you think.\n"
+                 "3. Kian or Dalz decides. You get a message.") if t["topic"] == "appeal" else (
+                 "1. Open it and read it.\n2. Answer them there.\n3. All done? Press **Close** there.") if private else (
                  "1. Open it, say hi, and answer in short lines.\n2. Not sure? Ask one clear question.\n"
                  "3. It works for them? Press **Close** there.")
         small = "All you type there goes to the player. A line that starts with // stays between staff."
@@ -318,9 +338,16 @@ class Missions(commands.Cog):
                     "between staff."
         btns = [discord.ui.Button(label="Open the ticket", url=f"https://discord.com/channels/{home}/{t['thread_id']}")] \
             if t["thread_id"] else []
+        if private:
+            small = "Only Kian and Dalz can read this one. All you type there goes to the player."
+        if t["topic"] == "appeal":
+            from .tickets import TicketButton
+            btns.append(TicketButton("hand", tid))
+        if report and d.get("about_id") and not ms.still_checked(it.user.id):
+            btns.append(go("warn", tid, label="Warn them"))
         btns.append(go("untake", tid, label="Give it back"))
         await cards.show(it, cards.CardView(cards.container(
-            cards.title(f"{'Report' if report else 'Ticket'} {tid:04d}", "This one is yours now."),
+            cards.title(f"{'Report' if report else 'Appeal' if t['topic'] == 'appeal' else 'Ticket'} {tid:04d}", "This one is yours now."),
             cards.text(quote(d.get("problem") or "(open it to read it)", 400)
                        + (f"\n{short(d['extra'], 200)}" if d.get("extra") else "")),
             cards.text(steps), cards.row(*btns, go("desk", label="Back")), cards.small(small)), timeout=900))

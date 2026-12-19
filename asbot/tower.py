@@ -37,6 +37,20 @@ KINDS = {   # kind -> (how bad, name, what the undo button does or None)
     "honeypot": (3, "A hacked account, caught", None),        # they can join again, nothing to undo
 }
 BANNABLE = {"nuke", "hacked", "report", "honeypot"}
+# what it is called on My Desk, and what to do (with the buttons on the card)
+TODO = {
+    "report": ("Look at a reported message", "Is it against the rules?\n**Yes:** press **Warn them**. The bot deletes the message "
+                                             "and tells them why.\n**No:** press **It's fine**."),
+    "hacked": ("Is this account hacked?", "The bot stopped them.\n**Hacked, or a scammer?** Press **Ban**.\n"
+                                          "**A real person?** Press **Let them chat again**."),
+    "honeypot": ("Is this account hacked?", "It posted in the trap channel, and the bot couldn't remove it. Press **Ban**."),
+    "raid": ("A raid is happening", "Lots of new accounts at once. The bot closed the door.\n**Bots?** Press **Kick the new "
+                                    "accounts**.\n**It's over?** Press **Open the server again**."),
+    "nuke": ("Somebody deletes a lot", "The bot took their roles away. Kian or Dalz looks at it."),
+    "staff_nuke": ("A staff account looks hacked", "The bot took their roles away. Kian or Dalz talks to them first."),
+    "ban_spree": ("Too many bans", "The bot turned their buttons off. Kian or Dalz looks at it."),
+}
+LONG_WAIT = 2 * 3600                # nobody took it for this long: Kian, Dalz and the other Heads see it on their desk too
 NOISE_KEY = "tower_noise:"          # + YYYY-MM-DD -> auto-timeouts that day (SEV-4)
 
 
@@ -117,6 +131,20 @@ def open_incident(kind: str, guild_id: int | None, subject_id: int | None, summa
 def open_list() -> list:
     tables()
     return db.q("SELECT * FROM tower_incidents WHERE status!='resolved' ORDER BY sev, id")
+
+
+def on_desk(uid: int, seats: dict, is_boss: bool, now: float) -> list:
+    """The cases that belong on this person's desk: the one they took, then the open ones, the worst first."""
+    s = seats.get(uid)
+    ours = bool(s and s.status == "active" and s.team == "support")
+    out = []
+    for inc in open_list():
+        if inc["status"] == "claimed":
+            if inc["claimed_by"] == uid and not data(inc).get("ban_asked"):
+                out.insert(0, inc)
+        elif can_handle(uid, inc["sev"], seats, is_boss) and (ours or inc["sev"] <= 2 or now - inc["opened"] > LONG_WAIT):
+            out.append(inc)
+    return out
 
 
 # ---------- who can press what ----------
@@ -210,8 +238,10 @@ def idle(now: float) -> list[int]:
     tables()
     cut = now - settings()["idle_min"] * MIN
     out = []
-    for r in db.q("SELECT id, claimed_by FROM tower_incidents WHERE status='claimed' AND COALESCE(touched, claimed_at)<?",
+    for r in db.q("SELECT id, claimed_by, data FROM tower_incidents WHERE status='claimed' AND COALESCE(touched, claimed_at)<?",
                   cut):
+        if data(r).get("ban_asked"):                     # it waits for the Head, not for them
+            continue
         if db.changes("UPDATE tower_incidents SET status='open', claimed_by=NULL WHERE id=? AND status='claimed'",
                       r["id"]):
             add_log(r["id"], f"Free again: nothing from <@{r['claimed_by']}> for {settings()['idle_min']} minutes", now)
@@ -235,6 +265,12 @@ def mark_undone(iid: int, uid: int, now: float) -> bool:
     touch(iid, now)
     add_log(iid, f"<@{uid}>: {KINDS[get(iid)['kind']][2].lower()}", now)
     return True
+
+
+def done_by_bot(iid: int, note: str, now: float) -> None:
+    """The bot did all of it: saved for the records, nobody has to press anything."""
+    db.run("UPDATE tower_incidents SET status='resolved', resolved_at=?, note=? WHERE id=?", now, note[:300], iid)
+    add_log(iid, note, now)
 
 
 def resolve(iid: int, uid: int, note: str, now: float) -> bool:

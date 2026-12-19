@@ -150,10 +150,13 @@ class Asks(commands.Cog):
             r = asks.get(arg)
             if why:
                 return await cards.show(it, self.alarm(r) if r["state"] != "open" else cards.note(why))
-            await self.redraw(r, skip=getattr(it.message, "id", 0))
+            await self.redraw(r, skip=0 if self.on_desk(it) else getattr(it.message, "id", 0))
             if r["from_id"] and r["from_id"] != it.user.id:
                 await self.dm(r["from_id"], cards.note(f"{names.plain(it.user.id)} has it",
                                                        "Help is here. Thank you for pressing the button."))
+            if self.on_desk(it):
+                link = f" **[Open it]({r['link']})**" if (r["link"] or "").startswith("https://") else ""
+                return await self.desk(it, f"It's yours now. The others know.{link}")
             return await cards.show(it, self.alarm(r))
         if act in ("more", "wait") and r["from_id"] == it.user.id:
             if r["state"] != "open":
@@ -203,9 +206,33 @@ class Asks(commands.Cog):
         r = asks.get(aid)
         sent = await self.dm(r["from_id"], cards.note(
             f"{names.plain(it.user.id)} answered", f"You asked:\n{quote(r['text'], 300)}\n\n{text.strip()}"))
-        await self.redraw(r, skip=getattr(it.message, "id", 0))
+        await self.redraw(r, skip=0 if self.on_desk(it) else getattr(it.message, "id", 0))
+        if self.on_desk(it):
+            return await self.desk(it, "Answered. Thank you." if sent else "Saved, but their DMs are closed. Please write them yourself.")
         await cards.show(it, cards.note("Answered. Thank you." if sent else "Saved, but their DMs are closed",
                                         quote(text) if sent else "Please write them yourself."))
+
+    # ---------------------------------------------------------------- the same two on My Desk
+    @staticmethod
+    def on_desk(it: discord.Interaction) -> bool:
+        """Pressed in a private card in a server, not on the DM."""
+        return bool(getattr(it, "message", None) and it.message.flags.ephemeral)
+
+    async def go_answer(self, it: discord.Interaction, arg: str) -> None:
+        r = asks.get(int(arg))
+        if r is None or r["state"] != "open" or it.user.id not in asks.jl(r["to_ids"]):
+            return await self.desk(it, "That one has an answer already.")
+        from .desk import GoButton
+        link = discord.ui.Button(label="Open the link", url=r["link"]) if (r["link"] or "").startswith("https://") else None
+        await cards.show(it, cards.note(f"{names.plain(r['from_id'])} asks you", quote(r["text"]), AskButton("answer", r["id"]),
+                                        *([link] if link else []), GoButton("desk", label="Back"),
+                                        small_line="Only you can read this. They get your answer as a DM."))
+
+    async def go_alarm(self, it: discord.Interaction, arg: str) -> None:
+        r = asks.get(int(arg))
+        if r is None:
+            return await self.desk(it, "That one is gone.")
+        await cards.show(it, self.alarm(r))
 
     async def emergency(self, uid: int, text: str, link: str | None = None, to: list[int] | None = None) -> int:
         """Ring everyone who can act. Also used by tickets where someone is in danger (`to` = only who can open that

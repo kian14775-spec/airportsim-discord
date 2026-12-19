@@ -556,8 +556,8 @@ class QA(commands.Cog):
             said, shots = "\n".join(str(d.get(k) or "").strip() for k in ("problem", "extra")).strip(), []
         chk = devgate.check(said)
         if chk.kind in ("purchase", "exploit"):          # never on the QA board: money and cheating go to Kian and Dalz
-            return await say("This one isn't for QA", f"{chk.why}\nPick **Hand it in to Kian and Dalz** in the menu on the ticket. "
-                                                      "Only they see it.")
+            return await say("This one isn't for QA", f"{chk.why}\nPress **Hand in** on the ticket (or pick it in the menu). "
+                                                      "Only Kian and Dalz see it.")
         if not chk.ok and not force:
             return await cards.show(it, qa_gate_view(tid, chk))
         files = await dev.shot_files(shots) if dev is not None else []

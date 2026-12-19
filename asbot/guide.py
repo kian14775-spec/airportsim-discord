@@ -5,8 +5,9 @@ and it shows the next. This is the order:
     1  you are paused: write your side             6  something of yours was sent back, or you started it
     2  your setup isn't finished                   7  Trainee: the next step of your training
     3  you are away: I'm back                      8  Senior and Head: your Trainee, forms to read, people
-    4  a player waits: for your name, your answer  9  the best task of your department, then the others
-    5  somebody on staff waits for your name
+    4  a player waits: for your name, your answer, 9  the best task of your department, then the others
+       or for you to look at what they reported
+    5  somebody on staff waits for your answer or your name (an emergency always comes first)
 Nothing left = "All good". `steps()` gives them all, the first one is the next step, the rest is under **Something else**.
 """
 from __future__ import annotations
@@ -71,12 +72,44 @@ def _again(uid: int) -> list[Step]:
 
 
 def _tickets(uid: int) -> list[Step]:
-    """A ticket this person has, and the player wrote last."""
-    s = crew.get(uid)
-    if not s or s.team != "support":
+    """A ticket this person has, and the player wrote last. Kian and Dalz: also the private ones nobody took."""
+    s, boss = crew.get(uid), uid in bosses()
+    if not boss and (not s or s.team != "support"):
         return []
-    return [Step("ticket", f"Ticket {t['id']:04d}", "The player waits for your answer.", "ticket", str(t["id"]), "Go on")
-            for t in missions.my_tickets(uid)[:1]]
+    out = [Step("ticket", f"Ticket {t['id']:04d}", "The player waits for your answer.", "ticket", str(t["id"]), "Go on")
+           for t in missions.my_tickets(uid)[:1]]
+    if boss:
+        out += [] if uid not in signoff.bosses() else [Step("private", "Read a private ticket", "Only Kian and Dalz can see it.", "private", str(t["id"]))
+                for t in missions.private_waiting()[:1]]
+    return out
+
+
+def _alarms(uid: int) -> list[Step]:
+    from . import asks
+    return [Step("alarm", "Emergency", short(r["text"], 140), "alarm", str(r["id"]), "Open it") for r in asks.alarms(uid)[:2]]
+
+
+def _asked(uid: int) -> list[Step]:
+    """Somebody pressed Ask for help and picked this person."""
+    from . import asks
+    return [Step("asked", f"{names.plain(r['from_id'])} asks you something", short(r["text"], 140), "answer", str(r["id"]), "Answer")
+            for r in asks.waiting_on(uid)[:3]]
+
+
+def _cases(uid: int, now: float, serious: bool) -> list[Step]:
+    """The safety desk: what a member reported, and what the bot stopped."""
+    from . import tower as tw
+    boss = uid in bosses()
+    if tw.frozen(uid, now):
+        return []
+    out = []
+    for inc in tw.on_desk(uid, crew.all_seats(), boss, now):
+        if (inc["sev"] <= 2) is not serious:
+            continue
+        mine = inc["status"] == "claimed"
+        out.append(Step("case", tw.TODO[inc["kind"]][0], "You took this one." if mine else "This is urgent." if serious else
+                        "A member waits for you to look.", "case", str(inc["id"]), "Go on" if mine else "Start", 2))
+    return out[:3]
 
 
 def _held(uid: int) -> list[Step]:
@@ -200,7 +233,8 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
     if active and crew.on_leave_now(uid, day(now)):
         return [Step("back", "Enjoy your time off", "Nothing waits for you. Back early? Press **I'm back**.", "back",
                      button="I'm back")]
-    out = _sign(uid, now, True) + (_tickets(uid) if active else [])
+    out = _alarms(uid) + _cases(uid, now, True) + _sign(uid, now, True) + _tickets(uid) + _cases(uid, now, False)
+    out += _asked(uid)
     out += _sign(uid, now, False)                  # (nothing when the first one is for a player: that card has them all)
     if active:
         out += _again(uid) + _held(uid) + _training(uid, now)

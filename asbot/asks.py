@@ -115,6 +115,12 @@ def waiting_on(uid: int) -> list:
     return [r for r in db.q("SELECT * FROM asks WHERE state='open' AND kind='ask' ORDER BY made_at") if uid in jl(r["to_ids"])]
 
 
+def alarms(uid: int) -> list:
+    """Emergencies nobody has yet that ring this person."""
+    tables()
+    return [r for r in db.q("SELECT * FROM asks WHERE state='open' AND kind='sos' ORDER BY made_at") if uid in jl(r["to_ids"])]
+
+
 def answer(aid: int, by: int, text: str, now: float | None = None) -> str | None:
     """None = saved, else why not."""
     r = get(aid)
