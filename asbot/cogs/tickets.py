@@ -56,6 +56,7 @@ HELPER_ON = "**The Support Agent is talking to them. Don't reply yet** (or press
 DESK_OF = {"help": "help_desk", "livery": "help_desk", "other": "help_desk", "purchase": "help_desk",
            "bug": "help_desk", "report": "reports", "appeal": "appeals", "staff": "staff_files", "danger": "staff_files"}
 PRIVATE = ("staff", "danger")       # only Kian and Dalz see these
+WAITS = ("reply", "purchase", "unban", "by_hand")       # (signoff kinds) one of us has to look first, the player can't do anything
 ISSUE_TOPICS = ("help", "livery", "bug", "purchase", "other")   # topics where a known issue can be the answer
 DESKS = {"help_desk": "Tickets", "reports": "Player reports", "appeals": "Appeals", "staff_files": "Private tickets"}
 RESOLUTIONS = {"solved_staff": "It's solved", "solved_answer": "The Help Center had the answer",
@@ -63,6 +64,7 @@ RESOLUTIONS = {"solved_staff": "It's solved", "solved_answer": "The Help Center 
                "no_reply": "They don't answer any more", "spam": "Spam or a joke"}
 REOPEN_DAYS = 7
 SPAM_LIMIT, SPAM_DAYS, BLACKLIST_DAYS = 3, 30, 14
+OWNERS = "Only the owners of the game can read"          # what a player is told about a private ticket
 
 
 def hq_conf() -> dict:
@@ -215,6 +217,8 @@ def state_of(t) -> str:
         return "We asked them if it's solved"
     if t["status"] == "bot":
         return "The bot helps them first"
+    if waits_for_boss(t["id"]):
+        return "Kian or Dalz looks at it"
     return "Waits for the player" if t["status"] == "waiting" else "Waits for our answer"
 
 
@@ -288,7 +292,12 @@ def member_text(p: dict, past: int) -> str:
 
 def waits_for_boss(tid: int) -> bool:
     """Handed in to Kian and Dalz, and nobody looked at it yet."""
-    return any(signoff.open_for(kind, f"ticket:{tid}") for kind in ("purchase", "unban", "by_hand"))
+    return any(signoff.open_for(kind, f"ticket:{tid}") for kind in WAITS if kind != "reply")
+
+
+def waits_for_us(tid: int) -> bool:
+    """Somebody on staff has to look first (Kian or Dalz, or the buddy of a Trainee). Nobody waits for the player then."""
+    return any(signoff.open_for(kind, f"ticket:{tid}") for kind in WAITS)
 
 
 def private_hello(tid: int, topic: str) -> list:
@@ -301,8 +310,8 @@ def private_hello(tid: int, topic: str) -> list:
                 cards.text("**Not feeling okay?**\nYou can talk to somebody for free: findahelpline.com has a number for "
                            "every country."),
                 cards.divider(),
-                cards.text("Want to tell us more? Reply right here. Only the two people who make the game can read it.")]
-    return [cards.title(f"Thanks for telling us, ticket {tid:04d}", "Only the two people who make the game can read this one."),
+                cards.text("Want to tell us more? Reply right here. " + OWNERS + " it.")]
+    return [cards.title(f"Thanks for telling us, ticket {tid:04d}", OWNERS + " this one."),
             cards.divider(),
             cards.text("Want to add something? Reply right here. Their answer comes here too."),
             cards.row(TicketButton("uclose", tid))]
@@ -324,7 +333,8 @@ def staff_card(t) -> discord.ui.LayoutView:
     in one menu."""
     tid, d = t["id"], card_data(t["id"])
     p = d.get("profile") or {"id": t["user_id"], "name": str(t["user_id"]), "created": int(t["created"])}
-    past = db.one("SELECT COUNT(*) n FROM tickets WHERE user_id=? AND status='closed'", t["user_id"])["n"]
+    past = sum(1 for r in db.q("SELECT topic FROM tickets WHERE user_id=? AND status='closed'", t["user_id"])
+               if t["topic"] in PRIVATE or r["topic"] not in PRIVATE)          # (no hint about a private one)
     lines = [f"**{state_of(t)}**"]
     if t["priority"] == "urgent":
         lines.append("**Urgent**")
@@ -921,15 +931,27 @@ class Tickets(commands.Cog):
             return await say(it, "That button is gone", "The card has a new one for it.")
         await fn(it, t)
 
-    async def do_claim(self, it, t) -> None:
-        uid, s = it.user.id, crew.get(it.user.id)
+    def may_claim(self, uid: int, t) -> str | None:
+        """None = they can take it. Else one line that says why not."""
+        s = crew.get(uid)
         if t["topic"] == "report" and ms.still_checked(uid):
-            return await say(it, "Not yet", "Reports come after your first 3 tasks. A normal ticket is fine.")
+            return "Reports come after your first 3 tasks. A normal ticket is fine."
         if t["claimed_by"] and t["claimed_by"] != uid and not (hqmod.is_boss(uid) or s and s.level >= crew.LEVEL["senior"]):
-            return await say(it, f"{names.plain(t['claimed_by'])} has it already")
-        await cards.wait(it)
+            return f"{names.plain(t['claimed_by'])} has it already."
+        return None
+
+    async def claim(self, uid: int, t) -> None:
         db.run("UPDATE tickets SET claimed_by=? WHERE id=?", uid, t["id"])
+        set_card(t["id"], since=db.now())
         await self.refresh(t["id"])
+
+    async def do_claim(self, it, t) -> None:
+        uid = it.user.id
+        no = self.may_claim(uid, t)
+        if no:
+            return await say(it, "Not this one", no)
+        await cards.wait(it)
+        await self.claim(uid, t)
         await say(it, "It's yours", "Type your answer in the ticket. The bot sends it to the player.\n\n"
                   + ("Your buddy reads your first answers before they go out." if ms.still_checked(uid) else
                      "It works for them? Press **Close**."))
@@ -1013,7 +1035,24 @@ class Tickets(commands.Cog):
             return await say(it, "It's with Kian and Dalz already", "You get a message when they looked at it.")
         await it.response.send_modal(HandModal(t))
 
+    def may_close(self, uid: int, t) -> str | None:
+        """None = this person may close this ticket now. Else the one thing that comes first."""
+        if hqmod.is_boss(uid):
+            return None
+        if waits_for_us(t["id"]):
+            return "Somebody looks at it right now. You get a message. Then you can close it."
+        if t["topic"] == "appeal" and not card_data(t["id"]).get("decided"):
+            return "Kian or Dalz decides first. Press **Hand in** and write what you think."
+        if ms.still_checked(uid) and not t["first_reply"]:
+            return "Answer them first. Type it in the ticket, your buddy reads it."
+        return None
+
     async def do_close(self, it, t) -> None:
+        no = self.may_close(it.user.id, t)
+        if no:
+            return await say(it, "Not yet", no)
+        if ms.still_checked(it.user.id):                 # their first tickets: the player says if it is solved
+            return await self.close_pick(it, t["id"], "ask")
         await cards.show(it, close_card(t["id"]))
 
     do_force = do_close                          # the old name on older cards
@@ -1053,16 +1092,18 @@ class Tickets(commands.Cog):
         t = ticket(tid)
         if t is None or t["status"] == "closed":
             return await say(it, "This ticket is closed")
-        no = self.may_handle(it.user, t)
+        no = self.may_handle(it.user, t) or self.may_close(it.user.id, t)
         if no:
-            return await say(it, no)
+            return await say(it, "Not yet", no)
+        if ms.still_checked(it.user.id):
+            how = "ask"
         await cards.wait(it)
         from .desk import GoButton
         more = [GoButton("desk")] if hqmod.can_work(it.user.id) else []
         if how == "ask":
             await self.ask_close(t, self.guild.get_member(it.user.id) or it.user)
             return await say(it, "The bot asked them", "It closes when they say yes, or by itself after a day.", *more)
-        await self.close(t, by=it.user, resolution=how if how in RESOLUTIONS else None, save=how != "spam")
+        await self.close(t, by=it.user, resolution=how if how in RESOLUTIONS else None)
         await say(it, "Closed. Thank you.", "", *more)
 
     # ---------- only Kian and Dalz can fix it ----------
@@ -1083,11 +1124,21 @@ class Tickets(commands.Cog):
                     f"{who}{quote(d.get('problem') or '-', 500)}{more}\n**What {names.plain(it.user.id)} says**\n{quote(words, 900)}",
                     team="support", link=self.url(t), extra={"tid": tid})
         db.run("UPDATE tickets SET claimed_by=COALESCE(claimed_by, ?) WHERE id=?", it.user.id, tid)
+        set_card(tid, todo="")
         await self.note(t, f"Handed in to Kian and Dalz:\n{quote(words, 900)}")
         await self.refresh(tid)
         from .desk import GoButton
         await say(it, "Handed in", "Kian or Dalz looks at it. You get a message.\nTell the player it can take a bit.",
                   *([GoButton("desk")] if hqmod.can_work(it.user.id) else []))
+
+    async def turn(self, tid: int, ours: bool, todo: str = "") -> None:
+        """Somebody on our side looked at it. `ours` = now we write to the player (`todo` = what, on My Desk), else it is
+        their turn. The clock starts again."""
+        now = db.now()
+        db.run("UPDATE tickets SET status=?, warned=0, nudged=0, last_activity=?, handed=? WHERE id=? AND status!='closed'",
+               "open" if ours else "waiting", now, now, tid)
+        set_card(tid, todo=todo, since=now)
+        await self.refresh(tid)
 
     async def note(self, t, text: str) -> None:
         """One line from the bot in the ticket's post (the player doesn't see it)."""
@@ -1108,23 +1159,26 @@ class Tickets(commands.Cog):
         t = ticket(int(signoff.data(row).get("tid") or 0))
         if t is None or t["status"] == "closed":
             return "The ticket is closed already."
+        await self.turn(t["id"], True, "It's fixed now. Tell the player, then close it.")
         await self.note(t, f"{names.who(by)} fixed it. Tell the player, then close it.")
-        await self.tell(row["maker"], t, "It's fixed", f"{names.who(by)} fixed **{row['title']}**. Tell the player now.")
+        await self.tell(t["claimed_by"] or row["maker"], t, "It's fixed", f"{names.who(by)} fixed **{row['title']}**. Tell the player now.")
         return "Fixed. They tell the player."
 
     async def back_purchase(self, row, by: int, reason: str) -> str | None:
         t = ticket(int(signoff.data(row).get("tid") or 0))
         if t is not None and t["status"] != "closed":
+            await self.turn(t["id"], True, f"{names.plain(by)} needs more: {short(reason, 100)}")
             await self.note(t, f"{names.who(by)} needs more:\n{quote(reason)}")
-            await self.tell(row["maker"], t, "They need more", f"**{row['title']}**\n{quote(reason)}\nAsk the player, then hand it in again.")
+            await self.tell(t["claimed_by"] or row["maker"], t, "They need more", f"**{row['title']}**\n{quote(reason)}\nAsk the player, then hand it in again.")
         return None
 
     async def signed_unban(self, row, by: int) -> str | None:
         t = ticket(int(signoff.data(row).get("tid") or 0))
         if t is None or t["status"] == "closed":
             return "The ticket is closed already."
-        done, said = await self.unban(t, by, row["maker"])
-        await self.tell(row["maker"], t, "They may come back", f"{names.who(by)} said yes to **{row['title']}**.\n" + (
+        agent = t["claimed_by"] or row["maker"]
+        done, said = await self.unban(t, by, agent)
+        await self.tell(agent, t, "They may come back", f"{names.who(by)} said yes to **{row['title']}**.\n" + (
             "The bot told the player. You can close it." if done else "You get a message when it's done. Then the player knows too."))
         return said
 
@@ -1142,12 +1196,15 @@ class Tickets(commands.Cog):
     async def back_unban(self, row, by: int, reason: str) -> str | None:
         t = ticket(int(signoff.data(row).get("tid") or 0))
         if t is not None and t["status"] != "closed":
+            set_card(t["id"], decided=True)
+            await self.turn(t["id"], True, "The answer is: not now. Tell the player in a kind way, then close it.")
             await self.note(t, f"{names.who(by)} says not now:\n{quote(reason)}\nTell the player in a kind way.")
-            await self.tell(row["maker"], t, "Not now", f"**{row['title']}**\n{quote(reason)}\nTell the player in a kind way, then close it.")
+            await self.tell(t["claimed_by"] or row["maker"], t, "Not now", f"**{row['title']}**\n{quote(reason)}\nTell the player in a kind way, then close it.")
         return None
 
     async def unban(self, t, by: int, agent: int = 0) -> tuple[bool, str]:
         """Let somebody back into the game. Only Kian and Dalz get here. The bot can't do it = it stays on their list."""
+        signoff.drop("unban", f"ticket:{t['id']}")               # (the button on the ticket: a question that waits is answered too)
         rid = db.kv_get(f"ticket_roblox:{t['id']}")
         if not rid or not await opencloud.unban(rid):
             typed = (card_data(t["id"]).get("profile") or {}).get("typed")
@@ -1162,6 +1219,9 @@ class Tickets(commands.Cog):
     async def unbanned(self, t, by: int, rid: int | None = None) -> None:
         await self.send_to_user(t, embed("You can play again", "We looked at your appeal and said yes. Welcome back.",
                                          colour=discord.Colour(GREEN)))
+        signoff.drop("by_hand", f"ticket:{t['id']}")
+        set_card(t["id"], decided=True)
+        await self.turn(t["id"], False)
         await self.note(t, f"{names.who(by)} let them back in. The bot told the player.")
         await log_staff(self.guild, f"Unbanned in the game: {f'`{rid}`, ' if rid else ''}by <@{by}> (ticket {t['id']:04d})",
                         kind="Moderation")
@@ -1309,12 +1369,14 @@ class Tickets(commands.Cog):
             return None
         return t
 
-    async def note_spam(self, user_id: int) -> None:
-        """3 spam closes in 30 days = Ticket Blacklisted for 14 days (by itself, the role already exists)."""
+    async def note_spam(self, user_id: int, by: int) -> None:
+        """3 spam closes in 30 days, by at least 2 different people (or Kian or Dalz) = Ticket Blacklisted for 14 days."""
         now = db.now()
-        hits = [x for x in db.kv_get(f"tspam:{user_id}", []) if now - x < SPAM_DAYS * 86400] + [now]
+        old = [x if isinstance(x, list) else [x, 0] for x in db.kv_get(f"tspam:{user_id}", [])]
+        hits = [x for x in old if now - x[0] < SPAM_DAYS * 86400] + [[now, by]]
         db.kv_set(f"tspam:{user_id}", hits)
-        if len(hits) < SPAM_LIMIT:
+        who = {x[1] for x in hits}
+        if len(hits) < SPAM_LIMIT or (len(who) < 2 and not any(hqmod.is_boss(u) for u in who)):
             return
         m = self.guild.get_member(user_id) if self.guild else None
         bl = role_named(self.guild, "Ticket Blacklisted") if self.guild else None
@@ -1401,10 +1463,32 @@ class Tickets(commands.Cog):
             return self.guild.get_member(int(uid[1]))
         return next((m for m in self.guild.members if not m.bot and m.name.lower() == low), None)
 
+    def about_staff(self, name: str) -> bool:
+        """Does this name belong to one of us? Their Discord name, the name people see, or their Roblox name."""
+        low = name.strip().lstrip("@").lower()
+        ours = {s.user_id for s in crew.all_seats().values() if s.status in ("active", "paused")}
+        ours |= {*signoff.bosses(), *hqmod.director(), *hqmod.founders(), *hqmod.devs()}
+        if self.guild is not None and not launched():
+            ours |= {m.id for m in self.guild.members if not m.bot and is_staff(m)}
+        uid = re.fullmatch(r"<?@?!?(\d{15,20})>?", low)
+        if uid:
+            return int(uid[1]) in ours
+        places = [g for g in (self.guild, self.hq()) if g is not None]
+        for u in ours if len(low) > 1 else ():
+            known = {r["roblox_name"] for r in db.q("SELECT roblox_name FROM links WHERE discord_id=?", u)}
+            for m in (g.get_member(u) for g in places):
+                if m is not None:
+                    known |= {m.name, m.display_name, m.global_name, m.nick}
+            if low in {str(x).strip().lower() for x in known if x}:
+                return True
+        return False
+
     async def open(self, interaction: discord.Interaction, topic_key: str, text: str, extra: str, username: str,
                    tried=()):
         user = interaction.user
         tried = [a for a in tried if hc.get(a)]   # Help Center answers they already said didn't help
+        if topic_key == "report" and self.about_staff(extra):       # about one of us: never on their desk
+            topic_key, text, extra = "staff", f"{text}\n**About:** {discord.utils.escape_markdown(extra.strip())}", ""
         blocked = self.blocked_reason(user, topic_key)
         if blocked:
             return await interaction.followup.send(blocked, ephemeral=True)
@@ -1749,7 +1833,7 @@ class Tickets(commands.Cog):
         transcripts.prune()
         db.run("DELETE FROM kv WHERE key IN (?, ?)", f"tbot:{t['id']}", f"ticket_dev:{t['id']}")
         if resolution == "spam":
-            await self.note_spam(t["user_id"])
+            await self.note_spam(t["user_id"], by.id if by else 0)
         if not save:
             db.kv_set(f"tdeleted:{t['id']}", True)
             await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed", colour=discord.Colour(GREY)))
@@ -1761,9 +1845,13 @@ class Tickets(commands.Cog):
                            (" I'll tell you when it's fixed." if db.kv_get(f"ticket_qa:{t['id']}") else ""),
                 "duplicate": "We know this one already, and the developers have it. Thank you for telling us.",
                 "no_reply": "I didn't hear from you, so I closed it. Still stuck? Just open a new ticket."}
-        await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed",
-                                         last.get(resolution, "Thanks for reaching out.") + "\nHow did we do?",
-                                         colour=discord.Colour(GREY)), view=rating_view(t["id"]))
+        if resolution == "spam":
+            await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed", "It looked like a joke to us. Is it a real problem? "
+                                             "Just open a new ticket.", colour=discord.Colour(GREY)))
+        else:
+            await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed",
+                                             last.get(resolution, "Thanks for reaching out.") + "\nHow did we do?",
+                                             colour=discord.Colour(GREY)), view=rating_view(t["id"]))
         v = discord.ui.View(timeout=None)
         v.add_item(transcripts.ViewButton(t["id"]))
         d = card_data(t["id"])
@@ -1818,7 +1906,8 @@ class Tickets(commands.Cog):
     @ticket_group.command(name="history", description="Every closed ticket from one member")
     @staff_only()
     async def ticket_history(self, interaction: discord.Interaction, member: discord.User):
-        rows = db.q("SELECT * FROM tickets WHERE user_id=? AND status='closed' ORDER BY id DESC", member.id)
+        rows = transcripts.readable(interaction.user, db.q("SELECT * FROM tickets WHERE user_id=? AND status='closed' ORDER BY id DESC",
+                                                           member.id))
         if not rows:
             return await interaction.response.send_message("No closed tickets from them.", ephemeral=True)
         await interaction.response.send_message(f"{len(rows)} ticket(s) from {member.mention}:",
@@ -1827,7 +1916,7 @@ class Tickets(commands.Cog):
     @ticket_group.command(name="search", description="Find closed tickets by any word in the chat")
     @staff_only()
     async def ticket_search(self, interaction: discord.Interaction, text: str):
-        rows = transcripts.search(text)
+        rows = transcripts.readable(interaction.user, transcripts.search(text))
         if not rows:
             return await interaction.response.send_message("Nothing found.", ephemeral=True)
         await interaction.response.send_message(f"{len(rows)} ticket(s) mention \"{text}\":",
@@ -1869,13 +1958,7 @@ class Tickets(commands.Cog):
         if not thread:
             return await msg.channel.send("Your ticket can't be reached right now. Try again in a minute.")
         if has_secret(msg.content):
-            await msg.channel.send(embed=embed("Not sent: that looks like a password or login",
-                                               "Never share your password or your Roblox login (cookie) with anyone, "
-                                               "staff included. Staff will never ask for it. If you already shared it "
-                                               "somewhere, change your Roblox password now.", tone="bad"))
-            await thread.send("The member sent something that looked like a password or login. It was **not** "
-                              "relayed and they were warned.")
-            return
+            return await self.secret(msg.channel, thread)
         if thread.archived:
             await thread.edit(archived=False)
         e = embed(description=msg.content[:4000] or "*(attachment)*", colour=discord.Colour(AMBER))
@@ -1891,7 +1974,17 @@ class Tickets(commands.Cog):
         db.run("UPDATE tickets SET status='open', last_activity=?, warned=0, handed=COALESCE(handed, ?) WHERE id=?",
                db.now(), db.now(), t["id"])
         if t["status"] != "open":
+            set_card(t["id"], since=db.now())
             await self.refresh(t["id"])
+
+    @staticmethod
+    async def secret(dm, thread) -> None:
+        """A password or a login never reaches the ticket, also when it was typed into an older message."""
+        await dm.send(embed=embed("Not sent: that looks like a password or login",
+                                  "Never share your password or your Roblox login (cookie) with anyone, staff included. Staff "
+                                  "will never ask for it. If you already shared it somewhere, change your Roblox password now.", tone="bad"))
+        if thread is not None:
+            await thread.send("The player sent something that looked like a password. It is **not** in here, and the bot warned them.")
 
     async def _from_staff(self, msg: discord.Message):
         t = ticket_for_thread(msg.channel.id)
@@ -1919,14 +2012,9 @@ class Tickets(commands.Cog):
         if row is not None and row["maker"] != uid:
             return await msg.reply("Somebody else's answer waits here already. Talk to them first with a line that starts with //.",
                                    mention_author=False)
-        old = signoff.data(row) if row is not None else {}
-        text = "\n".join(x for x in (old.get("text"), msg.content) if x)
-        msgs = [*old.get("msgs", []), msg.id]
-        shots = old.get("shots", 0) + len(msg.attachments)
-        body = (f"**The player wrote**\n{quote(card_data(tid).get('problem') or '-', 500)}\n**Their answer**\n{quote(text, 900)}"
-                + (f"\n{shots} picture{'s' if shots != 1 else ''}, open the ticket to see" if shots else ""))
-        self.bot.get_cog("Missions").ask("reply", uid, ref, f"Ticket {tid:04d}", body, "support", link=msg.jump_url,
-                                         tid=tid, text=text, msgs=msgs, shots=shots, ch=msg.channel.id)
+        parts = dict((signoff.data(row) if row is not None else {}).get("parts") or {})
+        if not self.put_held(t, uid, {**parts, str(msg.id): [msg.content, len(msg.attachments)]}, msg.jump_url):
+            return await msg.reply("That's too long for one answer. Make it shorter and send it again.", mention_author=False)
         db.run("UPDATE tickets SET claimed_by=COALESCE(claimed_by, ?) WHERE id=?", uid, tid)
         crew.work(uid, "report" if t["topic"] == "report" else "ticket", ref)
         await msg.add_reaction("🕐")
@@ -1934,6 +2022,39 @@ class Tickets(commands.Cog):
             said = await msg.reply("Your buddy looks at it first. Then the bot sends it.", mention_author=False)
             db.kv_set(f"held_line:{tid}", said.id)
             await self.refresh(tid)
+
+    def put_held(self, t, uid: int, parts: dict, link: str) -> bool:
+        """On the buddy's desk: every word that will go out. False = too long to read in one go."""
+        text = "\n".join(x for x, _ in parts.values() if x)
+        if len(quote(text, 10 ** 6)) > 1900:
+            return False
+        shots = sum(n for _, n in parts.values())
+        body = (f"**The player wrote**\n{quote(card_data(t['id']).get('problem') or '-', 400)}\n**Their answer**\n{quote(text, 10 ** 6)}"
+                + (f"\n{shots} picture{'s' if shots != 1 else ''}, open the ticket to see" if shots else ""))
+        self.bot.get_cog("Missions").ask("reply", uid, f"ticket:{t['id']}", f"Ticket {t['id']:04d}", body, "support", link=link,
+                                         tid=t["id"], text=text, parts=parts, shots=shots)
+        return True
+
+    async def held_changed(self, channel_id: int, mid: int, new: str | None) -> bool:
+        """A Trainee changed a line (or took it back: None) before their buddy's yes. True = it was one of those lines."""
+        t = ticket_for_thread(channel_id)
+        row = signoff.open_for("reply", f"ticket:{t['id']}") if t is not None else None
+        parts = dict(signoff.data(row).get("parts") or {}) if row is not None else {}
+        if str(mid) not in parts:
+            return False
+        if new is None or new.startswith(NOTE_PREFIX):
+            parts.pop(str(mid))
+        else:
+            parts[str(mid)] = [new, parts[str(mid)][1]]
+        if not any(x or n for x, n in parts.values()):
+            signoff.drop("reply", row["ref"])
+            crew.unwork(row["ref"], gone=True)
+            await self.held_line(t, "You took it back. Nothing went out.")
+            await self.refresh(t["id"])
+        elif not self.put_held(t, row["maker"], parts, row["link"]):
+            signoff.drop("reply", row["ref"])
+            await self.held_line(t, "That's too long for one answer. Nothing went out. Make it shorter and send it again.")
+        return True
 
     async def held_line(self, t, text: str) -> None:
         """The bot's line under a held answer says what happened with it."""
@@ -1959,15 +2080,16 @@ class Tickets(commands.Cog):
         if t["status"] == "bot":
             await self.handoff(t, "taken over", by=author)
         thread, files, src = await self.fetch_thread(t["thread_id"]), [], None
-        for mid in info.get("msgs", []) if thread is not None else []:
+        mids = list(info.get("parts") or {})
+        for mid in mids if thread is not None else []:
             try:
-                src = await thread.fetch_message(mid)
+                src = await thread.fetch_message(int(mid))
                 files += await self._files(src)
                 await src.remove_reaction("🕐", self.bot.user)
                 await src.add_reaction("✅")
             except discord.HTTPException:
                 continue
-        ok = await self.relay_staff(t, author, info.get("text") or "", files[:10], src=src)
+        ok = await self.relay_staff(t, author, info.get("text") or "", files[:10], src=src if len(mids) == 1 else None)
         await self.held_line(t, "Sent to the player." if ok else "It didn't arrive. Their DMs are closed, or they left.")
         return ok
 
@@ -1984,7 +2106,8 @@ class Tickets(commands.Cog):
         if content:
             db.kv_set(f"tlast:{t['id']}", content[:1200])   # pre-fills "Save your answer"
         now = db.now()
-        db.run("UPDATE tickets SET status='waiting', last_activity=?, first_reply=COALESCE(first_reply, ?), "
+        set_card(t["id"], todo="")
+        db.run("UPDATE tickets SET status='waiting', last_activity=?, warned=0, first_reply=COALESCE(first_reply, ?), "
                "claimed_by=COALESCE(claimed_by, ?) WHERE id=?", now, now, author.id, t["id"])
         s = crew.get(author.id)
         if s is not None and s.status == "active" and ticket(t["id"])["claimed_by"] == author.id:
@@ -2005,6 +2128,8 @@ class Tickets(commands.Cog):
 
     @commands.Cog.listener()
     async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent):
+        if await self.held_changed(payload.channel_id, payload.message_id, None):
+            return
         row, copy = await self._copy_of(payload.message_id)
         if not row or not copy:
             return
@@ -2024,9 +2149,18 @@ class Tickets(commands.Cog):
         content = payload.data.get("content")
         if content is None or not payload.data.get("edited_timestamp") or payload.data.get("author", {}).get("bot"):
             return   # link previews loading also fire this; only real edits have edited_timestamp
+        if await self.held_changed(payload.channel_id, payload.message_id, content):
+            return
         row, copy = await self._copy_of(payload.message_id)
         if not row or not copy or not copy.embeds:
             return
+        by = int((payload.data.get("author") or {}).get("id") or 0)
+        place = self.bot.get_channel(payload.channel_id) or await self.bot.fetch_channel(payload.channel_id)
+        if row["side"] == "staff" and (content.startswith(NOTE_PREFIX) or is_command(content) or ms.still_checked(by)):
+            return await place.get_partial_message(payload.message_id).reply(
+                "The player still sees what you wrote first. Something to add? Send a new message.", mention_author=False)
+        if row["side"] == "member" and has_secret(content):
+            return await self.secret(place, copy.channel)
         e = copy.embeds[0]
         e.description = content[:4000] or "*(attachment)*"
         e.set_footer(text="Edited")
@@ -2044,10 +2178,14 @@ class Tickets(commands.Cog):
         now = db.now()
         for t in db.q("SELECT * FROM tickets WHERE status NOT IN ('closed', 'bot', 'closing') AND first_reply IS NULL "
                       "AND nudged=0 AND COALESCE(handed, created)<?", now - self.late_hours() * 3600):
+            if waits_for_us(t["id"]):
+                continue
             db.run("UPDATE tickets SET nudged=1 WHERE id=?", t["id"])
-            if not (signoff.open_for("reply", f"ticket:{t['id']}") or waits_for_boss(t["id"])):
-                await self.call(await self.fetch_thread(t["thread_id"]), t, late=True)
+            await self.call(await self.fetch_thread(t["thread_id"]), t, late=True)
+        await self.free_forgotten(now)
         for t in db.q("SELECT * FROM tickets WHERE status='waiting' AND warned=0 AND last_activity<?", now - WARN_AFTER):
+            if waits_for_us(t["id"]):            # the player can't do anything: no "do you still need help?"
+                continue
             await self.send_to_user(t, embed(f"Still need help with ticket {t['id']:04d}?",
                                              "Reply here if you do. Otherwise it closes by itself in 24 hours.",
                                              colour=discord.Colour(AMBER)))
@@ -2058,6 +2196,7 @@ class Tickets(commands.Cog):
                       "SELECT * FROM tickets WHERE status='bot' AND last_activity<?", now - WARN_AFTER)]
         closes += [(t, "closed, the member didn't answer within 24 h") for t in db.q(
                       "SELECT * FROM tickets WHERE status='closing' AND last_activity<?", now - WARN_AFTER)]
+        closes = [(t, why) for t, why in closes if not waits_for_us(t["id"])]
         for t, why in closes:
             try:
                 await self.close(t, by=None, reason=why)
@@ -2066,6 +2205,20 @@ class Tickets(commands.Cog):
         await self.lift_blacklists()
         await self.post_queues()
         await self.redraw_all()
+
+    async def free_forgotten(self, now: float) -> int:
+        """Somebody took it, the player waits, and they are away or didn't write for 12 hours: anybody can take it again."""
+        n = 0
+        for t in db.q("SELECT * FROM tickets WHERE status='open' AND claimed_by IS NOT NULL ORDER BY created") if launched() else []:
+            who, quiet = t["claimed_by"], now - (card_data(t["id"]).get("since") or t["last_activity"] or t["created"])
+            away = not signoff.here(who, now) and quiet > 1800
+            if n >= 5 or not (away or quiet > self.late_hours() * 3600) or waits_for_us(t["id"]):
+                continue
+            db.run("UPDATE tickets SET claimed_by=NULL WHERE id=? AND claimed_by=?", t["id"], who)
+            await self.note(t, f"{names.who(who)} isn't here right now, so somebody else can take it.")
+            await self.refresh(t["id"])
+            n += 1
+        return n
 
     @timers.before_loop
     async def _wait_timers(self):
@@ -2100,9 +2253,11 @@ class Tickets(commands.Cog):
         t = ticket_for_thread(interaction.channel_id)
         if not t or t["status"] == "closed":
             return await cards.show(interaction, cards.note("Not here", "Use this inside an open ticket."))
-        no = self.may_handle(interaction.user, t)
+        no = self.may_handle(interaction.user, t) or self.may_close(interaction.user.id, t)
         if no:
-            return await cards.show(interaction, cards.note("Not this time", no))
+            return await cards.show(interaction, cards.note("Not yet", no))
+        if ms.still_checked(interaction.user.id):
+            return await self.close_pick(interaction, t["id"], "ask")
         await interaction.response.send_message("Closing it.", ephemeral=True)
         await self.close(t, by=interaction.user)
 

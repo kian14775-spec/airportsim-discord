@@ -42,8 +42,11 @@ def waits(n: int) -> str:
     return "Nothing else waits for you." if n <= 0 else f"{n} more wait{'s' if n == 1 else ''} for you."
 
 
-class SignButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:sig:(?P<act>ok|no|else|all|open):(?P<sid>\d+)"):
-    def __init__(self, act: str, sid: int = 0, label: str | None = None):
+class SignButton(discord.ui.DynamicItem[discord.ui.Button],
+                 template=r"asbot:sig:(?P<act>ok|no|else|all|open):(?P<sid>\d+)(?::(?P<rev>[0-9a-f]+))?"):
+    """`rev` = the words on this card (signoff.rev). They changed in the meantime: the card shows the new ones first."""
+
+    def __init__(self, act: str, sid: int = 0, label: str | None = None, rev: str = ""):
         k = None
         if sid and act in ("ok", "no"):
             r = signoff.get(sid)
@@ -51,16 +54,17 @@ class SignButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:sig
         words = {"ok": k.yes if k else "Sign", "no": k.no if k else "Send back", "else": "Someone else",
                  "all": "Sign all", "open": "Start"}
         style = discord.ButtonStyle.primary if act in ("ok", "all", "open") else discord.ButtonStyle.secondary
-        super().__init__(discord.ui.Button(label=label or words[act], style=style, custom_id=f"asbot:sig:{act}:{sid}"))
-        self.act, self.sid = act, sid
+        super().__init__(discord.ui.Button(label=label or words[act], style=style,
+                                           custom_id=f"asbot:sig:{act}:{sid}" + (f":{rev}" if rev else "")))
+        self.act, self.sid, self.rev = act, sid, rev
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match):
-        return cls(match["act"], int(match["sid"]))
+        return cls(match["act"], int(match["sid"]), rev=match["rev"] or "")
 
     async def callback(self, interaction: discord.Interaction):
         cog: Signing = interaction.client.get_cog("Signing")
-        await cog.press(interaction, self.act, self.sid)
+        await cog.press(interaction, self.act, self.sid, self.rev)
 
 
 class BackPick(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:sigb:(?P<sid>\d+)"):
@@ -117,7 +121,7 @@ class BadModal(discord.ui.Modal, title="It's real"):
 
     def __init__(self, cog: "Signing", r):
         super().__init__(timeout=900)
-        self.cog, self.sid = cog, r["id"]
+        self.cog, self.sid, self.rev = cog, r["id"], signoff.rev([r])
         now = str(signoff.data(r).get("sev") or 3)
         self.bad = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=v, value=str(k), default=str(k) == now)
                                                   for k, v in qa.SEVERITY.items()])
@@ -125,7 +129,7 @@ class BadModal(discord.ui.Modal, title="It's real"):
 
     async def on_submit(self, interaction: discord.Interaction):
         signoff.set_data(self.sid, sev=int(self.bad.value or 3))
-        await self.cog.press(interaction, "yes", self.sid)
+        await self.cog.press(interaction, "yes", self.sid, self.rev)
 
 
 class Signing(commands.Cog):
@@ -176,7 +180,7 @@ class Signing(commands.Cog):
             parts.append(cards.text("\n".join(x for x in lines if x)))
             parts.append(discord.ui.MediaGallery(*[discord.MediaGalleryItem(u) for u in pics]) if pics else None)
             parts.append(cards.small(k.look) if k.look else None)
-            btns = [SignButton("ok", a["id"])] + ([SignButton("no", a["id"])] if k.no else [])
+            btns = [SignButton("ok", a["id"], rev=signoff.rev(rows))] + ([SignButton("no", a["id"])] if k.no else [])
             if a["kind"] not in ("paused", "look", "watch", "step", "ready", "update", "access", "by_hand", "trouble",
                                  "trouble_over"):
                 btns.append(SignButton("else", a["id"]))
@@ -187,7 +191,8 @@ class Signing(commands.Cog):
             parts.append(cards.title(f"{len(rows)} tested fixes", f"All by {maker}"))
             parts += [cards.text(f"**{i}. {r['title']}**\n{r['body']}") for i, r in enumerate(rows, 1)]
             parts.append(cards.small(k.look))
-            parts.append(cards.row(SignButton("all", a["id"], label=f"Sign all {len(rows)}"), SignButton("else", a["id"])))
+            parts.append(cards.row(SignButton("all", a["id"], label=f"Sign all {len(rows)}", rev=signoff.rev(rows)),
+                                   SignButton("else", a["id"])))
             parts.append(cards.row(BackPick(a["id"], rows)))
         parts.append(cards.small(waits(left)))
         return cards.CardView(cards.container(*parts), timeout=900)
@@ -216,7 +221,7 @@ class Signing(commands.Cog):
         await cards.show(it, cards.CardView(cards.container(cards.text(notice or "Nothing to sign right now."))))
 
     # ---------------------------------------------------------------- pressing
-    async def press(self, it: discord.Interaction, act: str, sid: int) -> None:
+    async def press(self, it: discord.Interaction, act: str, sid: int, rev: str = "") -> None:
         if act == "open":
             return await self.open(it)
         r = signoff.get(sid)
@@ -229,6 +234,12 @@ class Signing(commands.Cog):
             if signoff.KINDS[r["kind"]].ask_why:
                 return await it.response.send_modal(BackModal(self, r))
             return await self.send_back(it, sid, "")
+        rows = [r]
+        if act == "all":
+            rows = [x for x in signoff.queue(it.user.id) if x["kind"] == "fix" and x["maker"] == r["maker"]][:5]
+        if act in ("ok", "all", "yes") and rev != signoff.rev(rows):      # nobody signs words they didn't read
+            return await self.show(it, rows, "**Something changed while you were reading.** Have another look.",
+                                   max(0, len(signoff.queue(it.user.id)) - len(rows)))
         if act == "ok" and r["kind"] == "bug_real":
             return await it.response.send_modal(BadModal(self, r))
         if act == "ok" and r["kind"] == "trouble":
@@ -238,9 +249,6 @@ class Signing(commands.Cog):
             err = signoff.pass_on(sid, it.user.id)
             return await self.open(it, err or "OK, someone else gets it.")
         await cards.wait(it)
-        rows = [r]
-        if act == "all":
-            rows = [x for x in signoff.queue(it.user.id) if x["kind"] == "fix" and x["maker"] == r["maker"]][:5]
         said = [await self.sign(x, it.user.id) for x in rows]
         n = len(rows)
         await self.open(it, next((s for s in said if s), None) or ("Signed. Thank you." if n == 1 else f"{n} signed. Thank you."))

@@ -152,14 +152,14 @@ class TroubleModal(discord.ui.Modal, title="It's real"):
 
     def __init__(self, cog, r):
         super().__init__(timeout=900)
-        self.cog, self.sid = cog, r["id"]
+        self.cog, self.sid, self.rev = cog, r["id"], signoff.rev([r])
         self.text = discord.ui.TextInput(max_length=120, min_length=4, default=f"{r['title']} problems"[:120])
         self.add_item(discord.ui.Label(text="What do players read?", component=self.text,
                                        description="A few plain words. They see it in #support."))
 
     async def on_submit(self, interaction: discord.Interaction):
         signoff.set_data(self.sid, text=str(self.text).strip())
-        await self.cog.press(interaction, "yes", self.sid)
+        await self.cog.press(interaction, "yes", self.sid, self.rev)
 
 
 class Radar(commands.Cog):

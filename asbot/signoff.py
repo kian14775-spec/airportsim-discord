@@ -16,6 +16,7 @@ A Senior who signs too many wrong ones (more than 1 in 10) gives the pen to the 
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 
@@ -24,6 +25,7 @@ from . import crew, db
 STEPS = ("buddy", "senior", "head", "boss")
 WRONG_OF, WRONG_MIN, WRONG_SHARE, PEN_DAYS = 30, 10, 0.10, 14
 NEVER = 10 ** 6
+BODY = 2800                 # what fits on one card: the signer sees every word that goes out
 
 
 @dataclass(frozen=True)
@@ -213,15 +215,21 @@ def asked(r, seats: dict | None = None, now: float | None = None) -> tuple[str, 
     (after a day the Head too, after three days Kian and Dalz too). Nobody loses it, the first one who looks signs."""
     seats = crew.all_seats() if seats is None else seats
     now = now or db.now()
-    top, first, people = STEPS.index(r["level"]), None, []
-    for i in range(STEPS.index(r["start"]), len(STEPS)):
-        if people and i > top:
-            break
+    low, top, first, people, before = STEPS.index(r["start"]), STEPS.index(r["level"]), None, [], 0
+    for i in range(low, len(STEPS)):
+        if i > top and people and (top == low or len(people) > before):
+            break                       # (the clock went up: somebody new is asked, also when the Head is the buddy already)
         new = [u for u in at_step(r, STEPS[i], seats, now) if u not in people]
         if new and first is None:
-            first = STEPS[i]
+            first, before = STEPS[i], len(new)
         people += new
     return first or "boss", people
+
+
+def rev(rows) -> str:
+    """The words somebody reads before they sign, as a short number. It rides in the button: other words = read them again."""
+    said = "\n".join(f"{r['id']}|{r['title']}|{r['body']}|{r['link']}" for r in rows)
+    return hashlib.sha1(said.encode()).hexdigest()[:8]
 
 
 def block(r, uid: int, seats: dict | None = None, now: float | None = None) -> str | None:
@@ -286,7 +294,7 @@ def add(kind: str, ref: str, maker: int, title: str, body: str = "", *, team: st
     now = at or db.now()
     cur = open_for(kind, ref)
     if cur is not None:
-        db.run("UPDATE signoffs SET title=?, body=?, link=?, data=? WHERE id=?", title[:200], body[:1800], link,
+        db.run("UPDATE signoffs SET title=?, body=?, link=?, data=? WHERE id=?", title[:200], body[:BODY], link,
                json.dumps({**data(cur), **(extra or {})}), cur["id"])
         return cur["id"]
     back = senders_back(kind, ref)
@@ -294,7 +302,7 @@ def add(kind: str, ref: str, maker: int, title: str, body: str = "", *, team: st
     s, start = crew.get(maker), first or KINDS[kind].first
     return db.run("INSERT INTO signoffs(kind, ref, team, maker, about, buddy, title, body, link, data, start, level, level_at, "
                   "made_at, skip) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", kind, ref, team or (s.team if s else None), maker,
-                  about, buddy, title[:200], body[:1800], link, json.dumps(extra or {}), start, start, now, now,
+                  about, buddy, title[:200], body[:BODY], link, json.dumps(extra or {}), start, start, now, now,
                   json.dumps(skip))
 
 

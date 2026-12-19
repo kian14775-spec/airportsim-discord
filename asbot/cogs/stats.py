@@ -53,7 +53,7 @@ def ticket_numbers(d: dt.date) -> dict:
     return {
         "opened": one("SELECT COUNT(*) n FROM tickets WHERE created BETWEEN ? AND ?", a, b)["n"],
         "closed": one("SELECT COUNT(*) n FROM tickets WHERE closed BETWEEN ? AND ?", a, b)["n"],
-        "open_now": one("SELECT COUNT(*) n FROM tickets WHERE status!='closed'")["n"],
+        "open_now": one("SELECT COUNT(*) n FROM tickets WHERE status!='closed' AND topic NOT IN ('staff', 'danger')")["n"],
         "first_reply_min": round(first / 60) if first else None,
         "rating": f"{rated['r']:.1f}★ ({rated['n']})" if rated["n"] else "no ratings",
         "verified": one("SELECT COUNT(*) n FROM links WHERE linked_at BETWEEN ? AND ?", a, b)["n"],
@@ -232,9 +232,10 @@ class Stats(commands.Cog):
         if row and row["channel_id"] != out.id:      # the live card used to live in staff-chat
             await drop_panel(self.guild, "staff_summary")
         q = lambda sql, *a: db.one(sql, *a)["n"]
-        open_n = q("SELECT COUNT(*) n FROM tickets WHERE status!='closed'")
-        need = q("SELECT COUNT(*) n FROM tickets WHERE status='open'")
-        urgent = q("SELECT COUNT(*) n FROM tickets WHERE status!='closed' AND priority='urgent'")
+        shown = "topic NOT IN ('staff', 'danger')"                 # no hint about the private ones
+        open_n = q(f"SELECT COUNT(*) n FROM tickets WHERE status!='closed' AND {shown}")
+        need = q(f"SELECT COUNT(*) n FROM tickets WHERE status='open' AND {shown}")
+        urgent = q(f"SELECT COUNT(*) n FROM tickets WHERE status!='closed' AND priority='urgent' AND {shown}")
         apps = q("SELECT COUNT(*) n FROM applications WHERE status='pending'")
         key = f"{today():%Y-%m-%d}"
         inbox = channel(self.guild, "inbox")

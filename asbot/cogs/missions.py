@@ -541,6 +541,7 @@ class Missions(commands.Cog):
         from .tickets import ticket
         t = ticket(int(info.get("tid") or 0))
         if tickets is not None and t is not None:
+            await tickets.turn(t["id"], True, f"Not sent yet. {names.plain(by)} says: {short(reason, 100)}")
             await tickets.held_line(t, f"Not sent yet. {names.who(by)} says:\n{quote(reason)}\nWrite it again here.")
         await self.dm(row["maker"], view=cards.note(
             "Not yet", f"Your answer in **ticket {int(info.get('tid', 0)):04d}** is not sent.\n{quote(reason)}\n"

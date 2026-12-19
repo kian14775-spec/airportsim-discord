@@ -90,7 +90,8 @@ def _tickets(uid: int) -> list[Step]:
     s, boss = crew.get(uid), uid in bosses()
     if not boss and (not s or s.team != "support"):
         return []
-    out = [Step("ticket", f"Ticket {t['id']:04d}", "The player waits for your answer.", "ticket", str(t["id"]), "Go on")
+    out = [Step("ticket", f"Ticket {t['id']:04d}", (db.kv_get(f"tcard:{t['id']}") or {}).get("todo") or
+                "The player waits for your answer.", "ticket", str(t["id"]), "Go on")
            for t in missions.my_tickets(uid)[:1]]
     if boss:
         out += [] if uid not in signoff.bosses() else [Step("private", "Read a private ticket", "Only Kian and Dalz can see it.", "private", str(t["id"]))

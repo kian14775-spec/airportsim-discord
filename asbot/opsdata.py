@@ -56,8 +56,9 @@ def line(team: str, now: float) -> tuple[str, bool]:
             return "Bugs wait for a second try", False
         return "Every fix is tested", False
     if team == "support":
-        old = _safe("SELECT MIN(created) FROM tickets WHERE status='open' AND first_reply IS NULL")
-        if old:
+        wait = missions.open_tickets()
+        if wait:
+            old = wait[0]["created"]
             return f"The longest wait: {how_long(now - old)}", now - old > g["first_answer_h"] * 3600
         return "Every player has an answer", False
     upd = db.kv_get("game:updated")

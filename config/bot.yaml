@@ -64,7 +64,7 @@ support:
     - {key: report,   label: Report a player,     description: Exploiting or breaking rules}
     - {key: other,    label: Something else,      description: Ideas, bans, anything else}
     # private: only Kian and Dalz read these two (cogs/tickets.py PRIVATE). Danger also rings them.
-    - {key: staff,    label: About a staff member, description: Only the two people who make the game read it}
+    - {key: staff,    label: About a staff member, description: Only the owners of the game read it}
     - {key: danger,   label: Someone is in danger, description: A threat, or somebody who needs help now}
   answers:   # keyword matches -> instant answer (fix-it-first)
     - keywords: [rejoin, stuck, loading, frozen, black screen]

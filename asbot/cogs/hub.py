@@ -252,7 +252,8 @@ class MemberPick(discord.ui.UserSelect):
     async def callback(self, interaction: discord.Interaction):
         m = self.values[0]
         link = db.one("SELECT * FROM links WHERE discord_id=?", m.id)
-        tickets = db.q("SELECT id, status, rating FROM tickets WHERE user_id=? ORDER BY id DESC LIMIT 5", m.id)
+        from ..transcripts import HistoryButton, readable
+        tickets = readable(interaction.user, db.q("SELECT * FROM tickets WHERE user_id=? ORDER BY id DESC", m.id))[:5]
         roblox = (f"[{link['roblox_name']}](https://www.roblox.com/users/{link['roblox_id']}/profile), "
                   f"linked <t:{int(link['linked_at'])}:R>") if link else "Not linked"
         tl = ", ".join(f"{t['id']:04d}{' ★' + str(t['rating']) if t['rating'] else ''}" for t in tickets) or "None"
@@ -261,7 +262,6 @@ class MemberPick(discord.ui.UserSelect):
         e = ui.card(m.display_name, ui.kv(("Discord", m.mention), ("Roblox", roblox), ("Joined", joined),
                                           ("Tickets", tl), ("Warnings", strikes_line(m.id))), thumb=m.display_avatar.url)
         e.add_field(name="Timeline", value=names.swap(timeline.lines(m.id), 1024) or "Nothing yet.", inline=False)
-        from ..transcripts import HistoryButton
         v = discord.ui.View(timeout=600)
         if tickets:
             v.add_item(HistoryButton(m.id))

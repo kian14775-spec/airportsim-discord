@@ -241,6 +241,12 @@ def my_tickets(uid: int) -> list:
 PRIVATE_TOPICS = ("appeal", "staff", "danger")       # never a normal task: Seniors, or Kian and Dalz only
 
 
+def open_tickets() -> list:
+    """Players who have no answer yet, the longest wait first. Without the ones only Kian and Dalz can read: a number that
+    doesn't fit the list would give them away."""
+    return _rows("SELECT * FROM tickets WHERE status='open' AND first_reply IS NULL AND topic NOT IN ('staff','danger') ORDER BY created")
+
+
 def private_waiting() -> list:
     """Tickets only Kian and Dalz can read, that nobody took yet."""
     return _rows("SELECT * FROM tickets WHERE status='open' AND claimed_by IS NULL AND topic IN ('staff','danger') ORDER BY "
@@ -328,7 +334,7 @@ def waiting(team: str, t: float | None = None) -> int:
         from . import retest
         return retest.counts()["wait"] + len(_rows("SELECT 1 FROM qa_bugs WHERE state IN ('new','needs_info')"))
     if team == "support":
-        return len(_rows("SELECT 1 FROM tickets WHERE status='open' AND first_reply IS NULL")) + len(open_ideas())
+        return len(open_tickets()) + len(open_ideas())
     upd = db.kv_get("game:updated")
     n = 1 if upd and t - _ts(upd) < 5 * 86400 and not taken(f"news:{upd}") else 0
     return n + sum(1 for x in devlogs(7, t) if not taken(f"clip:{x[0]}"))

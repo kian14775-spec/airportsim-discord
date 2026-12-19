@@ -10,12 +10,14 @@ from discord.ext import commands
 
 from .. import db, faq, ticketlist, transcripts, ui
 from ..core import cfg, log_staff, role
+from ..missions import still_checked
+from .hq import is_boss
 
 # name -> (usage, what it does, ticket post only)
 COMMANDS = {
-    "close": ("?close", "Close it now", True),
+    "close": ("?close", "Close it. New here? Then the bot asks the player first", True),
     "ask": ("?ask", "Ask the player if it's solved. It closes when they say yes, or after a day", True),
-    "delete": ("?delete", "Throw a joke ticket away, without saving the chat", True),
+    "delete": ("?delete", "Throw it away without saving the chat (only Kian and Dalz)", True),
     "claim": ("?claim", "It's yours", True),
     "unclaim": ("?unclaim", "Somebody else takes it", True),
     "urgent": ("?urgent", "Mark it as urgent", True),
@@ -115,24 +117,40 @@ class StaffCommands(commands.Cog):
 
     # ---- ticket post ----
     async def c_close(self, msg, t, rest):
+        no = self.bot.get_cog("Tickets").may_close(msg.author.id, t)
+        if no:
+            return await msg.reply(no, mention_author=False)
+        if still_checked(msg.author.id):
+            return await self.c_ask(msg, t, rest)
         await self._done(msg)
         await self.bot.get_cog("Tickets").close(t, by=msg.author, reason=f"closed by {msg.author.display_name}"
                                                 + (f": {rest}" if rest else ""))
 
     async def c_ask(self, msg, t, rest):
+        no = self.bot.get_cog("Tickets").may_close(msg.author.id, t)
+        if no:
+            return await msg.reply(no, mention_author=False)
         await self._done(msg, "The bot asks the player if it's solved.")
         await self.bot.get_cog("Tickets").ask_close(t, msg.author)
 
     async def c_delete(self, msg, t, rest):
-        await msg.reply("Throw this ticket away? The chat **won't** be saved. Only for spam and jokes.", view=DeleteConfirm(t["id"], msg.author.id),
+        if not is_boss(msg.author.id):
+            return await msg.reply("Only Kian and Dalz throw a ticket away. Is it a joke? Press **Close** and pick **Spam or a joke**.",
+                                   mention_author=False)
+        await msg.reply("Throw this ticket away? The chat **won't** be saved.", view=DeleteConfirm(t["id"], msg.author.id),
                         mention_author=False)
 
     async def c_claim(self, msg, t, rest):
-        db.run("UPDATE tickets SET claimed_by=? WHERE id=?", msg.author.id, t["id"])
+        cog = self.bot.get_cog("Tickets")
+        no = cog.may_claim(msg.author.id, t)
+        if no:
+            return await msg.reply(no, mention_author=False)
         await self._done(msg)
-        await self.bot.get_cog("Tickets").refresh(t["id"])
+        await cog.claim(msg.author.id, t)
 
     async def c_unclaim(self, msg, t, rest):
+        if t["claimed_by"] != msg.author.id and not is_boss(msg.author.id):
+            return await msg.reply("This one isn't yours, so there is nothing to give back.", mention_author=False)
         db.run("UPDATE tickets SET claimed_by=NULL WHERE id=?", t["id"])
         await self._done(msg)
         await self.bot.get_cog("Tickets").refresh(t["id"])
@@ -150,7 +168,7 @@ class StaffCommands(commands.Cog):
 
     async def c_dev(self, msg, t, rest):
         from ..core import role_named
-        from .hq import devs, is_boss
+        from .hq import devs
         if not (is_boss(msg.author.id) or msg.author.id in devs()):
             return await msg.reply("Only for Kian and Dalz. Press **Send to QA** on the card.", mention_author=False)
         db.kv_set(f"ticket_dev:{t['id']}", True)
@@ -160,6 +178,9 @@ class StaffCommands(commands.Cog):
         await self.bot.get_cog("Tickets").refresh(t["id"])
 
     async def c_takeover(self, msg, t, rest):
+        no = self.bot.get_cog("Tickets").may_claim(msg.author.id, t)
+        if no:
+            return await msg.reply(no, mention_author=False)
         if t["status"] != "bot":
             return await msg.reply("The bot isn't on this one.", mention_author=False, delete_after=15)
         db.run("UPDATE tickets SET claimed_by=COALESCE(claimed_by, ?) WHERE id=?", msg.author.id, t["id"])
@@ -172,7 +193,6 @@ class StaffCommands(commands.Cog):
         if not text:
             names = ", ".join(f"`{k}`" for k in snippets)
             return await msg.reply(f"Saved answers: {names}\nUse `?r <name>`.", mention_author=False)
-        from ..missions import still_checked
         if still_checked(msg.author.id):
             return await msg.reply("Not yet. Type it yourself: your buddy reads it first.", mention_author=False)
         tickets = self.bot.get_cog("Tickets")
@@ -183,7 +203,8 @@ class StaffCommands(commands.Cog):
         await msg.reply(f"Sent: {text}" if ok else "Couldn't DM the member.", mention_author=False)
 
     async def c_history(self, msg, t, rest):
-        rows = db.q("SELECT * FROM tickets WHERE user_id=? AND status='closed' ORDER BY id DESC", t["user_id"])
+        rows = transcripts.readable(msg.author, db.q("SELECT * FROM tickets WHERE user_id=? AND status='closed' ORDER BY id DESC",
+                                                     t["user_id"]))
         if not rows:
             return await msg.reply("This is their first ticket.", mention_author=False)
         await msg.reply(f"{len(rows)} older ticket{'s' if len(rows) != 1 else ''}", view=transcripts.pick_list(rows), mention_author=False)

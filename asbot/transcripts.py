@@ -132,6 +132,12 @@ def search(text: str, limit: int = 15):
                 "ORDER BY t.id DESC LIMIT ?", like, like, like, limit)
 
 
+def readable(user, rows) -> list:
+    """Only the tickets this person may read. A private one leaves no trace in a list."""
+    from .cogs.tickets import may_read
+    return [r for r in rows if may_read(user, r)]
+
+
 def prune(keep_bytes: int = FILES_TOTAL) -> None:
     """Keep the volume under its 500 MB: drop the oldest tickets' files first (text stays)."""
     if not FILES.exists():
@@ -191,10 +197,8 @@ class Viewer(discord.ui.View):
 async def open_viewer(interaction: discord.Interaction, tid: int):
     from .cogs.tickets import may_read, summary_card, ticket   # avoid an import loop
     t = ticket(tid)
-    if not t or t["status"] != "closed":
+    if not t or t["status"] != "closed" or not may_read(interaction.user, t):       # (the same words, so nobody learns more)
         return await interaction.response.send_message("No closed ticket with that number.", ephemeral=True)
-    if not may_read(interaction.user, t):
-        return await interaction.response.send_message("You can't read this one.", ephemeral=True)
     v = Viewer(tid, summary_card(t))
     await interaction.response.send_message(embeds=v.body(), view=v, ephemeral=True)
 

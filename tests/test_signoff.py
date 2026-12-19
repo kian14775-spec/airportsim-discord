@@ -229,12 +229,12 @@ def test_the_card_signs_in_one_window():
     it = press(SENIOR, c)
     asyncio.run(c.open(it))
     v = it.response.edit_message.call_args.kwargs["view"]
-    assert ids(v) == [f"asbot:sig:ok:{a}", f"asbot:sig:no:{a}", f"asbot:sig:else:{a}"]
+    assert ids(v) == [f"asbot:sig:ok:{a}:{so.rev([so.get(a)])}", f"asbot:sig:no:{a}", f"asbot:sig:else:{a}"]
     w = words(v)
     assert "Cargo door won't close" in w and "closed it 3 times" in w and "1 more waits for you." in w
     assert len(w.split()) < 60, w
     it = press(SENIOR, c)
-    asyncio.run(c.press(it, "ok", a))
+    asyncio.run(c.press(it, "ok", a, so.rev([so.get(a)])))
     assert qa.signed_fix.await_args.args[1] == SENIOR
     v = it.response.edit_message.call_args.kwargs["view"]
     assert "Signed. Thank you." in words(v) and "Tug stuck" in words(v), "the next one is there at once"
@@ -259,8 +259,16 @@ def test_a_pack_is_signed_at_once():
     it = press(SENIOR, c)
     asyncio.run(c.open(it))
     v = it.response.edit_message.call_args.kwargs["view"]
-    assert ids(v) == [f"asbot:sig:all:{s[0]}", f"asbot:sig:else:{s[0]}", f"asbot:sigb:{s[0]}"] and "3 tested fixes" in words(v)
-    asyncio.run(c.press(press(SENIOR, c), "all", s[0]))
+    seen = so.rev([so.get(x) for x in s])
+    assert ids(v) == [f"asbot:sig:all:{s[0]}:{seen}", f"asbot:sig:else:{s[0]}", f"asbot:sigb:{s[0]}"] and "3 tested fixes" in words(v)
+    late = fix(ref="check:late", at=db.now() + 9)            # one more comes in while they read: they see it first
+    it = press(SENIOR, c)
+    asyncio.run(c.press(it, "all", s[0], seen))
+    v = it.response.edit_message.call_args.kwargs["view"]
+    assert qa.signed_fix.await_count == 0 and "Something changed" in words(v) and "4 tested fixes" in words(v)
+    so.drop("fix", "check:late")
+    assert so.get(late)["state"] == "gone"
+    asyncio.run(c.press(press(SENIOR, c), "all", s[0], seen))
     assert qa.signed_fix.await_count == 3 and so.waiting() == []
     assert desk.open.await_args.args[1] == "3 signed. Thank you."
 
