@@ -13,7 +13,6 @@ Table hq_missions (the old name stays, the database is full of it): one row per 
 """
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 

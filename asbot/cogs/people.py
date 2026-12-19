@@ -23,7 +23,7 @@ def go(*a, **k):
 
 
 def name(uid: int) -> str:
-    return names.who(uid, link=False)
+    return names.plain(uid)
 
 
 def short(text: str, n: int) -> str:
@@ -83,11 +83,11 @@ class SideModal(discord.ui.Modal, title="Your side"):
 class HeadModal(discord.ui.Modal, title="Pick a Head"):
     """Kian or Dalz picks, the other one signs."""
 
-    def __init__(self, team: str = ""):
+    def __init__(self, back: str = ""):
         super().__init__(timeout=900)
+        self.back = back                                   # "launch" = pressed on the launch card
         self.who = discord.ui.UserSelect(max_values=1)
-        self.team = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=n, value=t, default=t == team)
-                                                   for t, n in crew.NAMES.items()])
+        self.team = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=n, value=t) for t, n in crew.NAMES.items()])
         self.why = discord.ui.TextInput(required=False, max_length=300, placeholder="Calm, fair, and here every day")
         self.add_item(discord.ui.Label(text="Who?", component=self.who))
         self.add_item(discord.ui.Label(text="Which department?", component=self.team))
@@ -97,7 +97,7 @@ class HeadModal(discord.ui.Modal, title="Pick a Head"):
         await cards.wait(interaction)
         people, u = interaction.client.get_cog("People"), self.who.values[0]
         said = "Bots can't have a seat." if getattr(u, "bot", False) else people.ask_head(interaction.user.id, u.id, self.team.value, str(self.why))
-        await people.open(interaction, said)
+        await (interaction.client.get_cog("Launch") if self.back == "launch" else people).open(interaction, said)
 
 
 class PersonSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:ppl:pick"):

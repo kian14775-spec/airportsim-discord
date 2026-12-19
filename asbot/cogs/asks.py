@@ -6,7 +6,7 @@ import logging
 import discord
 from discord.ext import commands, tasks
 
-from .. import asks, cards, crew, db, names
+from .. import asks, cards, db, names
 from ..core import channel as channel_by_key, guarded
 from . import hq as hqmod
 
@@ -39,7 +39,7 @@ class AskButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:ask:
 
 class AskModal(discord.ui.Modal):
     def __init__(self, cog: "Asks", to: int):
-        super().__init__(title=f"Ask {names.who(to, link=False)}"[:45], timeout=1800)
+        super().__init__(title=f"Ask {names.plain(to)}"[:45], timeout=1800)
         self.cog, self.to = cog, to
         self.what = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=5, max_length=1200,
                                          placeholder="Like: a player wants a refund for a pass. What do I say?")
@@ -109,7 +109,7 @@ class Asks(commands.Cog):
         if people:
             parts.append(cards.divider())
         for p in people[:7]:
-            parts.append(cards.pick(f"**{names.who(p.id, link=False)}**\n{p.line}", AskButton("to", p.id)))
+            parts.append(cards.pick(f"**{names.plain(p.id)}**\n{p.line}", AskButton("to", p.id)))
         parts += [cards.divider(), cards.row(GoButton("desk", "-", label="Back")),
                   cards.small("Only the person you pick can read it. Is it about one of them? Pick someone else.")]
         return cards.CardView(cards.container(*parts), timeout=900)
@@ -118,7 +118,7 @@ class Asks(commands.Cog):
     def question(r) -> cards.CardView:
         link = discord.ui.Button(label="Open the link", url=r["link"]) if (r["link"] or "").startswith("https://") else None
         more = [link] if link else []
-        return cards.note(f"{names.who(r['from_id'], link=False)} asks you", quote(r["text"]), AskButton("answer", r["id"]), *more,
+        return cards.note(f"{names.plain(r['from_id'])} asks you", quote(r["text"]), AskButton("answer", r["id"]), *more,
                           small_line="Only you can read this. They get your answer as a DM.")
 
     @staticmethod
@@ -152,7 +152,7 @@ class Asks(commands.Cog):
                 return await cards.show(it, self.alarm(r) if r["state"] != "open" else cards.note(why))
             await self.redraw(r, skip=getattr(it.message, "id", 0))
             if r["from_id"] and r["from_id"] != it.user.id:
-                await self.dm(r["from_id"], cards.note(f"{names.who(it.user.id, link=False)} has it",
+                await self.dm(r["from_id"], cards.note(f"{names.plain(it.user.id)} has it",
                                                        "Help is here. Thank you for pressing the button."))
             return await cards.show(it, self.alarm(r))
         if act in ("more", "wait") and r["from_id"] == it.user.id:
@@ -168,7 +168,7 @@ class Asks(commands.Cog):
                                                        hqmod.hq_links("Try {#crew_room}, or write them yourself.")))
             ok = await self.deliver(asks.get(arg), [p.id])
             return await cards.show(it, cards.note(
-                f"Sent to {names.who(p.id, link=False)}" if ok else f"{names.who(p.id, link=False)} has DMs closed",
+                f"Sent to {names.plain(p.id)}" if ok else f"{names.plain(p.id)} has DMs closed",
                 "You get the answer as a DM." if ok else "Write them yourself, or ask in the staff chat."))
 
     # ---------------------------------------------------------------- doing it
@@ -189,7 +189,7 @@ class Asks(commands.Cog):
         if to == it.user.id or not any(p.id == to for p in asks.people(it.user.id)):
             return await self.desk(it, "You can't ask that person. Pick someone else.")
         aid = asks.add("ask", it.user.id, [to], text, link)
-        who = names.who(to, link=False)
+        who = names.plain(to)
         if not await self.deliver(asks.get(aid), [to]):
             asks.drop(aid)
             return await self.desk(it, f"{who} has DMs closed, so it didn't arrive. Pick someone else, or ask in the staff chat.")
@@ -202,7 +202,7 @@ class Asks(commands.Cog):
             return await cards.show(it, cards.note(why))
         r = asks.get(aid)
         sent = await self.dm(r["from_id"], cards.note(
-            f"{names.who(it.user.id, link=False)} answered", f"You asked:\n{quote(r['text'], 300)}\n\n{text.strip()}"))
+            f"{names.plain(it.user.id)} answered", f"You asked:\n{quote(r['text'], 300)}\n\n{text.strip()}"))
         await self.redraw(r, skip=getattr(it.message, "id", 0))
         await cards.show(it, cards.note("Answered. Thank you." if sent else "Saved, but their DMs are closed",
                                         quote(text) if sent else "Please write them yourself."))
@@ -237,7 +237,7 @@ class Asks(commands.Cog):
     async def redraw(self, r, skip: int = 0) -> None:
         """Everyone else's card says who has it, or that it is answered."""
         done = self.alarm(r) if r["kind"] == "sos" else cards.note(
-            "Answered already", f"{quote(r['text'], 300)}\n{names.who(r['by_id'], link=False)} answered." if r["by_id"] else "")
+            "Answered already", f"{quote(r['text'], 300)}\n{names.plain(r['by_id'])} answered." if r["by_id"] else "")
         for _uid, ch_id, msg_id in (m for m in asks.jl(r["msgs"]) if len(m) == 3):
             if msg_id == skip:
                 continue
@@ -271,14 +271,14 @@ class Asks(commands.Cog):
         for r in asks.late(now):
             asks.nudged(r["id"], now)
             p = asks.next_person(r, now)
-            last = names.who(asks.jl(r["to_ids"])[-1], link=False)
+            last = names.plain(asks.jl(r["to_ids"])[-1])
             if p is None:
                 await self.dm(r["from_id"], cards.note("No answer yet", hqmod.hq_links(
                     f"{quote(r['text'], 300)}\n{last} didn't answer. Try {{#crew_room}}.")))
                 continue
             await self.dm(r["from_id"], cards.note(
                 "No answer yet", f"{quote(r['text'], 300)}\n{last} didn't answer. Send it to "
-                f"**{names.who(p.id, link=False)}** too?", AskButton("more", r["id"]), AskButton("wait", r["id"])))
+                f"**{names.plain(p.id)}** too?", AskButton("more", r["id"]), AskButton("wait", r["id"])))
 
     @loop.before_loop
     async def _ready(self):

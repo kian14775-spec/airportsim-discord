@@ -19,6 +19,7 @@ the Head. Waiting for the player: a reminder after 24 hours, closed after 48.
 """
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import json
 import re
@@ -37,7 +38,7 @@ from .answers import STOPWORDS, AnswerModal, guess_keywords
 from .signoff import quote, short
 
 NOTE_PREFIX = "//"
-from ..ui import BAD as RED, BRAND as BLUE, GOOD as GREEN, QUIET as GREY, WAIT as AMBER
+from ..ui import BRAND as BLUE, GOOD as GREEN, QUIET as GREY, WAIT as AMBER
 WARN_AFTER = 24 * 3600
 CLOSE_AFTER = 48 * 3600
 CARD_FOOTER = "All you type here goes to the player. A line that starts with // is only for staff."
@@ -198,6 +199,14 @@ def eta_minutes() -> int:
     return max(1, round(sum(r["d"] for r in rows) / len(rows) / 60))
 
 
+def eta_text() -> str:
+    """ "about 15 minutes", "about 3 hours": how long the last answers took."""
+    m = eta_minutes()
+    if m < 90:
+        return f"about {m} minute{'' if m == 1 else 's'}"
+    return f"about {round(m / 60)} hours" if m < 36 * 60 else "a day or two"
+
+
 def state_of(t) -> str:
     """What is going on with this ticket, in a few words."""
     if t["status"] == "closed":
@@ -238,6 +247,7 @@ async def gather_profile(guild: discord.Guild, user: discord.abc.User, typed: st
         if not found and typed:
             hit = await roblox_user_by_name(typed)
             found, how = ((hit["id"], hit["name"], "typed, not verified") if hit else None), "typed, not verified"
+            p["typed"] = typed[:20]
         if found:
             rid, rname = found[0], found[1]
             info = await roblox_user(rid) or {}
@@ -265,6 +275,8 @@ def member_text(p: dict, past: int) -> str:
             lines.append(f"-# {r['rank']} in the group")
         if r.get("ban"):
             lines.append(f"**Banned in the game:** {r['ban']}")
+    elif p.get("typed"):
+        lines.append(f"Roblox: they typed **{discord.utils.escape_markdown(p['typed'])}**, the bot can't find it")
     else:
         lines.append("Roblox: not linked")
     lines.append(f"-# Discord account made <t:{p['created']}:R>")
@@ -666,7 +678,7 @@ def knows_roblox(interaction: discord.Interaction) -> bool:
 
 
 # topic -> (one more question, must they answer it?)
-EXTRA = {"purchase": ("Item name and when you bought it", False), "report": ("Their Roblox username", True),
+EXTRA = {"purchase": ("Item name and when you bought it", False), "report": ("Who is it? (Roblox or Discord name)", True),
          "bug": ("Where in the game it happens", False), "livery": ("Image ID or livery name (if you have one)", False),
          "staff": ("Who is it about?", False), "danger": ("Who is it about? (a name, if you know it)", False)}
 
@@ -774,13 +786,13 @@ class ApplyButton(discord.ui.Button):
 
 class SupportCard(cards.CardView):
     """#support: banner, steps, the topic menu, then appeals and applications. No coloured edge: when
-    the game has problems (`accent` set by news.render_status) the status line becomes a ⚠️ line."""
+    the game has problems (`accent` set by news.render_status) the status lines are as big as the rest."""
 
     def __init__(self, status_line: str = "", accent: int | None = None):
         problem = accent is not None
         status = None
         if status_line:
-            status = cards.text("⚠️ " + status_line.replace("\n", "\n⚠️ ")) if problem else cards.small(status_line)
+            status = cards.text(status_line) if problem else cards.small(status_line.replace("\n", "\n-# "))
         super().__init__(cards.container(
             cards.title("Support", "Stuck, found a bug, or missing a purchase? We'll sort it out."),
             status,
@@ -914,7 +926,7 @@ class Tickets(commands.Cog):
         if t["topic"] == "report" and ms.still_checked(uid):
             return await say(it, "Not yet", "Reports come after your first 3 tasks. A normal ticket is fine.")
         if t["claimed_by"] and t["claimed_by"] != uid and not (hqmod.is_boss(uid) or s and s.level >= crew.LEVEL["senior"]):
-            return await say(it, f"{names.who(t['claimed_by'], link=False)} has it already")
+            return await say(it, f"{names.plain(t['claimed_by'])} has it already")
         await cards.wait(it)
         db.run("UPDATE tickets SET claimed_by=? WHERE id=?", uid, t["id"])
         await self.refresh(t["id"])
@@ -1065,7 +1077,7 @@ class Tickets(commands.Cog):
         who = f"Player: {r['name']} (`{r['id']}`)\n" if r.get("id") else ""
         kind = "unban" if t["topic"] == "appeal" else "purchase"
         signoff.add(kind, f"ticket:{tid}", it.user.id, f"{topic_label(t['topic'])}, ticket {tid:04d}",
-                    f"{who}{quote(d.get('problem') or '-', 500)}\n**What {names.who(it.user.id, link=False)} says**\n{quote(words, 900)}",
+                    f"{who}{quote(d.get('problem') or '-', 500)}\n**What {names.plain(it.user.id)} says**\n{quote(words, 900)}",
                     team="support", link=self.url(t), extra={"tid": tid})
         db.run("UPDATE tickets SET claimed_by=COALESCE(claimed_by, ?) WHERE id=?", it.user.id, tid)
         await self.note(t, f"Handed in to Kian and Dalz:\n{quote(words, 900)}")
@@ -1358,6 +1370,16 @@ class Tickets(commands.Cog):
             return f"You already have ticket {t['id']:04d} open. Reply to the bot in your DMs."
         return None
 
+    def member_called(self, name: str) -> discord.Member | None:
+        """Somebody in the main server with exactly this Discord name (a mention or an id is fine too)."""
+        low = name.strip().lstrip("@").lower()
+        if self.guild is None or len(low) < 2:
+            return None
+        uid = re.fullmatch(r"<?@?!?(\d{15,20})>?", low)
+        if uid:
+            return self.guild.get_member(int(uid[1]))
+        return next((m for m in self.guild.members if not m.bot and m.name.lower() == low), None)
+
     async def open(self, interaction: discord.Interaction, topic_key: str, text: str, extra: str, username: str,
                    tried=()):
         user = interaction.user
@@ -1371,15 +1393,20 @@ class Tickets(commands.Cog):
         if not isinstance(inbox, discord.ForumChannel):
             return await interaction.followup.send("Support isn't set up yet. Try again later.", ephemeral=True)
         reported = None
-        if topic_key == "report":   # the reported player must exist, so staff never chase a typo
-            reported = await roblox_user_by_name(extra.strip()) if extra.strip() else None
-            if not reported:
+        if topic_key == "report":   # whoever it is must exist, so staff never chase a typo
+            said = extra.strip()
+            here = self.member_called(said)
+            reported = None if here is not None else await roblox_user_by_name(said) if said else None
+            if here is None and not reported:
                 return await interaction.followup.send(
-                    f"I couldn't find a Roblox player called **{extra.strip() or '?'}**. Check the spelling (their "
-                    "username, not the display name) and try again.", ephemeral=True)
-            others = [x for x in db.kv_get(f"reports_of:{reported['id']}", []) if ticket(x)]
-            extra = f"**About:** {reported['name']} (`{reported['id']}`)" + (
+                    f"I can't find **{discord.utils.escape_markdown(said) or '?'}** on Roblox or in this server. "
+                    "Check the spelling (the username, not the display name) and try again.", ephemeral=True)
+            about = {"id": here.id, "name": here.name} if here is not None else reported
+            others = [x for x in db.kv_get(f"reports_of:{about['id']}", []) if ticket(x)]
+            extra = (f"**About:** <@{here.id}> in Discord" if here is not None else
+                     f"**About:** {about['name']} (`{about['id']}`)") + (
                 f"\n**{len(others)}** other report{'s' if len(others) != 1 else ''} about this player" if others else "")
+            reported = about
         hcfg = cfg()["support"].get("helper", {})
         private = topic_key in PRIVATE
         found = None if private else faq.match(f"{text} {extra}")
@@ -1395,7 +1422,7 @@ class Tickets(commands.Cog):
                      "VALUES(?, ?, ?, ?, ?, ?)", user.id, topic_key, "bot" if helping else "open", now, now,
                      None if helping else now)
         label = topic_label(topic_key)
-        pos, eta = queue_position(tid), eta_minutes()
+        pos = queue_position(tid)
         if helping:
             db.kv_set(f"tbot:{tid}", {"shown": [first_id], "said": f"{text} {extra}", "tries": 1})
             first = (user.display_name or "there").split()[0]
@@ -1414,7 +1441,7 @@ class Tickets(commands.Cog):
         else:
             parts = [cards.title(f"{label}, ticket {tid:04d}", "Thanks, the team has your message."),
                      cards.divider(),
-                     cards.text(ui.kv(("Your place", f"#{pos} in line"), ("Usual first reply", f"~{eta} min"))),
+                     cards.text(f"You are number **{pos}** in line.\nWe usually answer in **{eta_text()}**."),
                      cards.section("What now?", "Reply right here to add details or screenshots. Everything you "
                                                 "send in this DM goes to the team, and their answers arrive here "
                                                 "too."),
@@ -1709,9 +1736,13 @@ class Tickets(commands.Cog):
                                                f"Member: <@{t['user_id']}>\n"
                                                f"Deleted by: {by.display_name if by else 'staff'}\n"
                                                "The chat was not stored.", kind="Tickets")
+        last = {"dev_fix": "You found a real problem, thank you. The developers have it now." +
+                           (" I'll tell you when it's fixed." if db.kv_get(f"ticket_qa:{t['id']}") else ""),
+                "duplicate": "We know this one already, and the developers have it. Thank you for telling us.",
+                "no_reply": "I didn't hear from you, so I closed it. Still stuck? Just open a new ticket."}
         await self.send_to_user(t, embed(f"Ticket {t['id']:04d} closed",
-                                         "Thanks for reaching out. How did we do?", colour=discord.Colour(GREY)),
-                                view=rating_view(t["id"]))
+                                         last.get(resolution, "Thanks for reaching out.") + "\nHow did we do?",
+                                         colour=discord.Colour(GREY)), view=rating_view(t["id"]))
         v = discord.ui.View(timeout=None)
         v.add_item(transcripts.ViewButton(t["id"]))
         d = card_data(t["id"])
@@ -1879,8 +1910,19 @@ class Tickets(commands.Cog):
         crew.work(uid, "report" if t["topic"] == "report" else "ticket", ref)
         await msg.add_reaction("🕐")
         if row is None:
-            await msg.reply("Your buddy looks at it first. Then the bot sends it.", mention_author=False)
+            said = await msg.reply("Your buddy looks at it first. Then the bot sends it.", mention_author=False)
+            db.kv_set(f"held_line:{tid}", said.id)
             await self.refresh(tid)
+
+    async def held_line(self, t, text: str) -> None:
+        """The bot's line under a held answer says what happened with it."""
+        mid = db.kv_get(f"held_line:{t['id']}")
+        thread = await self.fetch_thread(t["thread_id"]) if mid else None
+        if thread is not None:
+            try:
+                await thread.get_partial_message(int(mid)).edit(content=text, allowed_mentions=NONE)
+            except discord.HTTPException as e:
+                log.warning("ticket %s held line: %s", t["id"], e)
 
     async def send_held(self, info: dict) -> bool:
         """The buddy said yes: send exactly what they read."""
@@ -1904,7 +1946,9 @@ class Tickets(commands.Cog):
                 await src.add_reaction("✅")
             except discord.HTTPException:
                 continue
-        return await self.relay_staff(t, author, info.get("text") or "", files[:10], src=src)
+        ok = await self.relay_staff(t, author, info.get("text") or "", files[:10], src=src)
+        await self.held_line(t, "Sent to the player." if ok else "It didn't arrive. Their DMs are closed, or they left.")
+        return ok
 
     async def relay_staff(self, t, author: discord.Member, content: str, files, src=None) -> bool:
         e = embed(description=content[:4000] or "*(attachment)*", colour=discord.Colour(GREEN))

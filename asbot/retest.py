@@ -210,6 +210,14 @@ def free_for(uid: int, level: int) -> list:
             and (inside or where(p[1], p[0]) == "live game") and block(p[1], uid, level) is None]
 
 
+def why_nothing(uid: int, level: int) -> str:
+    """Why this person gets no fix to test right now."""
+    from . import crew
+    if not crew.in_test_game(uid) and any(where(i, c) == "test game" and block(i, uid, level) is None for c, i in waiting()):
+        return "These fixes are in the test game. Kian or Dalz let you in first. The bot asked them."
+    return "No fix waits for you right now. New ones show up by themselves."
+
+
 def take_pack(uid: int, level: int, only: int | None = None, session_id: int | None = None) -> list:
     """Hold the next pack (what they already hold comes first). The worst fix decides, the others are about the same
     part of the game and in the same place. `only` = just this one dev item. In a test session: its own list first."""

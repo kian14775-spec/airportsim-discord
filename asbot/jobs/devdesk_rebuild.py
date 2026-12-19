@@ -35,7 +35,6 @@ import hashlib
 import json
 import logging
 import os
-import time
 from collections import Counter
 from pathlib import Path
 
@@ -52,7 +51,7 @@ NONE = discord.AllowedMentions.none()
 FILES_PER_ITEM = 6             # pictures / clips copied under one dev item
 BODY = 3000                    # characters of a report the dev board keeps (devboard.edit)
 PAUSE = 0.4                    # seconds between entries
-OLD_WORK = 900                 # Miles for a vote are booked 15 min back: an award for fresh work signs a tester on duty
+
 RETRY = 60                     # seconds before the entries that failed get their second try
 MODES = ("open", "verify", "close", "add")
 LISTS = ("merge_dev", "qa", "also", "see_qa", "tickets", "see_tickets", "links", "files")
@@ -384,8 +383,6 @@ class Run:
                                  why=f"clean-up of 11 Dec: {dv.code(iid)}"):
                 self.notes.append(f"{qa.code(bid)} is **{qa.STATES[b['state']]}** already: left as it is.")
             else:
-                if state == "devs":
-                    self.pay(bid)                                # who reproduced it was right
                 await self.qc.refresh(bid)
                 self.n["qa"] += 1
             done.append(bid)

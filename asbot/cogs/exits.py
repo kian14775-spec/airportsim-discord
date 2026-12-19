@@ -7,7 +7,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import cards, crew, db, exits as ex, names, signoff
-from ..core import channel, guarded, log, main_guild_id, role
+from ..core import guarded, log, main_guild_id, role
 from . import hq as hqmod
 
 
@@ -113,7 +113,7 @@ class Exits(commands.Cog):
             return err
         r = ex.get(eid)
         if boss and boss != uid:
-            await self.dm(boss, cards.note(f"{names.who(uid, link=False)} leaves the team", f"Last day: {nice(r['last_day'])}."
+            await self.dm(boss, cards.note(f"{names.plain(uid)} leaves the team", f"Last day: {nice(r['last_day'])}."
                                            + (f"\nThey say: {r['reason']}" if r["reason"] else "")
                                            + f"\nA kind message from you would be nice: <@{uid}>"))
         await self.hq_log(f"Leaves the team: <@{uid}>, last day {r['last_day']}")
@@ -129,7 +129,7 @@ class Exits(commands.Cog):
             return err
         boss = self.boss_of(uid)
         if boss and boss != uid and p:
-            await self.dm(boss, cards.note("Good news", f"{names.who(uid, link=False)} stays."))
+            await self.dm(boss, cards.note("Good news", f"{names.plain(uid)} stays."))
         await self.hq_log(f"Stays after all: <@{uid}>")
         return "Good. You stay."
 
@@ -164,7 +164,7 @@ class Exits(commands.Cog):
             return await interaction.response.send_message(view=cards.note("Not this way", err), ephemeral=True)
         rid = ex.add_rejoin(uid, s.team, s.rank)
         rm = ex.last_removal(uid)
-        signoff.add("rejoin", f"rejoin:{rid}", uid, f"{names.who(uid, link=False)} was {ex.title(ex.get_rejoin(rid))}",
+        signoff.add("rejoin", f"rejoin:{rid}", uid, f"{names.plain(uid)} was {ex.title(ex.get_rejoin(rid))}",
                     f"They left <t:{int(rm['at'])}:R>. Yes = the same seat, no training again.", team=s.team,
                     first="boss" if s.rank in ("head", "ops") else None)
         await interaction.response.send_message(view=cards.note("Good to hear", "We asked the Head. The answer comes to you by DM."),
@@ -189,7 +189,7 @@ class Exits(commands.Cog):
         if not (s and s.status == "active" and s.rank == r["rank"]):
             return text
         ex.set_rejoin(r["id"], state="approved", by_id=by, decided=db.now())
-        return f"{names.who(uid, link=False)} is back."
+        return f"{names.plain(uid)} is back."
 
     async def back_rejoin(self, row, by: int, reason: str) -> str | None:
         r = ex.get_rejoin(int(row["ref"].split(":")[1]))

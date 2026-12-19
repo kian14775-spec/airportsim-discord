@@ -15,7 +15,7 @@ from __future__ import annotations
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, devboard as dv, names, opsart, qa, qasessions as qs, retest, signoff, staffprofile, ui
+from .. import cards, crew, db, devboard as dv, names, opsart, qa, retest, signoff, staffprofile
 from ..core import channel, guarded, log
 from .qa import hq_id, level
 
@@ -32,7 +32,7 @@ def board_view() -> cards.CardView:
     b = retest.board()
 
     def col(pairs):
-        return [opsart.DevCard(dv.code(i["id"]), i["title"], i["priority"]) for _c, i in pairs]
+        return [opsart.DevCard(dv.code(i["id"]), i["title"], 0) for _c, i in pairs]      # the bot picks the order
 
     n = len(b["wait"]) + len(b["now"])
     art = cards.art(ART, opsart.dev_board({"To test": col(b["wait"]), "Testing now": col(b["now"]),
@@ -53,10 +53,12 @@ def task_text(c, item, n: int = 0) -> str:
     lines = [f"**{num}{item['title'][:90]}**"]
     if c["state"] != "wait":
         return f"~~{num}{item['title'][:90]}~~\nHanded in: {RESULTS[c['result'] or 'pass'].lower()}."
-    what = dv.tester_text(item, 180)
-    if what:
-        lines.append("Was: " + " ".join(what.split()))
-    lines.append("Try: " + " ".join((item["test"] or "do what the report says, and see if it still goes wrong.").split())[:260])
+    what = dv.steps_text(item)
+    lines.append(what or "Do what the title says, and see if it still goes wrong.")
+    if item["test"]:
+        lines.append("**Try this:** " + " ".join(item["test"].split())[:260])
+    if item["device"]:
+        lines.append(f"-# It was on: {item['device']}")
     bad = retest.last_fail(item["id"])
     if bad is not None and bad["note"]:
         lines.append(f"-# Last time it was still broken: {bad['note'][:120]}")
@@ -72,14 +74,12 @@ def task_text(c, item, n: int = 0) -> str:
 def pack_view(uid: int, rows: list, notice: str = "", sid: int = 0) -> cards.CardView:
     """The pack a tester holds: up to 5 fixes, each with its own Hand in button."""
     if not rows:
-        return cards.CardView(cards.container(cards.title(
-            "Nothing to test", "No fix waits for you right now. New ones show up by themselves.")))
+        return cards.note("Nothing to test", retest.why_nothing(uid, level(uid)))
     c0, i0 = rows[0]
     left = sum(1 for c, _ in rows if c["state"] == "wait")
     where = retest.where(i0, c0)
-    intro = [f"All about **{dv.area_of(i0)}**." if len(rows) > 1 else f"About **{dv.area_of(i0)}**.",
-             f"Play the **{where}**" + (" (Kian or Dalz let you in)." if where == "test game" else "."),
-             "Try it twice, then press **Hand in**."]
+    intro = ["This was broken. Does it work now?" if len(rows) == 1 else "These were broken. Do they work now?",
+             f"Play the **{where}** and try {'it' if len(rows) == 1 else 'each one'} twice."]
     parts = [cards.small(notice) if notice else None,
              cards.title(f"Test {'this fix' if len(rows) == 1 else f'these {len(rows)} fixes'}", "\n".join(intro))]
     for n, (c, item) in enumerate(rows, 1):
@@ -231,7 +231,7 @@ class Retest(commands.Cog):
         if not retest.take_pack(uid, level(uid), only, sid or None):
             desk = self.bot.get_cog("Desk")
             if desk is not None and cards.in_place(it):
-                return await desk.open(it, "No fix waits for you right now.")
+                return await desk.open(it, retest.why_nothing(uid, level(uid)))
         self.mark()
         await self.show_pack(it, uid, notice, sid)
 

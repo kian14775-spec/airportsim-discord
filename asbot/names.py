@@ -68,6 +68,13 @@ def who(uid: int, link: bool = True) -> str:
     return f"[{name}]({URL.format(uid)})" if link and not LOOKS_LIKE_LINK.search(name) else f"**{name}**"
 
 
+def plain(uid: int) -> str:
+    """Only the name: for form titles, pictures, buttons, and sentences that make it bold themselves."""
+    m = _member(uid)
+    row = None if m else db.one("SELECT display FROM names WHERE id=?", uid)
+    return (m.display_name if m else row["display"] if row else "somebody who left").replace("*", "").replace("`", "").strip() or "somebody"
+
+
 def swap(text: str, limit: int | None = None) -> str:
     """Every <@id> in a card -> who(id). Falls back to plain names if links would run over `limit`."""
     out = MENTION.sub(lambda m: who(int(m[1])), text)

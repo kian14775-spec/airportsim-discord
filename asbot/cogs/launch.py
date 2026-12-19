@@ -104,7 +104,7 @@ class Launch(commands.Cog):
             btns.append(Press("Launch", self.ask_sure, discord.ButtonStyle.danger))
         btns += [Press("Read the message", self.show_message), Press("Every step", self.show_steps)]
         if any(not crew.heads_of(t, seats) for t in ln.settings()["seats"]):
-            btns.append(go("newhead", label="Pick a Head"))
+            btns.append(go("newhead", "launch", label="Pick a Head"))
         return cards.CardView(cards.container(*parts, cards.row(*btns)), timeout=900)
 
     async def open(self, it: discord.Interaction, notice: str = "") -> None:

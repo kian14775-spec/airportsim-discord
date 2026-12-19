@@ -65,7 +65,7 @@ class Quiet(commands.Cog):
         for uid in quiet.to_end(now):
             s = crew.get(uid)
             n = quiet.missed(uid, now)[1]
-            signoff.add("quiet", f"quiet:{uid}", 0, names.who(uid, link=False),
+            signoff.add("quiet", f"quiet:{uid}", 0, names.plain(uid),
                         f"They missed {n} of the last {quiet.OF_LAST} weeks.\nLast finished task: {self.last_task(uid)}.",
                         team=s.team, about=uid)
 
@@ -88,7 +88,7 @@ class Quiet(commands.Cog):
     async def ask_card(self, it: discord.Interaction, uid: int) -> None:
         if uid not in quiet.to_ask(it.user.id, db.now()):
             return await self.bot.get_cog("Desk").open(it, "Somebody asked them already.")
-        await cards.show(it, cards.note(f"Ask {names.who(uid, link=False)} how they are", hqmod.hq_links(
+        await cards.show(it, cards.note(f"Ask {names.plain(uid)} how they are", hqmod.hq_links(
             f"They missed 2 weeks in a row.\n1. Write <@{uid}> one kind message in {{#crew_room}}.\n"
             "2. Are they busy? Tell them about **I'm away**."), go("asked", uid, label="I asked", main=True), go("desk", label="Back"),
             small_line="Never ask why. They may tell you, they don't have to."))

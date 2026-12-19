@@ -132,6 +132,8 @@ def screen(uid: int, key: str, r) -> list:
     t = training.running(uid)
     buddy = t["buddy_id"] if t else None
     lines = [mentor.job(team, rank)]
+    if rank in ("senior", "head"):
+        lines += [f"- {x}" for x in mentor.powers(rank)]
     if rank == "trainee":
         lines.append(f"Your buddy is <@{buddy}>. Ask them anything." if buddy else "You get a buddy soon. The bot tells you who.")
     return [cards.title("You're in", f"**{title}**\n" + "\n".join(x for x in lines if x)),

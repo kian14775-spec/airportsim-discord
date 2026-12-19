@@ -14,7 +14,7 @@ import logging
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, faq, helpcenter as hc, hqguide, missions as ms, names, qa, signoff, training, ui
+from .. import cards, crew, db, faq, helpcenter as hc, hqguide, missions as ms, names, qa, signoff, training
 from ..core import channel, guarded, main_guild_id, switch
 from . import hq as hqmod
 
@@ -479,7 +479,7 @@ class Missions(commands.Cog):
         ok = False
         if r is not None and ch is not None:
             view = cards.CardView(cards.container(cards.title("What's new"), cards.text(r["proof"][:3500]),
-                                                  cards.small(f"Written by {names.who(r['claimed_by'], link=False)}")))
+                                                  cards.small(f"Written by {names.plain(r['claimed_by'])}")))
             try:
                 msg = await ch.send(view=view, allowed_mentions=NONE)
                 await self.crosspost(ch, msg)
@@ -504,6 +504,11 @@ class Missions(commands.Cog):
     async def back_reply(self, row, by: int, reason: str) -> str | None:
         info = signoff.data(row)
         link = row["link"]
+        tickets = self.bot.get_cog("Tickets")
+        from .tickets import ticket
+        t = ticket(int(info.get("tid") or 0))
+        if tickets is not None and t is not None:
+            await tickets.held_line(t, f"Not sent yet. {names.who(by)} says:\n{quote(reason)}\nWrite it again here.")
         await self.dm(row["maker"], view=cards.note(
             "Not yet", f"Your answer in **ticket {int(info.get('tid', 0)):04d}** is not sent.\n{quote(reason)}\n"
                        f"{names.who(by)} looked at it. Write it again in the ticket.",
@@ -576,7 +581,7 @@ class Missions(commands.Cog):
             except discord.HTTPException as e:
                 log.warning("media desk picture %s: %s", r["id"], e)
         try:
-            msg = await ch.send("\n".join(x for x in (r["proof"], f"-# By {names.who(r['claimed_by'], link=False)}", r["link"]) if x)[:2000],
+            msg = await ch.send("\n".join(x for x in (r["proof"], f"-# By {names.plain(r['claimed_by'])}", r["link"]) if x)[:2000],
                                 files=files, allowed_mentions=NONE)
         except discord.HTTPException as e:
             log.warning("socials post: %s", e)

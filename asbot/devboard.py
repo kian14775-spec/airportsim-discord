@@ -407,6 +407,17 @@ def tester_text(r, limit: int = 700) -> str:
     return text if len(text) <= limit else text[:limit - 3].rsplit(" ", 1)[0] + "..."
 
 
+SMALL_PRINT = re.compile(r"(QA-\d+$|(How bad|How often|Device|Area|What happened, step by step|Steps, what happened[^:]*):|"
+                         r"What the player said$|Problems in this report)", re.I)
+
+
+def steps_text(r, limit: int = 320, lines: int = 8) -> str:
+    """The same for a tester's card: only the steps and what goes wrong, none of the form's small print."""
+    out = [ln.rstrip() for ln in tester_text(r, 4000).splitlines() if not SMALL_PRINT.match(ln.replace("*", "").strip())]
+    text = "\n".join([ln for ln in out if ln.strip()][:lines])
+    return text if len(text) <= limit else text[:limit - 3].rsplit(" ", 1)[0] + "..."
+
+
 def brief(r, qa_line: str = "") -> str:
     """One item as plain text, ready to paste to whoever fixes it."""
     head = [code(r["id"]), KINDS[r["kind"]], f"P{r['priority']}", area_of(r)]

@@ -77,7 +77,7 @@ def line(team: str, rows: list | None = None, seats: dict | None = None) -> Line
         return Line(team, "waits", f"{len(rows) - left} of {len(rows)} are tested" if left else ASK[team])
     if team != "qa" and rows and has_people("qa", seats) and line("qa", rows, seats).state != "signed":
         return Line(team, "waits", "After the tests")
-    return Line(team, "waits", ASK[team] if rows else "Nothing to do yet")
+    return Line(team, "waits", ASK[team]) if rows else Line(team, "idle", "Nothing to do yet")
 
 
 def ask(team: str, rows: list | None = None) -> int:

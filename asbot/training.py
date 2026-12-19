@@ -16,12 +16,11 @@ from __future__ import annotations
 
 import json
 
-from . import crew, db
+from . import db
 
 PARTS = ("read", "watch", "solo", "steps", "quiz", "ready")
-WORDS = {"read": "Read the pages of your department", "watch": "Watch your buddy do {n} tasks",
-         "solo": "Do {n} tasks. Your buddy looks at each one", "steps": "Your department's {n} steps",
-         "quiz": "Pass the quiz", "ready": "Your buddy and your Head say: ready"}
+WORDS = {"read": "Read the pages", "watch": "Watched a task", "solo": "The first {n} tasks", "steps": "The last {n} steps",
+         "quiz": "The quiz", "ready": "Their buddy and their Head say yes"}
 COL = {"watch": "shadow", "solo": "solo"}
 SOLO = ("fix", "bug_real", "task", "reply", "answer", "news", "post", "partner")   # signed = one of the first 3 tasks
 
@@ -54,7 +53,7 @@ def tables() -> None:
 def settings() -> dict:
     from .core import cfg
     t = (cfg().get("hq") or {}).get("training") or {}
-    return {"days": 14, "extend_days": 7, "shadow": 2, "solo": 3, "buddy_max": 2, "buddy_quiet_days": 3, "more": 2, **t}
+    return {"days": 14, "extend_days": 7, "shadow": 1, "solo": 3, "buddy_max": 2, "buddy_quiet_days": 3, "more": 2, **t}
 
 
 def plan_of(r) -> dict:

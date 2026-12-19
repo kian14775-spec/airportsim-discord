@@ -18,7 +18,7 @@ from discord.ext import commands, tasks
 
 from .. import (cards, crew, db, exits, guide, handbook, idcard, missions, names, opsart, opsdata, records,
                 signoff)
-from ..core import cfg, guarded, http, is_staff, role as role_by_key, channel as channel_by_key
+from ..core import guarded, http, is_staff, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
@@ -320,7 +320,10 @@ class Desk(commands.Cog):
         if notice:
             parts.append(cards.text(notice))
         if first is None:
-            parts += [cards.title("All good", "Nothing waits for you."), cards.row(*self.side_buttons(uid))]
+            line = ("Your buddy looks at what you did. The next step shows up here." if guide.after_training(uid, now) else
+                    "Nothing waits for you. New things show up here by themselves.")
+            parts += [cards.title("All good", line), cards.row(GoButton("desk", label="Look again", main=True)), cards.divider(),
+                      cards.row(*self.side_buttons(uid))]
             return cards.CardView(cards.container(*parts), timeout=900)
         line = first.why + (f"\n-# About {first.minutes} minutes." if first.minutes else "")
         btns = [GoButton(first.act, first.arg, label=first.button, main=True)]
@@ -332,7 +335,9 @@ class Desk(commands.Cog):
         foot = []
         if n and n.done and first.act not in ("setup", "back"):
             foot.append("Your week is done. Everything from here is extra.")
-        if n and n.waits:
+        if guide.after_training(uid, now):
+            foot.append("Your training list is done. Your buddy and your Head look at it.")
+        elif n and n.waits:
             foot.append(f"{n.waits} of your tasks wait{'s' if n.waits == 1 else ''} for a signature.")
         if foot:
             parts.append(cards.small(" ".join(foot)))
@@ -616,7 +621,7 @@ class Desk(commands.Cog):
         r = db.one("SELECT * FROM hq_leave WHERE id=?", lid)
         s = crew.get(r["user_id"])
         days = crew.leave_check(r["start"], r["end_day"], r["start"])[1]
-        signoff.add("away", f"leave:{lid}", r["user_id"], f"{names.who(r['user_id'], link=False)}, {days} days",
+        signoff.add("away", f"leave:{lid}", r["user_id"], f"{names.plain(r['user_id'])}, {days} days",
                     f"From {nice(r['start'])} to {nice(r['end_day'])}", team=s.team if s else None)
 
     async def signed_away(self, row, by: int) -> str | None:
@@ -689,7 +694,7 @@ class Desk(commands.Cog):
     def name_of(self, uid: int) -> str:
         g = self.hq()
         m = g.get_member(uid) if g else None
-        return m.display_name if m else names.who(uid, link=False)
+        return m.display_name if m else names.plain(uid)
 
     @staticmethod
     def rank_of(uid: int) -> str:

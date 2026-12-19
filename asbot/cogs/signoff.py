@@ -78,6 +78,15 @@ class BackPick(discord.ui.DynamicItem[discord.ui.Select], template=r"asbot:sigb:
         await cog.press(interaction, "no", int(self.item.values[0]) if self.item.values else 0)
 
 
+EXAMPLE = {"update": "Like: the answer about refunds is old", "reply": "Like: ask which airport it was first",
+           "answer": "Like: the second line isn't true any more", "timeout": "Like: the message isn't a rule break",
+           "ban": "Like: a 7 day time-out is enough", "news": "Like: the ATR isn't in the game yet", "post": "Like: hide the buttons",
+           "partner": "Like: the last 10 posts have no real comments", "event": "Like: most players sleep at that time",
+           "warning": "Like: there is no proof in it", "step_two": "Like: one more test on a phone first",
+           "new_senior": "Like: read the notes of others a bit slower", "away": "Like: can it be two weeks shorter?",
+           "purchase": "Like: ask for the picture of My Transactions", "unban": "Like: the video shows it clearly"}
+
+
 class BackModal(discord.ui.Modal):
     """Sending something back needs one clear line, so the other person knows what to do."""
 
@@ -86,8 +95,7 @@ class BackModal(discord.ui.Modal):
         super().__init__(title=k.no[:45], timeout=900)
         self.cog, self.sid = cog, r["id"]
         self.why = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=5, max_length=400,
-                                        placeholder="Like: the answer about refunds is old" if r["kind"] == "update" else
-                                        "Like: which phone did you use? Add one line.")
+                                        placeholder=EXAMPLE.get(r["kind"], "Like: which phone did you use? Add one line."))
         self.add_item(discord.ui.Label(text=k.ask, description=k.hint, component=self.why))
         self.fake = None
         if r["kind"] in VOID_OK:
@@ -134,8 +142,10 @@ class Signing(commands.Cog):
         parts = [cards.small(notice) if notice else None]
         if len(rows) == 1:
             parts.append(cards.title(signoff.data(a).get("what") or k.what))
-            about = f"\nAbout {names.who(a['about'])}" if a["about"] and a["about"] != a["maker"] else ""
-            parts.append(cards.text(f"**{a['title']}**\nFrom {maker}{about}" + (f"\n{a['body']}" if a["body"] else "")))
+            known = [u for u in (a["maker"], a["about"]) if u and names.plain(u) in a["title"] + a["body"][:60]]
+            about = f"\nAbout {names.who(a['about'])}" if a["about"] and a["about"] not in (a["maker"], *known) else ""
+            parts.append(cards.text(f"**{a['title']}**" + ("" if not a["maker"] or a["maker"] in known else f"\nFrom {maker}") + about
+                                    + (f"\n{a['body']}" if a["body"] else "")))
             parts.append(cards.small(k.look) if k.look else None)
             btns = [SignButton("ok", a["id"])] + ([SignButton("no", a["id"])] if k.no else [])
             if a["kind"] not in ("paused", "look", "watch", "step", "ready", "update", "access", "trouble", "trouble_over"):

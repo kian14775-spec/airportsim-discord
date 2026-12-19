@@ -121,7 +121,7 @@ def parse_cases(text: str) -> list[dict]:
         bits = [b.strip() for b in ln.split("|")]
         if len(bits) >= 2 and bits[1]:
             bad = bits[0].lower().startswith("w")
-            out.append({"title": "A piece of work", "body": bits[1][:700], "right": "back" if bad else "sign",
+            out.append({"title": "", "body": bits[1][:700], "right": "back" if bad else "sign",
                         "why": (bits[2] if len(bits) > 2 and bits[2] else "It was right.")[:300]})
     return out
 
@@ -303,7 +303,7 @@ def load_file(text: str, by: int) -> list[str]:
                 {"q": str(q["q"]), "opts": [str(x) for x in q["opts"]], "a": int(q["a"])} for q in qz.get("questions") or []]}
         pen = (data.get("pen_test") or {}).get(team)
         if pen:
-            new["pen"] = {"cases": [{"title": "A piece of work", "body": str(c["work"]), "right": str(c["answer"]),
+            new["pen"] = {"cases": [{"title": "", "body": str(c["work"]), "right": str(c["answer"]),
                                      "why": str(c.get("why") or "")} for c in pen]}
         for key, v in new.items():
             err = teamset.put(team, key, v, by)

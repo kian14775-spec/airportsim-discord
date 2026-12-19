@@ -493,7 +493,7 @@ def tower_status(s: TowerState, sample: bool = False) -> bytes:
 class UpdateRow:
     name: str                           # "Quality Assurance"
     team: str
-    state: str                          # signed / notyet / waits / closed
+    state: str                          # signed / notyet / waits / idle (nothing on the list yet) / closed
     word: str                           # "Ready", "Not yet", "Waits"
     line: str                           # "6 of 9 are tested", "Signed by Velar"
 
@@ -529,7 +529,7 @@ def update_board(ready: int, rows: list[UpdateRow]) -> bytes:
 class DevCard:
     code: str
     title: str
-    priority: int
+    priority: int                       # 0 = not shown (testers don't need it, the bot picks the order)
 
 
 PRIO_COL = {1: RED, 2: ORANGE, 3: CYAN, 4: MUTED}
@@ -570,14 +570,15 @@ def dev_board(cols: dict[str, list[DevCard]], sample: bool = False, title: str =
         x = PAD + i * (cw + 14)
         items = cols.get(name, [])
         c.rect(x, y, cw, col_h, fill=PANEL, outline=LINE, r=16)
-        c.text(x + 18, y + 32, name.upper(), "label", 12, MUTED)
-        c.text(x + cw - 18, y + 32, str(len(items)), "num", 24, INK, anchor="rm")
+        c.text(x + 18, y + 32, c.fit(name, "num", 22, cw - 90), "num", 22, INK)
+        c.text(x + cw - 18, y + 32, str(len(items)), "num", 24, INK if items else MUTED, anchor="rm")
         cy = y + 62
         for it in items[:show]:
             c.rect(x + 12, cy, cw - 24, card_h, fill=PANEL2, r=10)
-            pc = PRIO_COL.get(it.priority, MUTED)
-            c.text(x + 26, cy + 22, it.code, "label", 11, MUTED)
-            c.chip(x + cw - 26 - (c.tw(f"P{it.priority}", "label", 11) + 22), cy + 22, f"P{it.priority}", pc, 11)
+            c.text(x + 26, cy + 22, it.code, "text", 16, MUTED)
+            if it.priority:
+                pc = PRIO_COL.get(it.priority, MUTED)
+                c.chip(x + cw - 26 - (c.tw(f"P{it.priority}", "label", 11) + 22), cy + 22, f"P{it.priority}", pc, 11)
             for j, ln in enumerate(wrap(c, it.title, "text", 19, cw - 52)):
                 c.text(x + 26, cy + 50 + j * 24, ln, "text", 19, INK)
             cy += card_h + 10

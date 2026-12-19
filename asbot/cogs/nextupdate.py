@@ -7,14 +7,14 @@ import logging
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, names, nextupdate as nu, opsart, signoff
+from .. import cards, crew, db, names, nextupdate as nu, opsart
 from ..core import channel, guarded, switch
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
 CARD = "next_update"
 SHOW = 12
-WORD = {"signed": "Ready", "notyet": "Not yet", "waits": "Waits", "closed": ""}
+WORD = {"signed": "Ready", "notyet": "Not yet", "waits": "Waits", "idle": "", "closed": ""}
 
 
 def go(*a, **k):
@@ -48,7 +48,7 @@ class NextUpdate(commands.Cog):
     def picture(rows: list, lines: list) -> bytes:
         def small(x) -> str:
             if x.by and x.state in ("signed", "notyet"):
-                return f"{'Signed by' if x.state == 'signed' else 'Asked'} {names.who(x.by, link=False)}"
+                return f"{'Signed by' if x.state == 'signed' else 'Asked'} {names.plain(x.by)}"
             return x.text
         return opsart.update_board(len(rows), [opsart.UpdateRow(crew.NAMES[x.team], x.team, x.state, WORD[x.state], small(x))
                                                for x in lines])

@@ -27,14 +27,11 @@ WEEK = {"active_days": 3, "chats": 15}
 LEAD_WEEK = {"active_days": 3}
 COUNTERS = {"active_days": "Days with a finished task", "chats": "Messages in the main server"}
 
-STEPS = {"qa": ["Do one full test round, all 10 points",
-                "Write one bug so clearly that your buddy can make it happen",
+STEPS = {"qa": ["Write one bug so clearly that your buddy can make it happen",
                 "Test one thing on a phone, or with someone who has one"],
-         "support": ["Answer 3 questions in the main chat", "Write one Help Center answer together with your buddy",
-                     "Answer 5 ideas, one friendly line each"],
-         "media": ["Write the patch notes of the last update in 5 lines", "Make one clip or picture",
-                   "Look at one real channel and say: yes or no, and why"]}
-DEFAULT_TRAINING = {"days": 14, "shadow": 2, "solo": 3, "steps": []}
+         "support": ["Write one Help Center answer together with your buddy", "Answer 3 ideas, one friendly line each"],
+         "media": ["Write the patch notes of the last update in 5 lines", "Make one clip or picture"]}
+DEFAULT_TRAINING = {"days": 14, "shadow": 1, "solo": 3, "steps": []}
 MAX_STEPS, MAX_QUESTIONS, CHAPTER_WORDS, WELCOME_WORDS = 8, 10, 120, 25
 
 SCHEMA = """

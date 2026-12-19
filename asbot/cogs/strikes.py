@@ -107,9 +107,14 @@ async def warn(interaction: discord.Interaction, member: discord.Member, reason:
     seat = crew.get(member.id)
     if why is None and (member.bot or is_staff(member) or (seat is not None and seat.status == "active")):
         why = "You can't warn a bot or somebody on staff. Press **Ask for help** on your desk."
-    if why is None and not hqmod.is_boss(uid) and any(
-            r["by_id"] == uid and db.now() - r["created"] < AGAIN_HOURS * 3600 for r in active(member.id)):
-        why = "You warned them today already. Let somebody else look at it."
+    mine = sum(1 for r in active(member.id) if r["by_id"] == uid and db.now() - r["created"] < AGAIN_HOURS * 3600)
+    if why is None and not hqmod.is_boss(uid) and mine:
+        if member.is_timed_out():
+            why = "They can't chat right now already."
+        elif not now:
+            why = "You warned them today already. It goes on right now? Press **Warn** again and pick **1 hour now**."
+        elif mine > 1:
+            why = "You stopped them today already. Let somebody else look at it."
     if why:
         return await cards.show(interaction, cards.note("Not this time", why))
     await cards.wait(interaction)        # first: a slow time-out + DM must not look like a failure (= a second warning)

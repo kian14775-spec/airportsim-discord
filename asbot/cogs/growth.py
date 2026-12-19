@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 
 from .. import cards, crew, db, growth as gr, handbook, hqguide, names, signoff, training as tr
 from ..core import guarded, switch
+from ..guide import short
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
@@ -25,13 +26,15 @@ def go(*a, **k):
 
 
 def name(uid: int) -> str:
-    return names.who(uid, link=False)
+    return names.plain(uid)
 
 
 def read_pages(team: str) -> list[int]:
-    """What a new Trainee reads: the one rule, the pages of their department, and how to stay safe."""
+    """What a new Trainee reads before the first task (`first: true` in config/handbook.yaml): the one rule, the pages of
+    their department, and how to stay safe. The other pages are there when they need them."""
+    chs = handbook.chapters()
     out = [handbook.index("two_names"), *handbook.of_book(team), handbook.index("stay_safe")]
-    return [i for i in out if i is not None]
+    return [i for i in out if i is not None and chs[i].get("first")]
 
 
 class StepModal(discord.ui.Modal, title="I did it"):
@@ -261,7 +264,8 @@ class Growth(commands.Cog):
         r = tr.running(uid)
         if not tr.ready_to_ask(r):
             return
-        signoff.add("ready", f"ready:{uid}", uid, name(uid), "\n".join(tr.lines(r)[:-1]), team=r["team"], buddy=r["buddy_id"])
+        signoff.add("ready", f"ready:{uid}", uid, f"{name(uid)} finished the whole list", "\n".join(tr.lines(r)[:-1]), team=r["team"],
+                    buddy=r["buddy_id"])
 
     async def signed_ready(self, row, by: int) -> str | None:
         uid = row["maker"]
@@ -269,7 +273,7 @@ class Growth(commands.Cog):
         if r is None:
             return "Their training is over already."
         tr.mark_ready(uid, by)
-        signoff.add("step_two", f"step_two:{uid}", by, name(uid), f"{name(by)} says: ready.\n" + "\n".join(tr.lines(tr.get(uid))[:-1]),
+        signoff.add("step_two", f"step_two:{uid}", by, name(uid), f"{name(by)} is their buddy and says: ready.\n" + "\n".join(tr.lines(tr.get(uid))[:-1]),
                     team=r["team"], about=uid)
         return "Thank you. Now their Head signs it too."
 
@@ -390,7 +394,7 @@ class Growth(commands.Cog):
     def case_view(t: dict, i: int) -> cards.CardView:
         c = t["cases"][i]
         return cards.CardView(cards.container(
-            cards.title("Would you sign this?", c["title"]), cards.text(c["body"]),
+            cards.title("Would you sign this?", c["title"] or None), cards.text(c["body"]),
             cards.row(go("pen", f"{i}s", label="Sign"), go("pen", f"{i}b", label="Send back")),
             cards.small(f"Case {i + 1} of {len(t['cases'])}")), timeout=900)
 
@@ -400,7 +404,8 @@ class Growth(commands.Cog):
         rows = []
         for c, a in zip(t["cases"], t["answers"]):
             if c["right"] != a:
-                rows.append(cards.text(f"**{c['title']}**\n" + ("This one had to go back: " if c["right"] == gr.BACK else "This one was fine: ")
+                head = c["title"] or short(c["body"], 160)
+                rows.append(cards.text(f"**{head}**\n" + ("This one had to go back: " if c["right"] == gr.BACK else "This one was fine: ")
                                        + c["why"]))
         head = f"You found {found} of {bad} wrong ones." + (f" And you sent back {over} good ones." if over > 1 else "")
         return cards.CardView(cards.container(

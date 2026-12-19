@@ -74,7 +74,7 @@ def card_view(r) -> cards.CardView:
     hint = HINT[st].format(cant=len(nor), when=when, orig=qa.code(r["dup_of"]) if r["dup_of"] else "another bug",
                            note=r["note"] or "")
     small = [f"Happens for {people(rep)}" if rep else "", f"Not for {people(nor)}" if nor else "",
-             f"How bad: {qa.SEVERITY[r['severity']]}" if r["severity"] else ""]
+             qa.how_bad(r["severity"])]
     parts = [cards.title(f"{qa.code(r['id'])} {r['title']}", hint)]
     if any(small):
         parts.append(cards.small("\n-# ".join(x for x in small if x)))
@@ -245,8 +245,7 @@ class LogModal(discord.ui.Modal, title="Report a bug"):
                                          placeholder="Cargo door won't close at La Palma stand 4")
         self.steps = discord.ui.TextInput(
             label="The steps, and what you saw", style=discord.TextStyle.paragraph, min_length=15,
-            max_length=1500, placeholder="1. Land the A320 at La Palma\n2. Open the cargo door at stand 4\n"
-                                         "Happened: it won't close\nShould: it closes when I press Close")
+            max_length=1500, placeholder="1. Land at La Palma\n2. Open the cargo door\nIt won't close. It should close.")
         self.device = discord.ui.Select(options=[discord.SelectOption(label=d) for d in DEVICES])
         self.often = discord.ui.Select(options=[discord.SelectOption(label=o) for o in HOW_OFTEN])
         self.proof = discord.ui.FileUpload(required=False, max_values=3)
@@ -369,7 +368,7 @@ class QA(commands.Cog):
             await self.confirm(bid, 1, user)            # the game breaks: the developers get it at once
         link = f"https://discord.com/channels/{hq_id()}/{r['thread_id']}" if r["thread_id"] else None
         signoff.add("bug_real", f"bug:{bid}", uid, f"{qa.code(bid)} {r['title']}",
-                    f"How bad: {qa.SEVERITY[sev]}\n> {note}", team="qa", link=link, skip=qa.jl(r["reporters"]),
+                    f"{qa.how_bad(sev)}\n> {note}", team="qa", link=link, skip=qa.jl(r["reporters"]),
                     extra={"bug": bid, "sev": sev, "work": [f"qa:{bid}:vote:{uid}"], "task": f"qa:{bid}:vote:{uid}"})
         return "Saved. It's a 1, so the developers have it already." if sev == 1 else "Saved. A Senior signs it now."
 
@@ -501,7 +500,7 @@ class QA(commands.Cog):
         kind = "exploit" if sev == 1 and qa.is_exploit(r) else "bug"
         th = f"https://discord.com/channels/{hq_id()}/{r['thread_id']}" if r["thread_id"] else None
         reps = qa.jl(r["reporters"])
-        item, merged = await dd.new_item(kind, r["title"], f"{qa.code(bid)}\nHow bad: {qa.SEVERITY[sev]}\n{r['body'][:1500]}",
+        item, merged = await dd.new_item(kind, r["title"], f"{qa.code(bid)}\n{qa.how_bad(sev)}\n{r['body'][:1500]}",
                                          by=by.id, priority=sev, reporter=reps[0] if reps else None, link=th,
                                          public=r["source"] == "ticket")
         have = dv.jl(item["reporters"])
@@ -567,7 +566,9 @@ class QA(commands.Cog):
         bid, text = await self.from_ticket(t, said, "", it.user, files=files, player=player)
         if bid is None:
             return await say("Not sent", text)
-        await say("QA has it", text)
+        from .tickets import TicketButton
+        await cards.show(it, cards.note("QA has it", f"{text}\nYou can close the ticket now. Pick **It needs a fix in the game**.",
+                                        TicketButton("close", tid)))
         if isinstance(it.channel, discord.Thread):
             try:
                 await it.channel.send(f"{it.user.mention} sent it to QA. {text}", allowed_mentions=NONE)

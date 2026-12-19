@@ -2,11 +2,11 @@
 
 Nobody has to know how staff works. The bot looks at who you are and what waits, and shows one thing to do. You do it,
 and it shows the next. This is the order:
-    1  you are paused: write your side             6  something you started
-    2  your setup isn't finished                   7  other things that wait for your name
-    3  you are away: I'm back                      8  Trainee: the next step of your training
-    4  a player waits for your name                9  Senior and Head: your Trainee, forms to read, people
-    5  something of yours was sent back           10  the best task of your department, then the others
+    1  you are paused: write your side             6  something of yours was sent back, or you started it
+    2  your setup isn't finished                   7  Trainee: the next step of your training
+    3  you are away: I'm back                      8  Senior and Head: your Trainee, forms to read, people
+    4  a player waits: for your name, your answer  9  the best task of your department, then the others
+    5  somebody on staff waits for your name
 Nothing left = "All good". `steps()` gives them all, the first one is the next step, the rest is under **Something else**.
 """
 from __future__ import annotations
@@ -56,17 +56,27 @@ def _sign(uid: int, now: float, player: bool) -> list[Step]:
     n = len(rows)
     what = signoff.data(first[0]).get("what") or k.what
     title = f"Sign {n} things" if n > 1 else f"Sign: {what[:1].lower()}{what[1:]}" if k.yes == "Sign" and not what.endswith("?") else what
-    one = first[0]["title"] + (f", from {names.who(first[0]['maker'])}." if first[0]["maker"] else ".")
-    why = ("A player waits for this. " if waits else "") + (f"First: {short(one)}" if n > 1 else short(one))
+    who = names.plain(first[0]["maker"]) if first[0]["maker"] else ""
+    one = first[0]["title"].rstrip(".") + (f", from {who}." if who and who not in first[0]["title"] else ".")
+    why = ("A player waits for this. " if waits else "") + (f"First: {k.what[:1].lower()}{k.what[1:]}. {short(one)}" if n > 1 else short(one))
     return [Step("sign", title, why, "sign")]
 
 
 def _again(uid: int) -> list[Step]:
     out = []
     for r in signoff.came_back(uid):
-        why = f"{names.who(r['signer'])} says: {short(r['reason'], 140)}" if r["reason"] else "It came back to you."
+        why = f"{names.plain(r['signer'])} says: {short(r['reason'], 140)}" if r["reason"] else "It came back to you."
         out.append(Step("again", f"Do it again: {short(r['title'], 60)}", why, "again", str(r["id"])))
     return out
+
+
+def _tickets(uid: int) -> list[Step]:
+    """A ticket this person has, and the player wrote last."""
+    s = crew.get(uid)
+    if not s or s.team != "support":
+        return []
+    return [Step("ticket", f"Ticket {t['id']:04d}", "The player waits for your answer.", "ticket", str(t["id"]), "Go on")
+            for t in missions.my_tickets(uid)[:1]]
 
 
 def _held(uid: int) -> list[Step]:
@@ -81,10 +91,6 @@ def _held(uid: int) -> list[Step]:
                             "Go on"))
     for r in missions.held(uid):
         out.append(Step(r["kind"], r["title"], "You started this one.", "hold", str(r["id"]), "Go on"))
-    if s and s.team == "support":
-        for t in missions.my_tickets(uid)[:1]:
-            out.append(Step("ticket", f"Ticket {t['id']:04d}", "The player waits for your answer.", "ticket", str(t["id"]),
-                            "Go on"))
     return out
 
 
@@ -140,12 +146,12 @@ def _people(uid: int, now: float) -> list[Step]:
                                "One press. They all get a kind message.")}[what]
         out.append(Step("decide", title, why, "decide", str(rid), minutes=5 * n if what == "answers" else 1))
     for who in quiet.to_ask(uid, now):
-        out.append(Step("ask", f"Ask {names.who(who, link=False)} how they are",
+        out.append(Step("ask", f"Ask {names.plain(who)} how they are",
                         "They missed 2 weeks. One kind message is enough.", "ask", str(who)))
     for r in training.trainees_of(uid):
         nxt = training.next_part(r)
         if nxt and nxt[0] == "watch" and not db.kv_get(f"buddy_said:{uid}:{r['user_id']}:{nxt[1]}"):
-            out.append(Step("show", f"Show {names.who(r['user_id'], link=False)} a task",
+            out.append(Step("show", f"Show {names.plain(r['user_id'])} a task",
                             "You are their buddy. They watch you do one, so they can do it too.", "show", str(r["user_id"])))
     return out
 
@@ -194,12 +200,10 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
     if active and crew.on_leave_now(uid, day(now)):
         return [Step("back", "Enjoy your time off", "Nothing waits for you. Back early? Press **I'm back**.", "back",
                      button="I'm back")]
-    out = _sign(uid, now, True)
+    out = _sign(uid, now, True) + (_tickets(uid) if active else [])
+    out += _sign(uid, now, False)                  # (nothing when the first one is for a player: that card has them all)
     if active:
-        out += _again(uid) + _held(uid)
-    out += _sign(uid, now, False) if not out or out[0].key != "sign" else []
-    if active:
-        out += _training(uid, now)
+        out += _again(uid) + _held(uid) + _training(uid, now)
     out += _people(uid, now)
     if active:
         out += _senior(uid, now)

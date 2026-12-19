@@ -177,7 +177,7 @@ class Events(commands.Cog):
         if start < discord.utils.utcnow() + dt.timedelta(minutes=1):
             return None, "The start is over already. Plan it again with a new time."
         end = start + dt.timedelta(minutes=p["mins"])
-        host = names.who(host_id, link=False)
+        host = names.plain(host_id)
         link = cfg()["game"].get("link", "")
         cover = BANNERS / f"{s.get('banner', 'welcome')}.png"
         try:

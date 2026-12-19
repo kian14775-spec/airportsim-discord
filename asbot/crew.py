@@ -325,7 +325,7 @@ def unwork(ref: str, gone: bool = False) -> None:
 # one finished task, for "20 finished tasks" on the way to Senior. Signing and seats are no tasks of your own.
 TASKS = {"fix_pack", "prove", "bug_report", "new_thing", "round", "session",          # Quality Assurance
          "ticket", "questions", "ideas", "report", "check", "write",                  # Player Support
-         "news", "clip", "shot", "livery", "creator",                                 # Media & Communications
+         "news", "clip", "shot", "livery", "creator", "event",                        # Media & Communications
          "left_qa", "left_support", "left_media"}                                     # what an update went out without
 # Everything else in hq_work (signing, helping a Trainee, reading a form, training) is work for the week, but no task.
 

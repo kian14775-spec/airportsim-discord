@@ -163,24 +163,20 @@ class News(commands.Cog):
         await self.render_status()
 
     async def render_status(self):
-        """One card in #support: a one-line game status, known issues if any, then how to get help."""
+        """One card in #support: how the game is, known issues if any, then how to get help."""
         from .. import cards
         from .tickets import SupportCard
         s = status()
         name, colour = STATES.get(s["state"], STATES["ok"])
-        bits = [f"Game: **{name}**"]
-        if self.players is not None:
-            bits.append(f"{self.players:,} playing")
-        from .tickets import eta_minutes
-        on = len(crew.signed_on())
-        if on:
-            bits.append(f"{on} staff here now")
-        bits.append(f"usual reply ~{eta_minutes()} min")
-        bits.append(f"next update: {s.get('next_update') or 'not announced'}")
-        body = "  ·  ".join(bits)
+        from .tickets import eta_text
+        lines = [f"Game: **{name}**" + (f", {self.players:,} playing" if self.players is not None else "")]
         issues = all_issues()
         if issues:
-            body += "\nKnown issues: " + " · ".join(issues)
+            lines.append("We are fixing: " + ", ".join(issues))
+        lines.append(f"We usually answer in {eta_text()}.")
+        if s.get("next_update"):
+            lines.append(f"Next update: {s['next_update']}")
+        body = "\n".join(lines)
         accent = None if s["state"] == "ok" else colour   # grey when all is fine, colour only for problems
         await cards.post_card("support", channel(self.guild, "support"), SupportCard(body, accent),
                               banners=("support",))

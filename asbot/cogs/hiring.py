@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, hiring as hr, names, ui
+from .. import cards, crew, db, hiring as hr, names
 from ..core import cfg, channel, guarded, log, main_guild_id, role
 from ..paths import DATA
 from . import hq as hqmod
@@ -690,7 +690,7 @@ class Hiring(commands.Cog):
         t = hr.tryout(a["id"])
         s, n = hr.score(a["id"])
         head = [cards.small(notice) if notice else None,
-                cards.title(names.who(a["user_id"], link=False), f"Try-out for **{hr.name(r['team'])}**"
+                cards.title(names.plain(a["user_id"]), f"Try-out for **{hr.name(r['team'])}**"
                             + (f"\nTheir form: {s:.1f} of 2" if s is not None else ""))]
         files, parts = [], []
         btns = [go("yes", str(a["id"]), label="Hire", main=True), go("nope", str(a["id"]), label="Not this time")]
@@ -809,7 +809,7 @@ class Hiring(commands.Cog):
         self.forget_picture(aid)
         crew.work(actor.id, "hiring_decide", f"hiredecide:{aid}")
         await self.hq_log(f"Hired: <@{uid}> as {crew.title(r['team'], 'trainee')} by <@{actor.id}>")
-        return f"Hired: {names.who(uid, link=False)}. The bot takes it from here."
+        return f"Hired: {names.plain(uid)}. The bot takes it from here."
 
     async def decline(self, actor: discord.abc.User, aid: int, note: str | None, quiet: bool = False) -> str | bool:
         a = hr.get_app(aid)

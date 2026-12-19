@@ -56,6 +56,11 @@ def tables() -> None:
         _ready = True
 
 
+def how_bad(sev) -> str:
+    """"How bad: 2, a big thing doesn't work" (empty when nobody said it)."""
+    return "How bad: " + SEVERITY[int(sev)].replace(": ", ", ", 1) if sev else ""
+
+
 def settings() -> dict:
     from .core import cfg
     return {"repro_needed": 1, "cant_limit": 2, "needs_info_days": 7,

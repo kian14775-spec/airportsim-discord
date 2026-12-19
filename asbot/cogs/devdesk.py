@@ -67,7 +67,7 @@ def what_line(r) -> str:
 
 
 def state_line(r) -> str:
-    who = f", {dev_name(r['owner'])} has it" if r["owner"] else ", nobody has it yet"
+    who = f", {dev_name(r['owner'])} has it" if r["owner"] else "" if r["status"] == "ready" else ", nobody has it yet"
     return f"**{dv.STATUSES[r['status']]}**" + (who if r["status"] in dv.OPEN else "")
 
 
