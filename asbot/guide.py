@@ -256,10 +256,23 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
     return out
 
 
-def after_training(uid: int, now: float | None = None) -> bool:
+def after_training(uid: int) -> bool:
     """A Trainee whose whole list is handed in: the buddy and the Head are next, not they."""
     r = training.running(uid)
     return r is not None and training.next_part(r) is None
+
+
+def nothing_now(uid: int, now: float | None = None) -> tuple[str, str]:
+    """The empty desk: what comes next, and when. Never "nothing" to somebody who still has steps to do."""
+    now = now or db.now()
+    if after_training(uid):
+        return "All good", ("Your buddy says you are ready. Now your Head signs it." if training.status(training.get(uid))["ready"] else
+                            "Your buddy looks at what you did. The next step shows up here.")
+    s = crew.get(uid)
+    if s and s.status == "active" and s.team:
+        tomorrow = int((now // 86400 + 1) * 86400)               # the everyday tasks come back at midnight UTC
+        return "That's it for today", f"Your next task is here <t:{tomorrow}:R>. New work shows up by itself."
+    return "All good", "Nothing waits for you. New things show up here by themselves."
 
 
 # ---------------------------------------------------------------- the small lines under it

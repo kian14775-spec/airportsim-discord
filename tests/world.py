@@ -1314,6 +1314,49 @@ class Person:
         return bool(m and ch and ch.permissions_for(m).view_channel and ch.permissions_for(m).send_messages)
 
     # ---- what they do
+    SIDE = ("Ask for help", "More", "Emergency", "Back", "Not now", "Something else", "Later")
+
+    async def next(self, times: int = 1) -> "Person":
+        """Press the main button, again and again: what somebody does who reads nothing. Stops at a form."""
+        for _ in range(times):
+            main = [b["label"] for b in buttons(self.msg) if b.get("style") != 5 and b.get("label") not in self.SIDE]
+            if not main or self.form:
+                break
+            await self.press(main[0])
+        return self
+
+    async def desk(self, times: int = 0) -> "Person":
+        """My Desk, and then the main button `times` times."""
+        await self.command("desk")
+        return await self.next(times)
+
+    async def answer(self, text: str = "Palanga, two flights on my phone, all fine.") -> "Person":
+        """Fill in the open form fast: the first choice everywhere, `text` in every empty line, a picture where one must be."""
+        out = []
+        for p in self.form["components"]:
+            c = p.get("component") or (p.get("components") or [{"type": 0}])[0]
+            if c["type"] == 4:
+                out.append(c.get("value") or text[:c.get("max_length") or 4000].ljust(c.get("min_length") or 0, "."))
+            elif c["type"] in (3, 21):
+                out.append(None if any(o.get("default") for o in c["options"]) else c["options"][0]["label"])
+            elif c["type"] in (19, 23):
+                out.append(True if c["type"] == 23 else ["a.png"] if c.get("required", True) else None)
+            elif p["type"] in (1, 18):
+                out.append(None)
+        return await self.fill(*out)
+
+    async def turn(self, deep: int = 4) -> "Person":
+        """One go of somebody who reads nothing: My Desk, the main button until a form is open, and fill it in."""
+        await self.desk()
+        for _ in range(deep):
+            before = self.card
+            await self.next()
+            if self.form:
+                return await self.answer()
+            if self.card == before:
+                break
+        return self
+
     def _raw(self, gid: int | None) -> dict:
         d = self.w.d
         if gid is None:
@@ -1780,6 +1823,7 @@ class World:
                 planner.mark(p["id"], ["before this test"])
         if launched and not again:
             db.kv_set("hq:launched", self.now)
+            db.kv_set("qa_import_v3", 1)                  # the old QA server was copied long ago
         await bot.setup_hook()
         self.seen.clear()
         return self
@@ -1989,12 +2033,24 @@ class Web:
         pass
 
 
+def sample() -> str:
+    """Made-up try-outs, quizzes and cases (the real ones are not in this repository)."""
+    return (ROOT / "tests" / "sample_questions.yaml").read_text(encoding="utf-8")
+
+
+def before_the_launch(story):
+    """This story starts in the days before the launch."""
+    story.launched = False
+    return story
+
+
 def play(story) -> None:
     """Run one story (an async function that gets a started world) and check nothing went wrong in it."""
     async def run():
         w = World()
-        await w.start()
+        await w.start(launched=getattr(story, "launched", True))
         await w.online()
+        w.clean()
         try:
             await story(w)
             w.clean()
@@ -2004,11 +2060,28 @@ def play(story) -> None:
 
 
 def play_all(names: dict) -> None:
-    """Every test_ function of a file; one that takes an argument is a story in a fresh world."""
+    """Every test_ function of a file. One that takes an argument is a story in a fresh world, and each story runs in its own
+    process: nothing is left over from the one before. `python tests/test_x.py test_one` plays only that one."""
     import inspect
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
     only = sys.argv[1:]
-    for name, fn in list(names.items()):
-        if not name.startswith("test_") or (only and name not in only):
-            continue
-        play(fn) if inspect.signature(fn).parameters else fn()
-        print("ok", name)
+    mine = [n for n, fn in names.items() if n.startswith("test_") and callable(fn) and (not only or n in only)]
+    stories = [n for n in mine if inspect.signature(names[n]).parameters]
+    for n in mine:
+        if n not in stories or len(stories) == 1:
+            play(names[n]) if n in stories else names[n]()
+            print("ok", n, flush=True)
+    if len(stories) < 2:
+        return
+    env = {k: v for k, v in os.environ.items() if k != "ASBOT_DATA"} | {"PYTHONIOENCODING": "utf-8"}
+
+    def one(n: str):
+        return n, subprocess.run([sys.executable, names["__file__"], n], capture_output=True, encoding="utf-8", env=env)
+    bad = []
+    with ThreadPoolExecutor(4) as pool:
+        for n, r in pool.map(one, stories):
+            print(r.stdout.strip() if not r.returncode else f"FAIL {n}\n{r.stdout[-1500:]}{r.stderr[-2500:]}", flush=True)
+            bad += [n] if r.returncode else []
+    if bad:
+        raise SystemExit(f"{len(bad)} of {len(stories)} stories failed: {', '.join(bad)}")

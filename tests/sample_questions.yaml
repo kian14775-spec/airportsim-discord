@@ -1,0 +1,27 @@
+# Made-up questions for the tests. The real ones are never in this public repository.
+tryout:
+  qa: &try
+    - {q: "Tell us about a thing that broke.", good: What happened and where., bad: It broke.}
+    - {q: "How would you try it again?", good: Step by step., bad: I play it.}
+  support: *try
+  media: *try
+quiz:
+  qa: &quiz
+    pass: 80
+    questions:
+      - {q: "Question one?", opts: [Wrong, Right, Wrong too], a: 1}
+      - {q: "Question two?", opts: [Right, Wrong, Wrong too], a: 0}
+      - {q: "Question three?", opts: [Wrong, Wrong too, Right], a: 2}
+      - {q: "Question four?", opts: [Wrong, Right, Wrong too], a: 1}
+      - {q: "Question five?", opts: [Right, Wrong, Wrong too], a: 0}
+  support: *quiz
+  media: *quiz
+pen_test:
+  qa: &cases
+    - {work: Good work one., answer: sign, why: All of it is there.}
+    - {work: Bad work one., answer: back, why: Something is missing.}
+    - {work: Good work two., answer: sign, why: All of it is there.}
+    - {work: Bad work two., answer: back, why: Something is missing.}
+    - {work: Bad work three., answer: back, why: Something is missing.}
+  support: *cases
+  media: *cases

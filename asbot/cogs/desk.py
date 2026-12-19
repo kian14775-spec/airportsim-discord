@@ -321,9 +321,8 @@ class Desk(commands.Cog):
         if notice:
             parts.append(cards.text(notice))
         if first is None:
-            line = ("Your buddy looks at what you did. The next step shows up here." if guide.after_training(uid, now) else
-                    "Nothing waits for you. New things show up here by themselves.")
-            parts += [cards.title("All good", line), cards.row(GoButton("desk", label="Look again", main=True)), cards.divider(),
+            head, line = guide.nothing_now(uid, now)
+            parts += [cards.title(head, line), cards.row(GoButton("desk", label="Look again", main=True)), cards.divider(),
                       cards.row(*self.side_buttons(uid))]
             return cards.CardView(cards.container(*parts), timeout=900)
         line = first.why + (f"\n-# About {first.minutes} minute{'' if first.minutes == 1 else 's'}." if first.minutes else "")
@@ -336,7 +335,7 @@ class Desk(commands.Cog):
         foot = []
         if n and n.done and first.act not in ("setup", "back"):
             foot.append("Your week is done. Everything from here is extra.")
-        if guide.after_training(uid, now):
+        if guide.after_training(uid):
             foot.append("Your training list is done. Your buddy and your Head look at it.")
         elif n and n.waits:
             foot.append("1 thing you sent waits for a signature." if n.waits == 1 else f"{n.waits} things you sent wait for a signature.")
