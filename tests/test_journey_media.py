@@ -111,8 +111,23 @@ async def test_announcements_and_pings(w):
     await ari.press("Hand it in")
     assert "New clip" not in last(w, "socials")
     await hilda.desk(1)
+    assert "It pings" in hilda.card and "Look at the new elevators!" in hilda.card, hilda.card
     await hilda.press("Sign")
     assert "New clip" in last(w, "socials")
+    # without a ping too: what the whole server reads has two names, and whoever signs sees every word and the picture
+    await ari.command("staff", gid=MAIN)
+    await ari.choose("Post an announcement")
+    await ari.choose("announcements")
+    await ari.press("Write it")
+    long = "\n".join(f"Line {i}: a little bit of news about support." for i in range(40))
+    await ari.fill("Support news", long, "https://example.com/pic.png")
+    assert "Post it" not in ari.labels
+    await ari.press("Hand it in")
+    assert "Support news" not in last(w, "announcements")
+    await hilda.desk(1)
+    assert "Nobody gets a ping" in hilda.card and "Line 39" in hilda.card and "pic.png" in hilda.card, hilda.card
+    await hilda.press("Sign")
+    assert "Support news" in last(w, "announcements") and "Line 39" in last(w, "announcements")
 
 
 async def test_their_part_of_an_update(w):

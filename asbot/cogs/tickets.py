@@ -28,13 +28,14 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import crew, db, missions as ms, names, opencloud, signoff
+from .. import crew, db, missions as ms, names, opencloud, signoff, training
 from ..core import (cfg, channel, embed, guarded, is_staff, launched, linked_roblox, log, log_staff, role, role_named,
                     roblox_group_rank, roblox_headshot, roblox_user, roblox_user_by_name, staff_only)
 from ..renamer import rename_soon
 from .. import cards, faq, helpcenter as hc, ticketlist, transcripts, ui
 from . import helpcenter_ui as hcui, hq as hqmod
-from .answers import STOPWORDS, AnswerModal, guess_keywords
+from ..faq import STOPWORDS
+from .answers import AnswerModal
 from .signoff import quote, short
 
 NOTE_PREFIX = "//"
@@ -321,7 +322,20 @@ def suggestion(t, d: dict) -> dict | None:
     """Best instant answer a person could send in one click (not while the agent is on, not one it tried)."""
     if t["status"] in ("bot", "closing", "closed") or d.get("suggest_sent"):
         return None
-    return faq.match(f"{d.get('problem', '')} {d.get('extra', '')}", skip=set(d.get("tried") or []))
+    tried = {faq.own_id(a) or a for a in d.get("tried") or []}
+    return faq.match(f"{d.get('problem', '')} {d.get('extra', '')}", skip=tried)
+
+
+def reader(uid: int) -> str:
+    """Who reads a Trainee's answers before the player gets them, in words: their buddy, or whoever is there."""
+    tr = training.running(uid)
+    return signoff.looks("reply", uid, "support", tr["buddy_id"] if tr else None)
+
+
+def answer_form(tid: int, text: str = "") -> AnswerModal:
+    """**Save an answer** from a ticket: the player's problem and what we wrote last are in it already."""
+    t = ticket(tid)
+    return AnswerModal(card_data(tid).get("problem", ""), text or db.kv_get(f"tlast:{tid}", ""), t["topic"] if t else "", tid=tid)
 
 
 # what usually comes next for this topic: one button on the card
@@ -631,8 +645,7 @@ class SaveFixButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:
     async def callback(self, interaction: discord.Interaction):
         if not helps(interaction.user):
             return await interaction.response.send_message("This is for Player Support.", ephemeral=True)
-        await interaction.response.send_modal(AnswerModal(guess_keywords(card_data(self.tid).get("problem", "")),
-                                                          db.kv_get(f"tlast:{self.tid}", ""), ticket_id=self.tid))
+        await interaction.response.send_modal(answer_form(self.tid))
 
 
 class ReopenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:tro:(?P<id>\d+)"):
@@ -848,9 +861,7 @@ class Tickets(commands.Cog):
         if not text:
             return await interaction.response.send_message("That message has no text to save.", ephemeral=True)
         t = ticket_for_thread(interaction.channel_id) if isinstance(interaction.channel, discord.Thread) else None
-        problem = card_data(t["id"]).get("problem", "") if t else ""
-        await interaction.response.send_modal(AnswerModal(guess_keywords(problem or text), text,
-                                                          ticket_id=t["id"] if t else None))
+        await interaction.response.send_modal(answer_form(t["id"], text) if t else AnswerModal("", text))
 
     @property
     def guild(self) -> discord.Guild:
@@ -934,8 +945,8 @@ class Tickets(commands.Cog):
     def may_claim(self, uid: int, t) -> str | None:
         """None = they can take it. Else one line that says why not."""
         s = crew.get(uid)
-        if t["topic"] == "report" and ms.still_checked(uid):
-            return "Reports come after your first 3 tasks. A normal ticket is fine."
+        if t["topic"] == "report" and ms.answers_read(uid):
+            return "Reports come after your first 3 answers to players. A normal ticket is fine."
         if t["claimed_by"] and t["claimed_by"] != uid and not (hqmod.is_boss(uid) or s and s.level >= crew.LEVEL["senior"]):
             return f"{names.plain(t['claimed_by'])} has it already."
         return None
@@ -953,7 +964,7 @@ class Tickets(commands.Cog):
         await cards.wait(it)
         await self.claim(uid, t)
         await say(it, "It's yours", "Type your answer in the ticket. The bot sends it to the player.\n\n"
-                  + ("Your buddy reads your first answers before they go out." if ms.still_checked(uid) else
+                  + (f"{reader(uid)} reads your first answers before they go out." if ms.answers_read(uid) else
                      "It works for them? Press **Close**."))
 
     async def do_drop(self, it, t) -> None:
@@ -976,8 +987,8 @@ class Tickets(commands.Cog):
         sug = suggestion(t, card_data(t["id"]))
         if not sug:
             return await say(it, "That answer is gone")
-        if ms.still_checked(it.user.id):
-            return await say(it, "Not yet", "Copy it, make it yours and type it in the ticket. Your buddy reads it first.")
+        if ms.answers_read(it.user.id):
+            return await say(it, "Not yet", f"Copy it, make it yours and type it in the ticket. {reader(it.user.id)} reads it first.")
         await cards.wait(it)
         member = self.guild.get_member(it.user.id) or it.user
         thread = await self.fetch_thread(t["thread_id"])
@@ -990,8 +1001,7 @@ class Tickets(commands.Cog):
         await say(it, "Sent" if ok else "It didn't arrive", "" if ok else "Their DMs are closed.")
 
     async def do_save(self, it, t) -> None:
-        await it.response.send_modal(AnswerModal(guess_keywords(card_data(t["id"]).get("problem", "")),
-                                                 db.kv_get(f"tlast:{t['id']}", ""), ticket_id=t["id"]))
+        await it.response.send_modal(answer_form(t["id"]))
 
     async def do_past(self, it, t) -> None:
         await transcripts.send_history(it, t["user_id"])
@@ -1043,15 +1053,15 @@ class Tickets(commands.Cog):
             return "Somebody looks at it right now. You get a message. Then you can close it."
         if t["topic"] == "appeal" and not card_data(t["id"]).get("decided"):
             return "Kian or Dalz decides first. Press **Hand in** and write what you think."
-        if ms.still_checked(uid) and not t["first_reply"]:
-            return "Answer them first. Type it in the ticket, your buddy reads it."
+        if ms.answers_read(uid) and not t["first_reply"]:
+            return f"Answer them first. Type it in the ticket. {reader(uid)} reads it, then the bot sends it."
         return None
 
     async def do_close(self, it, t) -> None:
         no = self.may_close(it.user.id, t)
         if no:
             return await say(it, "Not yet", no)
-        if ms.still_checked(it.user.id):                 # their first tickets: the player says if it is solved
+        if ms.answers_read(it.user.id):                  # their first tickets: the player says if it is solved
             return await self.close_pick(it, t["id"], "ask")
         await cards.show(it, close_card(t["id"]))
 
@@ -1095,7 +1105,7 @@ class Tickets(commands.Cog):
         no = self.may_handle(it.user, t) or self.may_close(it.user.id, t)
         if no:
             return await say(it, "Not yet", no)
-        if ms.still_checked(it.user.id):
+        if ms.answers_read(it.user.id):
             how = "ask"
         await cards.wait(it)
         from .desk import GoButton
@@ -1446,8 +1456,9 @@ class Tickets(commands.Cog):
         """Why they can't open a ticket now (None = they can). Something private may always come next to a normal one."""
         member = self.guild.get_member(user.id)
         bl = role_named(self.guild, "Ticket Blacklisted")
-        if member and bl and bl in member.roles:
-            return "You can't open tickets right now."
+        if member and bl and bl in member.roles and topic not in PRIVATE:      # (a report about staff, or danger: always)
+            until = db.kv_get(f"tbl_until:{user.id}")
+            return "You can't open tickets right now." + (f" You can again <t:{int(until)}:R>." if until else "")
         t = open_ticket_for(user.id)
         if t and not (topic in PRIVATE and t["topic"] not in PRIVATE):
             return f"You already have ticket {t['id']:04d} open. Reply to the bot in your DMs."
@@ -1628,6 +1639,40 @@ class Tickets(commands.Cog):
             await radar.note_ticket(self.guild, tid, topic_key, user.id, f"{text} {extra}")
         except Exception:
             log.exception("incident radar")
+
+    async def about_message(self, who: discord.Member, message: discord.Message, why: str | None) -> bool:
+        """**Report message** on somebody from staff = a private ticket, so it stays on the desk of Kian and Dalz until one of them
+        read it. False = there is no place for it (yet)."""
+        inbox = channel(self.hq(), "staff_files") if self.hq() is not None else None
+        if not isinstance(inbox, discord.ForumChannel):
+            return False
+        said = why or "They didn't say why."
+        what = f"**About:** {names.who(message.author.id)}\n{quote(message.content or '(pictures)', 600)}\n[This message]({message.jump_url})"
+        old = db.one("SELECT * FROM tickets WHERE user_id=? AND topic='staff' AND status!='closed' ORDER BY id DESC", who.id)
+        if old is not None:                              # they have one open already: it goes in there, and back on the desk
+            await self.note(old, f"They reported one more message. {said}\n{what}")
+            await self.turn(old["id"], True, "They reported one more message.")
+            return True
+        now = db.now()
+        tid = db.run("INSERT INTO tickets(user_id, topic, status, created, last_activity, handed) VALUES(?, 'staff', 'open', ?, ?, ?)",
+                     who.id, now, now, now)
+        try:
+            db.kv_set(f"tcard:{tid}", {"problem": said, "extra": what, "profile": await gather_profile(self.guild, who, None)})
+            t = ticket(tid)
+            made = await inbox.create_thread(name=title_of(t, who.name), view=staff_card(t), allowed_mentions=NONE,
+                                             applied_tags=[tg for tg in inbox.available_tags if tg.name in tag_names(t)])
+            db.run("UPDATE tickets SET thread_id=? WHERE id=?", made.thread.id, tid)
+        except Exception:
+            log.exception("ticket %s about a message", tid)
+            drop_ticket(tid)
+            return False
+        try:
+            await who.send(view=cards.CardView(cards.container(*private_hello(tid, "staff"), accent=ui.BRAND, banner_name="support")),
+                           files=cards.files_for("support"))
+        except discord.HTTPException:
+            await self.note(ticket(tid), "Their DMs are closed, so they can't read an answer here.")
+        await self.call(made.thread, ticket(tid))
+        return True
 
     # ---------- support helper (rule based: instant answers only, no AI) ----------
     async def helper_note(self, thread, text: str, what: str = "Support helper"):
@@ -1995,7 +2040,7 @@ class Tickets(commands.Cog):
             return await msg.reply(f"The player doesn't see this. {no}", mention_author=False)
         if t["status"] == "closed":
             return await msg.reply("This ticket is closed. The player doesn't see this.", mention_author=False)
-        if ms.still_checked(msg.author.id):
+        if ms.answers_read(msg.author.id):
             return await self.hold(t, msg)
         if t["status"] == "bot":
             await self.handoff(t, "taken over", by=msg.author)
@@ -2019,7 +2064,7 @@ class Tickets(commands.Cog):
         crew.work(uid, "report" if t["topic"] == "report" else "ticket", ref)
         await msg.add_reaction("🕐")
         if row is None:
-            said = await msg.reply("Your buddy looks at it first. Then the bot sends it.", mention_author=False)
+            said = await msg.reply(f"{reader(uid)} looks at it first. Then the bot sends it.", mention_author=False)
             db.kv_set(f"held_line:{tid}", said.id)
             await self.refresh(tid)
 
@@ -2156,7 +2201,7 @@ class Tickets(commands.Cog):
             return
         by = int((payload.data.get("author") or {}).get("id") or 0)
         place = self.bot.get_channel(payload.channel_id) or await self.bot.fetch_channel(payload.channel_id)
-        if row["side"] == "staff" and (content.startswith(NOTE_PREFIX) or is_command(content) or ms.still_checked(by)):
+        if row["side"] == "staff" and (content.startswith(NOTE_PREFIX) or is_command(content) or ms.answers_read(by)):
             return await place.get_partial_message(payload.message_id).reply(
                 "The player still sees what you wrote first. Something to add? Send a new message.", mention_author=False)
         if row["side"] == "member" and has_secret(content):
@@ -2228,7 +2273,6 @@ class Tickets(commands.Cog):
     @ticket_group.command(name="reply", description="Send a ready-made answer (inside a ticket)")
     @staff_only()
     async def reply(self, interaction: discord.Interaction, name: str):
-        from ..missions import still_checked
         t = ticket_for_thread(interaction.channel_id)
         text = cfg()["support"]["snippets"].get(name)
         if not t or not text:
@@ -2236,8 +2280,9 @@ class Tickets(commands.Cog):
         no = self.may_handle(interaction.user, t)
         if no or t["status"] == "closed":
             return await cards.show(interaction, cards.note("Not this time", no or "This ticket is closed."))
-        if still_checked(interaction.user.id):
-            return await cards.show(interaction, cards.note("Type it yourself", "Your buddy reads your first answers before the player gets them."))
+        if ms.answers_read(interaction.user.id):
+            return await cards.show(interaction, cards.note("Type it yourself", f"{reader(interaction.user.id)} reads your first answers "
+                                                            "before the player gets them."))
         await interaction.response.defer(thinking=True)   # answer first: a timed-out reply would get retried = sent twice
         ok = await self.relay_staff(t, interaction.user, text, [])
         await interaction.followup.send(f"{'Sent' if ok else 'It did not arrive, their messages are off'}:\n{text}")
@@ -2256,7 +2301,7 @@ class Tickets(commands.Cog):
         no = self.may_handle(interaction.user, t) or self.may_close(interaction.user.id, t)
         if no:
             return await cards.show(interaction, cards.note("Not yet", no))
-        if ms.still_checked(interaction.user.id):
+        if ms.answers_read(interaction.user.id):
             return await self.close_pick(interaction, t["id"], "ask")
         await interaction.response.send_message("Closing it.", ephemeral=True)
         await self.close(t, by=interaction.user)

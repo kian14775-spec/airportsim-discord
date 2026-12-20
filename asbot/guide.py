@@ -158,14 +158,16 @@ def _training(uid: int, now: float) -> list[Step]:
     part, have, need = nxt
     if part == "solo":
         jobs = _jobs(uid, now)
-        why = f"Task {have + 1} of your first {need}. Your buddy looks at it."
-        return [replace(jobs[0], why=why)] if jobs else []
+        if not jobs:
+            return []
+        who = signoff.looks(missions.signed_as(jobs[0].key), uid, r["team"], r["buddy_id"])
+        return [replace(jobs[0], why=f"Task {have + 1} of your first {need}. {who} looks at it.")]
     title, why, mins = TRAIN[part]
     if part == "steps":
         i = training.next_step(r)
         title = short(training.steps_of(r)[i], 100) if i is not None else ""
-    if part == "watch" and need > 1:
-        title = f"Watch your buddy do a task ({have + 1} of {need})"
+    if part == "watch":
+        title = (title if r["buddy_id"] else "Watch somebody do a task") + (f" ({have + 1} of {need})" if need > 1 else "")
     return [Step(part, title, why, "train", part, minutes=mins)]
 
 
@@ -247,6 +249,9 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
     active = bool(s and s.status == "active")
     boss = uid in bosses() or uid in signoff.bosses()
     if s and s.status == "paused":
+        if any(signoff.data(r).get("side") for r in signoff.waiting() if r["about"] == uid and r["kind"] == "paused"):
+            return [Step("side", "Kian or Dalz reads it now", "You wrote your side. You get a DM when they decided.", "side",
+                         button="Change my words")]
         return [Step("side", "Write your side", "You are paused. Kian and Dalz read both sides, then they decide.", "side",
                      button="Write it")]
     if not (active or boss):
@@ -289,8 +294,11 @@ def nothing_now(uid: int, now: float | None = None) -> tuple[str, str]:
     """The empty desk: what comes next, and when. Never "nothing" to somebody who still has steps to do."""
     now = now or db.now()
     if after_training(uid):
-        return "All good", ("Your buddy says you are ready. Now your Head signs it." if training.status(training.get(uid))["ready"] else
-                            "Your buddy looks at what you did. The next step shows up here.")
+        r = training.get(uid)
+        ready = training.status(r)["ready"]
+        who = signoff.looks("step_two" if ready else "ready", uid, r["team"], r["buddy_id"])
+        return "All good", (f"You are ready. Now {who[0].lower() + who[1:] if who != signoff.WHO['boss'] else who} signs it." if ready else
+                            f"{who} looks at what you did. The next step shows up here.")
     s = crew.get(uid)
     if s and s.status == "active" and s.team:
         tomorrow = int((now // 86400 + 1) * 86400)               # the everyday tasks come back at midnight UTC

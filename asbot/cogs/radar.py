@@ -45,7 +45,7 @@ def settings() -> dict:
 
 def words_of(text: str) -> dict[str, str]:
     """{stem: word as typed} for the words in a ticket that could name a problem."""
-    from .answers import STOPWORDS
+    from ..faq import STOPWORDS
     return {faq.stem(w): w for w in faq.WORD.findall(text.lower())
             if len(w) > 3 and w not in NOISE and w not in STOPWORDS and not w.isdigit()}
 

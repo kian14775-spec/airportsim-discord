@@ -45,7 +45,7 @@ class StepModal(discord.ui.Modal, title="I did it"):
         self.idx = idx
         self.did = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=10, max_length=700,
                                         placeholder="What did you do? A link is fine too.")
-        self.add_item(discord.ui.Label(text="Tell your buddy", description=text[:100], component=self.did))
+        self.add_item(discord.ui.Label(text="Tell us about it", description=text[:100], component=self.did))
 
     async def on_submit(self, interaction: discord.Interaction):
         await cards.wait(interaction)
@@ -126,7 +126,7 @@ class Growth(commands.Cog):
         if part == "steps" and idx is not None:
             text = tr.steps_of(r)[idx]
             return await cards.show(it, cards.note(
-                text, "Do it, then press **I did it**. Your buddy looks at it.", go("stepped", idx, label="I did it", main=True),
+                text, f"Do it, then press **I did it**. {self.looks('step', r)} looks at it.", go("stepped", idx, label="I did it", main=True),
                 go("desk", label="Back"), small_line=f"Step {idx + 1} of {len(tr.steps_of(r))}"))
         await self.desk(it)
 
@@ -155,12 +155,17 @@ class Growth(commands.Cog):
             await self.check_ready(uid)
         await self.desk(it, "Good. Now you know how it works." if new else "")
 
+    @staticmethod
+    def looks(kind: str, r) -> str:
+        """Who says yes to it, in words: their buddy, or whoever is there."""
+        return signoff.looks(kind, r["user_id"], r["team"], r["buddy_id"])
+
     def watch_view(self, r) -> cards.CardView:
         b = r["buddy_id"]
-        who = f"your buddy, <@{b}>" if b else "your Head"
-        return cards.note("Watch your buddy do a task", hqmod.hq_links(
-            f"1. Write to {who}, in {{#crew_room}}. Pick a time together.\n"
-            "2. They do one real task and write down what they do.\n3. Ask everything you want to know."),
+        return cards.note("Watch your buddy do a task" if b else "Watch somebody do a task", hqmod.hq_links(
+            (f"1. Write to your buddy, <@{b}>, in {{#crew_room}}. Pick a time together.\n" if b else
+             "1. Write in {#crew_room} that you want to watch a task. Somebody in your department shows you one.\n")
+            + "2. They do one real task and write down what they do.\n3. Ask everything you want to know."),
             go("watched", label="I watched one", main=True), go("desk", label="Back"),
             small_line="All in writing. Staff work is never a call.")
 
@@ -173,9 +178,9 @@ class Growth(commands.Cog):
         nxt = tr.next_part(r)
         if nxt is None or nxt[0] != "watch":
             return await self.desk(it, "That part is done.")
-        signoff.add("watch", f"watch:{uid}:{int(db.now() * 1000)}", uid, f"{name(uid)} watched you do a task", "", team=r["team"],
-                    buddy=r["buddy_id"])
-        await self.desk(it, "Saved. Your buddy says yes to it.")
+        signoff.add("watch", f"watch:{uid}:{int(db.now() * 1000)}", uid, f"{name(uid)} watched {'you' if r['buddy_id'] else 'somebody'} "
+                    "do a task", "", team=r["team"], buddy=r["buddy_id"])
+        await self.desk(it, f"Saved. {self.looks('watch', r)} says yes to it.")
 
     async def go_stepped(self, it: discord.Interaction, arg: str) -> None:
         r = tr.running(it.user.id)
@@ -193,7 +198,7 @@ class Growth(commands.Cog):
         signoff.add("step", f"step:{uid}:{idx}", uid, steps[idx], "\n".join("> " + x for x in text.splitlines() if x.strip()),
                     team=r["team"], buddy=r["buddy_id"], extra={"idx": idx})
         crew.work(uid, "training", f"train:{uid}:step:{idx}")
-        await self.desk(it, "Handed in. Your buddy looks at it.")
+        await self.desk(it, f"Handed in. {self.looks('step', r)} looks at it.")
 
     # ---------------------------------------------------------------- the quiz: one question at a time
     async def go_quiz(self, it: discord.Interaction, arg: str) -> None:

@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import cards, db, names, timeline, ui
+from .. import cards, db, faq, names, timeline, ui
 from ..core import is_staff
 from .community import LiveryPick, kits
 from .forums import FeedbackModal, RpModal
@@ -151,7 +151,7 @@ class StaffMenu(discord.ui.Select):
             return await interaction.followup.send(view=await bot.get_cog("Stats").so_far(), ephemeral=True)
         if act == "answers":
             from .answers import list_card
-            rows = db.q("SELECT * FROM faq ORDER BY hits DESC, id DESC")
+            rows = db.q("SELECT * FROM faq ORDER BY id DESC")
             items = [AddAnswerButton()] + ([AnswerRemove(rows)] if rows else [])
             return await interaction.response.send_message(embed=list_card(), view=_private(items), ephemeral=True)
         if act == "stats":
@@ -237,12 +237,10 @@ class AddAnswerButton(discord.ui.Button):
 class AnswerRemove(discord.ui.Select):
     def __init__(self, rows):
         super().__init__(placeholder="Remove an answer", options=[
-            discord.SelectOption(label=f"{r['id']}: {r['keywords'][:80]}", value=str(r["id"])) for r in rows[:25]])
+            discord.SelectOption(label=f"{r['id']}: {faq.name(r)[:80]}", value=str(r["id"])) for r in rows[:25]])
 
     async def callback(self, interaction: discord.Interaction):
-        from .. import faq
-        faq.remove(int(self.values[0]))
-        await interaction.response.send_message("It's gone. Players don't get it any more.", ephemeral=True)
+        await interaction.client.get_cog("Answers").take_away(interaction, int(self.values[0]))
 
 
 class MemberPick(discord.ui.UserSelect):

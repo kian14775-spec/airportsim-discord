@@ -336,7 +336,7 @@ class Desk(commands.Cog):
         if n and n.done and first.act not in ("setup", "back"):
             foot.append("Your week is done. Everything from here is extra.")
         if guide.after_training(uid):
-            foot.append("Your training list is done. Your buddy and your Head look at it.")
+            foot.append("Your training list is done. Now it only needs a yes.")
         elif n and n.waits:
             foot.append("1 thing you sent waits for a signature." if n.waits == 1 else f"{n.waits} things you sent wait for a signature.")
         if foot:

@@ -22,10 +22,6 @@ from . import hq as hqmod
 log = logging.getLogger(__name__)
 NONE = discord.AllowedMentions.none()
 FILE_BYTES = 10 * 1024 * 1024
-LOOKS = {"buddy": "Your buddy looks at it.", "senior": "A Senior looks at it.", "head": "The Head looks at it.",
-         "boss": "Kian or Dalz looks at it."}
-
-
 def is_on() -> bool:
     return switch("crew_work")
 
@@ -69,7 +65,7 @@ class HandModal(discord.ui.Modal, title="Hand in"):
         super().__init__(timeout=3600)
         k = ms.TASKS[r["kind"]]
         self.mid, self.kind = r["id"], k.key
-        self.fine = self.what = self.link = self.files = None
+        self.fine = self.what = self.link = self.files = self.where = None
         if k.key in ("round", "new_thing"):
             self.fine = discord.ui.RadioGroup(options=[
                 discord.RadioGroupOption(label="Everything works", value="yes"),
@@ -78,7 +74,7 @@ class HandModal(discord.ui.Modal, title="Hand in"):
         if k.key == "write":
             self.what = discord.ui.TextInput(max_length=90, default=(r["body"] or "")[:90] or None,
                                              placeholder="How do I unlock La Palma?")
-            self.add_item(discord.ui.Label(text="The question", component=self.what))
+            self.add_item(discord.ui.Label(text="The problem, in a few words", component=self.what))
         if k.link:
             self.link = discord.ui.TextInput(max_length=300, placeholder="https://", default=r["link"] if r["proof"] else None)
             self.add_item(discord.ui.Label(text="The link", component=self.link))
@@ -86,6 +82,10 @@ class HandModal(discord.ui.Modal, title="Hand in"):
                                          placeholder=k.hint[:100], default=(
                                              r["proof"] or (ms.news_draft(r) if k.key == "news" else ""))[:1500] or None)
         self.add_item(discord.ui.Label(text=k.ask[:45], component=self.text))
+        if k.key == "write":
+            from .answers import where_pick
+            self.where = where_pick(hc.guess_topic(r["body"] or ""))
+            self.add_item(self.where)
         if k.files:
             self.files = discord.ui.FileUpload(required=k.files == 2, max_values=3)
             self.add_item(discord.ui.Label(text="Your picture" if k.files == 2 else "Picture or clip, if something is wrong",
@@ -96,15 +96,16 @@ class HandModal(discord.ui.Modal, title="Hand in"):
         await cards.wait(interaction)
         files = await got_files(self.files)
         await cog.hand_in(interaction, self.mid, str(self.text), str(self.link or ""), files,
-                          bad=bool(self.fine and self.fine.value == "no"), what=str(self.what or ""))
+                          bad=bool(self.fine and self.fine.value == "no"), what=str(self.what or ""),
+                          topic=self.where.component.values[0] if self.where else "")
 
 
 class BetterModal(discord.ui.Modal, title="Not right any more"):
     """A Help Center answer is old: write it how it should be. A Senior signs it, then it is live."""
 
-    def __init__(self, a: dict):
+    def __init__(self, a: dict, back: int | None = None):
         super().__init__(timeout=1800)
-        self.aid = a["id"]
+        self.aid, self.back = a["id"], back                   # back = it was sent back (signoffs.id), this is the next try
         self.text = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=10, max_length=1500, default=a["text"][:1500])
         self.add_item(discord.ui.Label(text="Write it how it should be", description="Short lines. Check it in the game first.",
                                        component=self.text))
@@ -112,6 +113,8 @@ class BetterModal(discord.ui.Modal, title="Not right any more"):
     async def on_submit(self, interaction: discord.Interaction):
         cog: Missions = interaction.client.get_cog("Missions")
         await cards.wait(interaction)
+        if self.back:
+            signoff.seen(self.back)
         await cog.checked(interaction, self.aid, str(self.text))
 
 
@@ -210,7 +213,7 @@ class Missions(commands.Cog):
 
     # ---------------------------------------------------------------- hand in
     async def hand_in(self, it: discord.Interaction, mid: int, text: str, link: str = "", files=(), bad: bool = False,
-                      what: str = "") -> None:
+                      what: str = "", topic: str = "") -> None:
         uid = it.user.id
         need, no = ms.hand_in(mid, uid, text, link)
         if no:
@@ -229,19 +232,23 @@ class Missions(commands.Cog):
         elif k.team == "media":
             url = await self.media_post(r, title, files) or url
         if need:
-            body = "" if text.strip() == title else quote(text, 900)
-            self.ask(need, uid, f"task:{mid}", title, body if k.key != "write" else f"**{what}**\n{body}",
-                     k.team, link=url, work=f"task:{mid}", mid=mid, what=what)
-            said = ("Handed in. " if not bad else said + " ") + LOOKS[signoff.KINDS[need].first]
+            body = "" if text.strip() == title else quote(text, 1500)           # whoever signs reads all of it
+            sid = self.ask(need, uid, f"task:{mid}", title, body if k.key != "write" else f"Players find it under **{hc.place(topic)}**.\n{body}",
+                     k.team, link=url, work=f"task:{mid}", mid=mid, what=what, topic=topic)
+            said = ("Handed in. " if not bad else said + " ") + self.looks(sid)
         self.dirty()
         await self.desk(it, said)
 
     @staticmethod
-    def ask(kind: str, uid: int, ref: str, title: str, body: str, team: str, *, link: str | None = None, work: str = "", **extra) -> None:
+    def ask(kind: str, uid: int, ref: str, title: str, body: str, team: str, *, link: str | None = None, work: str = "", **extra) -> int:
         """Put it on the list of whoever looks at it."""
         tr = training.running(uid)
-        signoff.add(kind, ref, uid, title, body, team=team, buddy=tr["buddy_id"] if tr else None, link=link,
-                    extra={**extra, "work": [work or ref], "task": work or ref})
+        return signoff.add(kind, ref, uid, title, body, team=team, buddy=tr["buddy_id"] if tr else None, link=link,
+                           extra={**extra, "work": [work or ref], "task": work or ref})
+
+    @staticmethod
+    def looks(sid: int) -> str:
+        return f"{signoff.WHO[signoff.asked(signoff.get(sid))[0]]} looks at it."
 
     @staticmethod
     def title_of(r, what: str = "") -> str:
@@ -339,9 +346,9 @@ class Missions(commands.Cog):
                  "1. Open it, say hi, and answer in short lines.\n2. Not sure? Ask one clear question.\n"
                  "3. It works for them? Press **Close** there.")
         small = "All you type there goes to the player. A line that starts with // stays between staff."
-        if ms.still_checked(it.user.id):
-            small = "Your buddy reads your first answers. After their yes the bot sends them. A line that starts with // stays " \
-                    "between staff."
+        if ms.answers_read(it.user.id):
+            from .tickets import reader
+            small = f"{reader(it.user.id)} reads your first answers, then the bot sends them. A line that starts with // stays between staff."
         btns = [discord.ui.Button(label="Open the ticket", url=f"https://discord.com/channels/{home}/{t['thread_id']}")] \
             if t["thread_id"] else []
         if private:
@@ -349,7 +356,7 @@ class Missions(commands.Cog):
         if t["topic"] == "appeal":
             from .tickets import TicketButton
             btns.append(TicketButton("hand", tid))
-        if report and d.get("about_id") and not ms.still_checked(it.user.id):
+        if report and d.get("about_id") and not (ms.still_checked(it.user.id) or ms.answers_read(it.user.id)):
             btns.append(go("warnthem", tid, label="Warn them"))
         btns.append(go("untake", tid, label="Give it back"))
         await cards.show(it, cards.CardView(cards.container(
@@ -373,7 +380,7 @@ class Missions(commands.Cog):
         todo = "\n".join(f"{i}. {main_text(x.format(link='{#chat}'))}" for i, x in enumerate(k.steps, 1))
         ch = self.main_channel("chat")
         btns = [discord.ui.Button(label="Open the chat", url=ch.jump_url)] if ch is not None else []
-        await cards.show(it, cards.note(k.name, f"{k.why}\n\n{todo}", *btns, go("desk", label="Back"),
+        await cards.show(it, cards.note(k.name, f"{k.why}\n\n{todo}", *btns, go("skip", "questions", label="Not now"), go("desk", label="Back"),
                                         small_line=f"{n} of 3 done. A player's message counts once."))
 
     async def open_ideas(self, it: discord.Interaction) -> None:
@@ -383,7 +390,8 @@ class Missions(commands.Cog):
             return await self.desk(it, "Every idea got an answer. Nice.")
         lines = "\n".join(f"- <#{tid}>" for tid, _title in rows)
         await cards.show(it, cards.note("Answer ideas", f"One friendly line each. Never promise it.\n{lines}",
-                                        go("desk", label="Back"), small_line=f"{n} of 5 done. The bot counts them by itself."))
+                                        go("skip", "ideas", label="Not now"), go("desk", label="Back"),
+                                        small_line=f"{n} of 5 done. The bot counts them by itself."))
 
     def main_channel(self, key: str):
         g = self.main()
@@ -404,7 +412,7 @@ class Missions(commands.Cog):
             cards.title("Is this answer still right?", "Read it and try it in the game."),
             cards.text(f"**{a['title']}**\n{quote(hc.render(a['text'], self.main()), 1200)}"),
             cards.row(go("right", a["id"], label="Still right", main=True), go("wrong", a["id"], label="Not right"),
-                      go("desk", label="Back")),
+                      go("skip", "check", label="Not now")),
             cards.small("1 of 2" if len(left) > 1 else "The last one")), timeout=900))
 
     async def wrong(self, it: discord.Interaction, aid: str) -> None:
@@ -420,9 +428,9 @@ class Missions(commands.Cog):
         ms.answer_checked(aid)
         a = hc.get(aid)
         if better.strip() and a is not None and better.strip() != a["text"].strip():
-            self.ask("answer", uid, f"hc:{aid}", f"Changed answer: {a['title']}", f"Now:\n{quote(a['text'], 600)}\nBetter:\n"
-                     + quote(better, 900), "support", hc=aid, text=better.strip()[:1500])
-            said = "Saved. A Senior looks at it."
+            sid = self.ask("answer", uid, f"hc:{aid}:{uid}", f"Changed answer: {a['title']}", f"{quote(better, 1500)}\nBefore:\n"
+                     + quote(a["text"], 700), "support", hc=aid, text=better.strip()[:1500])
+            said = f"Saved. {self.looks(sid)}"
         else:
             said = "Saved."
         if left:
@@ -440,19 +448,39 @@ class Missions(commands.Cog):
         r = signoff.get(sid)
         if r is None or r["maker"] != it.user.id:
             return await self.desk(it, "That one is finished already.")
-        signoff.seen(sid)
         info, kind = signoff.data(r), r["kind"]
+        if not r["seen"] and (info.get("problem") or info.get("hc") and hc.get(info["hc"])):      # a form: first what is wrong with it
+            return await cards.show(it, cards.note(
+                short(r["title"], 90), f"{names.who(r['signer'])} says:\n{quote(r['reason'] or 'Have another look.', 400)}",
+                go("redo", sid, label="Change it", main=True), go("leave", sid, label="Leave it")))
+        signoff.seen(sid)
         if kind == "fix":
             return await self.bot.get_cog("Retest").start(it, only=info.get("item"))
         if kind in ("watch", "step"):
             return await self.bot.get_cog("Growth").step(it, "watch" if kind == "watch" else "steps")
         if info.get("mid"):
             return await self.show_held(it, int(info["mid"]))
-        if info.get("hc") and hc.get(info["hc"]):
-            return await it.response.send_modal(BetterModal({**hc.get(info["hc"]), "text": info.get("text", "")}))
         if kind == "bug_real":
             return await self.open_prove(it)
         await self.desk(it, f"{names.who(r['signer'])} says: {r['reason']}" if r["reason"] else "Here is your next one.")
+
+    async def go_redo(self, it: discord.Interaction, arg: str) -> None:
+        """The form again, with their own words in it."""
+        r = signoff.get(int(arg))
+        info = signoff.data(r) if r is not None else {}
+        if r is None or r["maker"] != it.user.id or r["seen"] or not (info.get("problem") or hc.get(info.get("hc") or "")):
+            return await self.desk(it, "That one is finished already.")
+        if info.get("hc"):
+            return await it.response.send_modal(BetterModal({**hc.get(info["hc"]), "text": info.get("text", "")}, back=r["id"]))
+        from .answers import AnswerModal
+        await it.response.send_modal(AnswerModal(info["problem"], info["answer"], info["topic"], fid=info.get("fid"), back=r["id"], redraw=True))
+
+    async def go_leave(self, it: discord.Interaction, arg: str) -> None:
+        await cards.wait(it)
+        r = signoff.get(int(arg))
+        if r is not None and r["maker"] == it.user.id:
+            signoff.seen(r["id"])
+        await self.desk(it, "OK, it's off your list.")
 
     # ---------------------------------------------------------------- after a yes or a no (cogs/signoff.py calls these)
     async def signed_task(self, row, by: int) -> str | None:
@@ -481,14 +509,15 @@ class Missions(commands.Cog):
             hc.set_text(info["hc"], info.get("text", ""), by)
             return "Signed. Players see the new answer now."
         r = ms.get(int(info["mid"])) if info.get("mid") else None
-        words, text = info.get("words") or "", info.get("answer") or ""
+        problem, text, topic = info.get("problem") or "", info.get("answer") or "", info.get("topic") or "help"
         if r is not None:
-            from .answers import guess_keywords
             ms.signed(r["id"], by)
-            words, text = guess_keywords(info.get("what") or r["body"] or r["proof"]), r["proof"]
-        if text:
-            faq.add(words or "help", text, row["maker"])
-        return "Signed. Players get this answer from now on."
+            problem, text = info.get("what") or r["body"], r["proof"]
+        if info.get("fid") and faq.get(info["fid"]) is not None:
+            faq.update(info["fid"], title=problem, answer=text, topic=topic)
+        elif text:
+            faq.add(problem or text.splitlines()[0], text, row["maker"], topic)
+        return f"Signed. Players find it under **{hc.place(topic)}** now."
 
     async def signed_partner(self, row, by: int) -> str | None:
         await self.signed_task(row, by)

@@ -1,141 +1,159 @@
-"""Help Center answers, the quick way: /answer add (or the menu on a ticket) asks for a few
-trigger words and the fix in rough notes; the bot writes the full answer, shows a preview,
-and one click saves it. /answer list | edit | remove | test for the rest.
+"""Saved answers: somebody writes down what helped one player, and every player with the same problem finds it.
 
-No AI is needed: faq.write_answer turns notes into sentences. If a free Gemini key is set,
-ai.polish rewrites the wording a bit nicer first (see asbot/ai.py).
+One form everywhere: /answer add, the menu on a ticket, Apps on a message, the tools list. Rough notes become steps
+(faq.write_answer), and the person sees the answer the way players will. Then a second person looks at it: what players read
+never goes out on one name. Only Kian and Dalz save at once. Signed = it is in the Help Center (cogs/missions.py signed_answer).
 """
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import ai, crew, db, faq, signoff, ui
+from .. import ai, cards, crew, db, faq, signoff, ui
+from .. import helpcenter as hc
 from ..core import is_staff, log_staff, staff_only
-from .signoff import quote
-
-STOPWORDS = {"the", "and", "you", "your", "for", "this", "that", "with", "have", "please", "just", "then", "can",
-             "will", "again", "game", "there", "they", "what", "when", "it's", "from", "into", "also", "help",
-             "need", "doesn't", "dont", "don't", "cant", "can't", "how", "why", "does", "know", "want", "like"}
 
 
-def guess_keywords(src: str) -> str:
-    """Suggest a few trigger words from the member's problem text."""
-    seen = []
-    for w in faq.WORD.findall(src.lower()):
-        if len(w) > 3 and w not in STOPWORDS and w not in seen:
-            seen.append(w)
-    return ", ".join(seen[:4])
+def quote(text: str, n: int = 1500) -> str:
+    text = text.strip()[:n]
+    return "\n".join("> " + x for x in text.splitlines() if x.strip())
 
 
-def needs_name(uid: int) -> bool:
-    """Trainees and normal staff hand an answer in. Seniors, Heads, Kian and Dalz save it at once."""
+def alone(uid: int) -> bool:
+    """Kian and Dalz save at once. Everybody else gets a second name."""
+    return uid in signoff.bosses()
+
+
+def may_remove(uid: int) -> bool:
+    """Taking one away: a Senior or higher."""
     s = crew.get(uid)
-    return bool(s and s.status == "active" and s.level < crew.LEVEL["senior"])
+    return not (s and s.status == "active" and s.level < crew.LEVEL["senior"])
 
 
-def preview_card(keywords: str, answer: str, polished: bool) -> discord.Embed:
-    return ui.card("New answer, have a look", answer, tone="brand", fields=[
-        ("For players who say", keywords, False), ("What happens", "They get this first, before a person answers.", False)])
+@dataclass
+class Draft:
+    problem: str
+    text: str
+    topic: str
+    tid: int | None = None             # the ticket it comes from
+    fid: int | None = None             # a saved answer that changes
+    back: int | None = None            # it was sent back (signoffs.id): this is the next try
 
 
-class PreviewView(discord.ui.View):
-    def __init__(self, keywords: str, answer: str, ticket_id: int | None = None):
-        super().__init__(timeout=900)
-        self.keywords, self.answer, self.ticket_id = keywords, answer, ticket_id
-
-    @discord.ui.button(label="Save", style=discord.ButtonStyle.success)
-    async def save(self, interaction: discord.Interaction, _):
-        if needs_name(interaction.user.id):                  # what players read gets a second name
-            s = crew.get(interaction.user.id)
-            signoff.add("answer", f"answer:{interaction.user.id}:{self.keywords}"[:120], interaction.user.id, f"For: {self.keywords}",
-                        quote(self.answer, 1200), team=s.team, extra={"words": self.keywords, "answer": self.answer})
-            return await interaction.response.edit_message(content="Handed in. A Senior signs it, then players get it.",
-                                                           embed=preview_card(self.keywords, self.answer, False), view=None)
-        fid = faq.add(self.keywords, self.answer, interaction.user.id)
-        await interaction.response.edit_message(
-            content="Saved. Players get it from now on.", embed=preview_card(self.keywords, self.answer, False),
-            view=None)
-        where = f" (from ticket {self.ticket_id:04d})" if self.ticket_id else ""
-        await log_staff(interaction.guild, f"Help Center answer {fid} added by {interaction.user.mention}{where}: "
-                                           f"{self.keywords}", kind="Tickets")
-
-    @discord.ui.button(label="Change wording", style=discord.ButtonStyle.secondary)
-    async def edit(self, interaction: discord.Interaction, _):
-        await interaction.response.send_modal(WordingModal(self))
-
-    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
-    async def cancel(self, interaction: discord.Interaction, _):
-        await interaction.response.edit_message(content="Not saved.", embed=None, view=None)
-
-
-class WordingModal(discord.ui.Modal, title="Change the wording"):
-    keywords = discord.ui.TextInput(label="Words players use for it", max_length=200)
-    answer = discord.ui.TextInput(label="Answer", style=discord.TextStyle.paragraph, max_length=1500)
-
-    def __init__(self, preview: PreviewView):
-        super().__init__()
-        self.preview = preview
-        self.keywords.default, self.answer.default = preview.keywords, preview.answer
-
-    async def on_submit(self, interaction: discord.Interaction):
-        self.preview.keywords, self.preview.answer = self.keywords.value, self.answer.value
-        await interaction.response.edit_message(embed=preview_card(self.keywords.value, self.answer.value, False),
-                                                view=self.preview)
+def where_pick(topic: str) -> discord.ui.Label:
+    """The question "Where do players look for it?" in a form."""
+    return discord.ui.Label(text="Where do players look for it?", component=discord.ui.Select(options=[
+        discord.SelectOption(label=name, value=key, default=key == topic) for key, name in hc.places()]))
 
 
 class AnswerModal(discord.ui.Modal, title="Save an answer"):
-    keywords = discord.ui.TextInput(label="Words players use for it", max_length=200,
-                                    placeholder="livery, template, paint")
-    notes = discord.ui.TextInput(label="What helps? Short notes are fine", style=discord.TextStyle.paragraph,
-                                 max_length=1200, placeholder="open templates post in liveries, download, "
-                                                              "paint in any editor, upload as decal")
-
-    def __init__(self, keywords: str = "", notes: str = "", ticket_id: int | None = None):
-        super().__init__()
-        self.keywords.default, self.notes.default = keywords[:200], notes[:1200]
-        self.ticket_id = ticket_id
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        polished = await ai.polish(self.keywords.value, self.notes.value)
-        answer = polished or faq.write_answer(self.notes.value)
-        clash = [faq.label(e) for e in faq.ranked(self.keywords.value)[:2]]
-        note = f"Heads up, these answers use similar words: {', '.join(clash)}" if clash else None
-        await interaction.followup.send(content=note, embed=preview_card(self.keywords.value, answer, bool(polished)),
-                                        view=PreviewView(self.keywords.value, answer, self.ticket_id), ephemeral=True)
-
-
-class EditModal(discord.ui.Modal, title="Change an answer"):
-    keywords = discord.ui.TextInput(label="Words players use for it", max_length=200)
-    answer = discord.ui.TextInput(label="Answer", style=discord.TextStyle.paragraph, max_length=1500)
-
-    def __init__(self, row):
-        super().__init__()
-        self.fid = row["id"]
-        self.keywords.default, self.answer.default = row["keywords"], row["answer"]
+    def __init__(self, problem: str = "", notes: str = "", topic: str = "", tid: int | None = None, fid: int | None = None,
+                 back: int | None = None, redraw: bool = False):
+        super().__init__(timeout=1800)
+        self.tid, self.fid, self.back, self.redraw = tid, fid, back, redraw        # redraw = the card it was opened from changes
+        problem = " ".join(problem.split())
+        topic = topic if topic in dict(hc.places()) else hc.guess_topic(problem) if problem else "help"
+        self.problem = discord.ui.TextInput(min_length=4, max_length=90, placeholder="I can't find my livery",
+                                            default=(problem if len(problem) <= 90 else problem[:89] + "…") or None)
+        self.notes = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=10, max_length=1500,
+                                          placeholder="open the shop, press Passes, press La Palma", default=notes.strip()[:1500] or None)
+        self.where = where_pick(topic)
+        self.add_item(discord.ui.Label(text="The problem, in a few words", component=self.problem))
+        self.add_item(discord.ui.Label(text="What helps?", description="Short notes are fine. Try it in the game first.", component=self.notes))
+        self.add_item(self.where)
 
     async def on_submit(self, interaction: discord.Interaction):
-        faq.update(self.fid, self.keywords.value, self.answer.value)
-        await interaction.response.send_message("Changed. Players get the new one from now on.", ephemeral=True)
+        if self.redraw:
+            await interaction.response.defer()
+        else:
+            await interaction.response.defer(ephemeral=True, thinking=True)
+        problem, notes = " ".join(str(self.problem).split()), str(self.notes)
+        text = await ai.polish(problem, notes) or faq.write_answer(notes)
+        d = Draft(problem, text[:1500], self.where.component.values[0], self.tid, self.fid, self.back)
+        if self.redraw:
+            return await interaction.edit_original_response(view=Preview(d, interaction.user.id))
+        await interaction.followup.send(view=Preview(d, interaction.user.id), ephemeral=True)
+
+
+class Press(discord.ui.Button):
+    def __init__(self, label: str, do, main: bool = False):
+        super().__init__(label=label, style=discord.ButtonStyle.primary if main else discord.ButtonStyle.secondary)
+        self.do = do
+
+    async def callback(self, interaction: discord.Interaction):
+        await self.do(interaction)
+
+
+class Preview(cards.CardView):
+    """The answer the way players will see it, before it goes anywhere."""
+
+    def __init__(self, d: Draft, uid: int):
+        self.d, self.done = d, False
+        like = next((a for a in hc.suggest(d.problem) if d.fid is None or faq.own_id(a) != d.fid), None)
+        super().__init__(cards.container(
+            cards.title(d.problem), cards.text(hc.render(d.text)), cards.divider(),
+            cards.row(Press("Save it" if alone(uid) else "Hand it in", self.save, main=True), Press("Change it", self.change),
+                      Press("Cancel", self.cancel)),
+            cards.small(f"This is how players see it, under **{hc.place(d.topic)}**."
+                        + (f"\nThere is one like it already: **{hc.get(like)['title']}**" if like else ""))), timeout=900)
+
+    async def save(self, it: discord.Interaction) -> None:
+        if self.done:
+            return await it.response.defer()
+        self.done = True
+        said = hand_in(it.user.id, self.d)
+        if self.d.back:                                # from My Desk: back to it
+            await cards.wait(it)
+            return await it.client.get_cog("Desk").open(it, ". ".join(said))
+        self.stop()
+        await it.response.edit_message(view=cards.note(*said))
+        if alone(it.user.id):
+            await log_staff(it.guild, f"{it.user.mention} saved an answer for players: {self.d.problem}", kind="Tickets")
+
+    async def change(self, it: discord.Interaction) -> None:
+        d = self.d
+        await it.response.send_modal(AnswerModal(d.problem, d.text, d.topic, d.tid, d.fid, d.back, redraw=True))
+
+    async def cancel(self, it: discord.Interaction) -> None:
+        self.done = True
+        if self.d.back:
+            await cards.wait(it)
+            return await it.client.get_cog("Desk").open(it)
+        self.stop()
+        await it.response.edit_message(view=cards.note("Not saved", "Nothing changed."))
+
+
+def hand_in(uid: int, d: Draft) -> tuple[str, str]:
+    """Kian and Dalz save it at once, everybody else's goes on the sign list. Returns what the person reads."""
+    old = faq.get(d.fid) if d.fid else None
+    if alone(uid):
+        if old is not None:
+            faq.update(d.fid, title=d.problem, answer=d.text, topic=d.topic)
+        else:
+            faq.add(d.problem, d.text, uid, d.topic)
+        return "Saved", "Every player can find it now."
+    body = f"Players find it under **{hc.place(d.topic)}**.\n{quote(d.text)}" + (
+        f"\nBefore:\n{quote(old['answer'], 700)}" if old is not None else "")
+    signoff.add("answer", f"saved:{d.fid}:{uid}" if old is not None else f"answer:{uid}:{d.problem.lower()}"[:120], uid,
+                f"{'Changed' if old is not None else 'New'} answer: {d.problem}", body, team="support",
+                extra={"problem": d.problem, "answer": d.text, "topic": d.topic, "fid": d.fid if old is not None else None})
+    if d.back:
+        signoff.seen(d.back)
+    return "Handed in", "Somebody else looks at it first. Then every player can find it."
 
 
 def list_card() -> discord.Embed:
-    rows = db.q("SELECT * FROM faq ORDER BY hits DESC, id DESC")
+    rows = db.q("SELECT * FROM faq ORDER BY topic IS NULL, id DESC")
     if not rows:
-        return ui.card("Help Center answers", "None yet. Add one with `/answer add`.")
-    lines = [f"**{r['keywords']}**\n{r['answer'][:90]}\n-# Number {r['id']}, used {r['hits']} times" for r in rows[:15]]
+        return ui.card("Saved answers", "None yet. Add one with `/answer add`.")
+    lines = [f"**{faq.name(r)}**\n{r['answer'][:90]}\n-# Number {r['id']}. "
+             + (f"Players find it under {hc.place(r['topic'])}." if r["topic"] else "Only staff see this one. `/answer edit` gives it a place.")
+             for r in rows[:15]]
     more = f"\n\n-# And {len(rows) - 15} more" if len(rows) > 15 else ""
-    return ui.card("Help Center answers", "\n\n".join(lines) + more)
-
-
-async def only_seniors(interaction: discord.Interaction) -> bool:
-    """Players read these, so a Senior or higher changes them. False = told them so."""
-    if not needs_name(interaction.user.id):
-        return True
-    await interaction.response.send_message("A Senior changes these. Is one wrong? Press **Ask for help** on your desk.", ephemeral=True)
-    return False
+    return ui.card("Saved answers", "\n\n".join(lines) + more)
 
 
 class Answers(commands.Cog):
@@ -145,60 +163,59 @@ class Answers(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @group.command(name="add", description="Add a Help Center answer: a few words players use, and what helps")
+    @group.command(name="add", description="Write down what helps, so every player finds it")
     @staff_only()
     async def add(self, interaction: discord.Interaction):
         await interaction.response.send_modal(AnswerModal())
 
-    @group.command(name="list", description="Every Help Center answer, and how often it is used")
+    @group.command(name="list", description="Every saved answer")
     @staff_only()
     async def list_(self, interaction: discord.Interaction):
         await interaction.response.send_message(embed=list_card(), ephemeral=True)
 
-    @group.command(name="edit", description="Change a Help Center answer (Seniors)")
+    @group.command(name="edit", description="Change a saved answer")
     @staff_only()
     async def edit(self, interaction: discord.Interaction, number: int):
-        if not await only_seniors(interaction):
-            return
         row = faq.get(number)
         if not row:
             return await interaction.response.send_message(f"There is no answer {number}.", ephemeral=True)
-        await interaction.response.send_modal(EditModal(row))
+        await interaction.response.send_modal(AnswerModal(row["title"] or "", row["answer"], row["topic"] or "", fid=number))
 
-    @group.command(name="remove", description="Take a Help Center answer away (Seniors)")
+    @group.command(name="remove", description="Take a saved answer away (Seniors)")
     @staff_only()
     async def remove(self, interaction: discord.Interaction, number: int):
-        if not await only_seniors(interaction):
-            return
-        if not faq.get(number):
+        await self.take_away(interaction, number)
+
+    async def take_away(self, interaction: discord.Interaction, number: int) -> None:
+        if not may_remove(interaction.user.id):
+            return await interaction.response.send_message("A Senior takes these away. Is one wrong? Change it with `/answer edit`.",
+                                                           ephemeral=True)
+        row = faq.get(number)
+        if not row:
             return await interaction.response.send_message(f"There is no answer {number}.", ephemeral=True)
         faq.remove(number)
-        await interaction.response.send_message("It's gone. Players don't get it any more.", ephemeral=True)
-        await log_staff(interaction.guild, f"Help Center answer {number} taken away by {interaction.user.mention}",
-                        kind="Tickets")
+        await interaction.response.send_message("It's gone. Players don't find it any more.", ephemeral=True)
+        await log_staff(interaction.guild, f"{interaction.user.mention} took an answer away: {faq.name(row)}", kind="Tickets")
 
-    @group.command(name="test", description="Type a problem like a member would: see which answer they'd get")
+    @group.command(name="test", description="Type a problem like a player would: see what they get")
     @staff_only()
     async def test(self, interaction: discord.Interaction, problem: str):
-        found = faq.ranked(problem)
+        found = [hc.get(a) for a in hc.suggest(problem)]
         if not found:
-            return await interaction.response.send_message(
-                "Nothing matches, so this would go straight to a person. Add one with `/answer add`.",
-                ephemeral=True)
-        best = found[0]
-        rest = ", ".join(faq.label(e) for e in found[1:4])
-        await interaction.response.send_message(embed=ui.card(
-            f"They'd get {faq.label(best)}", best["answer"], tone="brand",
-            fields=[("Next if that doesn't fix it", rest, False)] if rest else None), ephemeral=True)
+            return await interaction.response.send_message(view=cards.note(
+                "They'd get a person", "No answer fits. Add one with `/answer add`."), ephemeral=True)
+        await interaction.response.send_message(view=cards.note(
+            found[0]["title"], hc.render(found[0]["text"], interaction.guild)[:3000],
+            small_line="They could also pick: " + ", ".join(a["title"] for a in found[1:]) if found[1:] else ""), ephemeral=True)
 
     @edit.autocomplete("number")
     @remove.autocomplete("number")
     async def _numbers(self, interaction: discord.Interaction, current: str):
         if not is_staff(interaction.user):
             return []
-        rows = db.q("SELECT id, keywords FROM faq ORDER BY id DESC")
-        return [app_commands.Choice(name=f"{r['id']}: {r['keywords']}"[:100], value=r["id"])
-                for r in rows if current.lower() in f"{r['id']} {r['keywords']}".lower()][:25]
+        rows = db.q("SELECT * FROM faq ORDER BY id DESC")
+        return [app_commands.Choice(name=f"{r['id']}: {faq.name(r)}"[:100], value=r["id"])
+                for r in rows if current.lower() in f"{r['id']} {faq.name(r)}".lower()][:25]
 
 
 async def setup(bot):

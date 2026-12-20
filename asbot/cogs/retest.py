@@ -27,6 +27,11 @@ FILE_BYTES = 8_000_000
 RESULTS = {"pass": "It works", "fail": "Still broken", "cant": "I couldn't test it"}
 
 
+def signer(uid: int) -> str:
+    """Who signs this tester's work, in words: a Senior, or whoever is there."""
+    return signoff.looks("fix", uid, "qa")
+
+
 def board_view() -> cards.CardView:
     """#test-board: the picture says it all, one button starts a pack."""
     b = retest.board()
@@ -190,7 +195,7 @@ class ResultModal(discord.ui.Modal):
         err = await self.cog.verdict(self.iid, interaction.user, what == "pass", str(self.note), device, files,
                                      self.sid or None, strict=self.card)
         if not self.card:           # pressed on a QA bug card
-            return await interaction.followup.send(err or "Saved. A Senior signs it now.", ephemeral=True)
+            return await interaction.followup.send(err or f"Saved. {signer(interaction.user.id)} signs it now.", ephemeral=True)
         await self.cog.after_hand_in(interaction, self.iid, err)
 
 
@@ -245,9 +250,9 @@ class Retest(commands.Cog):
         """Handed in: the same card with this one ticked, or My Desk when the pack is done."""
         uid = it.user.id
         if retest.held(uid):
-            return await self.show_pack(it, uid, err or "Saved. A Senior signs it.")
+            return await self.show_pack(it, uid, err or f"Saved. {signer(uid)} signs it.")
         desk = self.bot.get_cog("Desk")
-        done = err or "Handed in. A Senior signs it now."
+        done = err or f"Handed in. {signer(uid)} signs it now."
         if desk is not None:
             return await desk.open(it, done)
         await cards.show(it, pack_view(uid, [], done))

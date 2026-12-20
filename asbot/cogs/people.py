@@ -42,6 +42,10 @@ def open_case(uid: int):
     return min(rows, key=lambda r: SIDES.index(r["kind"])) if rows else None
 
 
+def what(text: str) -> str:
+    return f"What happened:\n{quote(text, 900)}"
+
+
 class WhatModal(discord.ui.Modal):
     """What happened, in their Head's own words. One form for a note, a warning, a pause and the end of a seat."""
     WORDS = {"note": ("A note", "What should we remember?", "Only Heads, Kian and Dalz see it. It is not a warning."),
@@ -71,7 +75,8 @@ class SideModal(discord.ui.Modal, title="Your side"):
     def __init__(self, sid: int):
         super().__init__(timeout=3600)
         self.sid = sid
-        self.text = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=5, max_length=900)
+        before = signoff.data(signoff.get(sid)).get("side")                # they wrote it already: their own words are in there
+        self.text = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=5, max_length=900, default=before or None)
         self.add_item(discord.ui.Label(text="What happened, in your own words?", component=self.text,
                                        description="Take your time. Whoever decides reads this first."))
 
@@ -253,7 +258,7 @@ class People(commands.Cog):
         if open_case(uid) is not None:
             return await self.go_person(it, str(uid), "Something about them waits for a signature already.")
         if act == "warn":
-            signoff.add("warning", f"warning:{uid}:{int(db.now())}", me, name(uid), f"What happened:\n{quote(text)}", team=s.team, about=uid,
+            signoff.add("warning", f"warning:{uid}:{int(db.now())}", me, name(uid), what(text), team=s.team, about=uid,
                         extra={"text": text[:900]})
             await self.ask_side(uid, "Your side first", f"**{name(me)}** wants to give you a warning.\n{quote(text, 600)}")
             return await self.go_person(it, str(uid), "Asked. Another Head reads both sides, then signs.")
@@ -261,12 +266,12 @@ class People(commands.Cog):
             err = await self.hqc().pause(uid, me, text[:400])
             if err:
                 return await self.go_person(it, str(uid), err)
-            signoff.add("paused", f"paused:{uid}:{int(db.now())}", me, name(uid), f"What happened:\n{quote(text)}", team=s.team, about=uid,
+            signoff.add("paused", f"paused:{uid}:{int(db.now())}", me, name(uid), what(text), team=s.team, about=uid,
                         extra={"text": text[:900]})
             await self.ask_side(uid, "You are paused", "You can't see the staff channels right now.\n"
                                 f"{quote(text, 600)}\nKian or Dalz reads both sides and decides. Write yours.")
             return await self.go_person(it, str(uid), "Paused. Their channels are closed. Kian or Dalz decides now.")
-        self.ask_end(me, uid, why, f"What happened:\n{quote(text)}", text)
+        self.ask_end(me, uid, why, what(text), text)
         await self.ask_side(uid, "Your seat may end", f"**{name(me)}** asked to end your seat.\n{quote(text, 600)}\n"
                             "Kian or Dalz reads both sides and decides. Write yours.")
         await self.go_person(it, str(uid), "Asked. Kian or Dalz reads both sides and decides.")
@@ -276,6 +281,36 @@ class People(commands.Cog):
         s = crew.get(uid)
         signoff.add("removal", f"removal:{uid}", me, name(uid), f"{'They broke the rules.' if why == 'fired' else 'It did not work out.'}\n{body}",
                     team=s.team if s else None, about=uid, extra={"why": why, "text": (text or body)[:900]})
+
+    async def account_stopped(self, uid: int, what: str, evidence: str = "") -> int:
+        """The bot saw what only hacked accounts do ("posted in #x"). Their staff side closes now, Kian or Dalz decides.
+        Returns the line on the sign list. 0 = they have no seat, or it is Kian, Dalz or a Founder: nobody locks them out."""
+        s = crew.get(uid)
+        if s is None or s.status not in ("active", "paused") or hqmod.is_boss(uid):
+            return 0
+        if s.status == "active" and await self.hqc().pause(uid, self.bot.user.id, f"Looks hacked: {what}"):
+            return 0
+        open_ = next((r for r in signoff.waiting() if r["kind"] == "paused" and r["about"] == uid), None)
+        if open_ is not None:
+            return open_["id"]
+        saw = f"\n{quote(evidence, 300)}" if evidence else ""
+        sid = signoff.add("paused", f"paused:{uid}:{int(db.now())}", 0, name(uid),
+                          f"Their account {what}.{saw}\nThe bot closed all their staff channels.\n"
+                          "**First:** ask them somewhere else (in Roblox, or a call). Then you know it's really them.",
+                          team=s.team, about=uid, extra={"what": "Is this account hacked?", "text": f"Their account {what}."})
+        await self.ask_side(uid, "Is this still you?", f"Your account {what}. Hacked accounts do that, so the bot closed everything.\n"
+                            "**Not you?** Change your Discord password now.\nThen write your side. Kian or Dalz reads it and lets you back in.")
+        for b in signoff.bosses():
+            await self.dm(b, view=cards.note("A staff account looks hacked", f"{names.who(uid)} {what}.\nThe bot closed everything of "
+                                             "theirs. You decide what happens next.", go("sign", label="Start", main=True)))
+        return sid
+
+    def nobody_forgotten(self) -> None:
+        """Somebody is paused and nothing about them waits for a decision: it goes on the list of Kian and Dalz again."""
+        for uid, s in crew.all_seats().items():
+            if s.status == "paused" and open_case(uid) is None:
+                signoff.add("paused", f"paused:{uid}:{int(db.now())}", 0, name(uid), "Their staff channels are closed, and nobody "
+                            "decided yet.", team=s.team, about=uid, extra={"text": "Paused"})
 
     # ---------------------------------------------------------------- their side
     async def ask_side(self, uid: int, head: str, text: str) -> None:
@@ -297,7 +332,8 @@ class People(commands.Cog):
             return await cards.show(it, cards.note("That is decided already"))
         old = r["body"].split("\n\nTheir side:")[0]
         signoff.set_data(sid, side=text[:900])
-        db.run("UPDATE signoffs SET body=? WHERE id=?", f"{old[:850]}\n\nTheir side:\n{quote(text)}"[:1800], sid)
+        side = f"\n\nTheir side:\n{quote(text, 900)}"
+        db.run("UPDATE signoffs SET body=? WHERE id=?", old[:signoff.BODY - len(side)] + side, sid)
         await cards.show(it, cards.note("Thank you", "Whoever decides reads it first. You get a DM when it is decided."))
 
     # ---------------------------------------------------------------- after a yes or a no
@@ -326,6 +362,13 @@ class People(commands.Cog):
         err = await self.hqc().unpause(uid, by)
         if err:
             return err
+        from .. import tower as tw
+        desk = self.bot.get_cog("Tower")
+        for iid in signoff.data(row).get("iids", []) if desk is not None else []:      # the bot stopped them: take that back too
+            try:
+                await desk.restore(tw.get(iid), f"{name(by)} let them back")
+            except discord.HTTPException as e:
+                log.warning("back from a pause %s: %s", uid, e)
         await self.dm(uid, view=cards.note("Welcome back", "It's sorted. Your staff channels are open again.", go("desk", label="Start")))
         await self.dm(row["maker"], view=cards.note("They are back", f"**{row['title']}**\n{name(by)} says:\n{quote(reason)}"))
         return f"{name(uid)} is back."

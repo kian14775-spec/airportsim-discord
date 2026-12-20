@@ -1568,6 +1568,20 @@ class Person:
         await self.w.settle()
         return msg
 
+    async def edit(self, msg: dict, text: str) -> None:
+        """Change a message they wrote."""
+        self.w.now += 5
+        msg["content"], msg["edited_timestamp"] = text, iso(self.w.now)
+        self.w.d.fire("message_update", self.w.d.told(msg))
+        await self.w.settle()
+
+    async def delete(self, msg: dict) -> None:
+        """Take away a message they wrote."""
+        d = self.w.d
+        d.messages[int(msg["channel_id"])].pop(int(msg["id"]))
+        d.fire("message_delete", {k: v for k, v in d.told(msg).items() if k in ("id", "channel_id", "guild_id")})
+        await self.w.settle()
+
     async def post(self, forum: str, title: str, text: str, tags=(), files=(), gid: int = HQ) -> discord.Thread:
         """Make a post in a forum."""
         d, ch = self.w.d, self.w.channel(forum, gid)
@@ -1773,6 +1787,7 @@ class World:
         for f in [] if again else (paths.DATA / "state").glob("*.json"):
             f.unlink()
         cards._card_locks.clear(), cards._soon_waiting.clear(), cards.OPEN_POSTS.clear()
+        sys.modules["asbot.helpcenter"]._cache.clear() if "asbot.helpcenter" in sys.modules else None
         self._patch(cards, "soon", self._soon)
         self.log = _Log(self)
         root = logging.getLogger()

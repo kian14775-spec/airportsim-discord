@@ -36,7 +36,7 @@ jobs:
     trainee: Write patch notes and make clips with your buddy.
     junior: Patch notes, clips, pictures and creators.
     senior: Check what others made and sign it. Then it goes out.
-    head: Everyone knows about every update. You sign pings and creators.
+    head: Everyone knows about every update. You sign announcements and creators.
 
 # What is new with a rank, on the card somebody gets when they move up.
 powers:

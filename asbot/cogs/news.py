@@ -43,8 +43,8 @@ def issue_lines() -> list[str]:
     return line("We are fixing", now) + line("Fixed in the next update", soon)
 
 
-def may_ping(uid: int) -> bool:
-    """A ping for everyone: Kian and Dalz alone, and the Head of Media & Communications. All others get a signature first."""
+def may_post(uid: int) -> bool:
+    """Who posts for the whole server on one name: Kian, Dalz and the Head of Media & Communications. All others hand it in."""
     from . import hq as hqmod
     s = crew.get(uid)
     return hqmod.is_boss(uid) or bool(s and s.status == "active" and s.rank == "head" and s.team == "media")
@@ -59,11 +59,11 @@ def post_embed(title: str, body: str, image: str, by: str) -> discord.Embed:
 
 
 class AnnounceModal(discord.ui.Modal, title="New announcement"):
-    def __init__(self, where: str, ping: str):
+    def __init__(self, where: str, ping: str, alone: bool = True):
         super().__init__(timeout=1800)
         self.where, self.ping = where, ping
         self.head = discord.ui.TextInput(max_length=200)
-        self.body = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=4000)
+        self.body = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=4000 if alone else 2000)
         self.image = discord.ui.TextInput(required=False, max_length=500)
         self.add_item(discord.ui.Label(text="Title", component=self.head))
         self.add_item(discord.ui.Label(text="Message", component=self.body))
@@ -71,10 +71,10 @@ class AnnounceModal(discord.ui.Modal, title="New announcement"):
 
     async def on_submit(self, interaction: discord.Interaction):
         data = {"where": self.where, "ping": self.ping, "head": self.head.value, "body": self.body.value, "image": self.image.value}
-        alone = not PINGS.get(self.ping) or may_ping(interaction.user.id)
+        alone = may_post(interaction.user.id)
         where = f"This goes in **#{self.where}**." + (f"\nIt pings everyone with the role **{self.ping}**." if PINGS.get(self.ping) else "")
         await interaction.response.send_message(
-            where + ("" if alone else "\nA ping needs a signature: the Head of Media & Communications looks at it first."),
+            where + ("" if alone else "\nSomebody else looks at it first."),
             embed=post_embed(data["head"], data["body"], data["image"], interaction.user.display_name),
             view=ConfirmPost(data, alone), ephemeral=True)
 
@@ -94,8 +94,10 @@ class ConfirmPost(discord.ui.View):
         self.stop()
         u, d = interaction.user, self.data
         if not self.alone:
-            signoff.add("ping", f"ping:{u.id}:{int(db.now())}", u.id, d["head"], f"In **#{d['where']}**. It pings **{d['ping']}**.\n"
-                        + "\n".join("> " + x for x in d["body"][:1400].splitlines()), team="media", extra=d)
+            signoff.add("ping", f"ping:{u.id}:{int(db.now())}", u.id, d["head"], f"In **#{d['where']}**. "
+                        + (f"It pings **{d['ping']}**.\n" if PINGS.get(d["ping"]) else "Nobody gets a ping.\n")
+                        + "\n".join("> " + x for x in d["body"].splitlines() if x.strip())
+                        + (f"\nThe picture: {d['image']}" if d["image"] else ""), team="media", extra=d)
             return await interaction.response.edit_message(content="Handed in. It goes out when it's signed.", embed=None, view=None)
         await interaction.response.edit_message(content="One moment.", embed=None, view=None)
         url, why = await interaction.client.get_cog("News").send_post(d, u.display_name)
@@ -128,7 +130,7 @@ class News(commands.Cog):
     async def start_announce(self, interaction: discord.Interaction, where: str, ping: str = "none"):
         if channel(interaction.guild, TARGETS[where]) is None:
             return await interaction.response.send_message("The bot can't find that channel.", ephemeral=True)
-        await interaction.response.send_modal(AnnounceModal(where, ping))
+        await interaction.response.send_modal(AnnounceModal(where, ping, may_post(interaction.user.id)))
 
     async def send_post(self, d: dict, by: str) -> tuple[str | None, str]:
         """Post an announcement. Returns (its link or None, why not)."""

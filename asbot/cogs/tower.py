@@ -189,6 +189,33 @@ class Tower(commands.Cog):
             await self.refresh(iid)
         return iid
 
+    async def staff_account(self, g: discord.Guild, uid: int, what: str, did: str, extra: dict | None = None) -> bool:
+        """An account of somebody on staff does what hacked accounts do ("posted in #x"). All of their staff side closes at once,
+        and it is one decision for Kian or Dalz: never a case that their own team can close. False = they have no seat here."""
+        people = self.bot.get_cog("People")
+        sid = await people.account_stopped(uid, what, (extra or {}).get("evidence") or "") if people is not None else 0
+        if not sid:
+            return False
+        iid, _ = tw.open_incident("staff_nuke", g.id, uid, f"<@{uid}> {what}", extra, f"The bot did this: {did}", db.now())
+        tw.done_by_bot(iid, "Their seat is paused. Kian or Dalz decides.", db.now())
+        signoff.set_data(sid, iids=[*signoff.data(signoff.get(sid)).get("iids", []), iid])
+        self.kick_status()
+        await log_staff(g, f"A staff account looks hacked\n<@{uid}> {what}\n{did}", kind="Security")
+        return True
+
+    async def restore(self, inc, why: str) -> str:
+        """They can chat again, and have the roles back that the bot took."""
+        g, d = self.guild_of(inc), tw.data(inc)
+        m = g.get_member(inc["subject_id"]) if g else None
+        if m is None:
+            return "They are not in the server any more."
+        if d.get("timeout"):
+            await m.timeout(None, reason=f"Safety desk {inc['id']}: {why}")
+        roles = [r for r in (g.get_role(x) for x in d.get("roles") or []) if r]
+        if roles:
+            await m.add_roles(*roles, reason=f"Safety desk {inc['id']}: {why}")
+        return "They can chat again" + (" and have their roles back." if roles else ".")
+
     def kick_status(self) -> None:
         """Incident or on-duty change: redraw the pinned status card in ~1.5 s (it edits only if it changed)."""
         cards.soon("tower_status", lambda: self.status_card(db.now()))
@@ -370,7 +397,7 @@ class Tower(commands.Cog):
             return "Only Kian and Dalz can do this one."
         if not tw.can_undo(inc, self.lockdown_on()) or not tw.mark_undone(iid, actor.id, db.now()):
             return "There is nothing to take back."
-        g, d, kind = self.guild_of(inc), tw.data(inc), inc["kind"]
+        g, kind = self.guild_of(inc), inc["kind"]
         note = "Done."
         try:
             if kind == "raid":
@@ -382,16 +409,7 @@ class Tower(commands.Cog):
                 tw.unfreeze(inc["subject_id"])
                 note = "They can use the buttons again."
             else:
-                m = g.get_member(inc["subject_id"]) if g else None
-                if m is None:
-                    note = "They are not in the server any more."
-                else:
-                    if d.get("timeout"):
-                        await m.timeout(None, reason=f"Safety desk {iid}: undone by {actor}")
-                    roles = [r for r in (g.get_role(x) for x in d.get("roles") or []) if r]
-                    if roles:
-                        await m.add_roles(*roles, reason=f"Safety desk {iid}: undone by {actor}")
-                    note = "They can chat again" + (" and have their roles back." if roles else ".")
+                note = await self.restore(inc, f"undone by {actor}")
         except discord.HTTPException as e:
             note = f"The bot couldn't take all of it back: {e.text or e}"
             tw.add_log(iid, f"Taking it back failed: {e.text or e}")
@@ -530,12 +548,14 @@ class Tower(commands.Cog):
         g = message.guild
         text = message.content or ""
         seat = crew.get(author.id)
-        if (seat and seat.status == "active") or is_staff(author):   # about staff: only Kian and Dalz, never the person
-            for to in (b for b in signoff.bosses() if b != author.id):
-                await self.dm(to, view=cards.note(
-                    "A member reported somebody on staff", f"About <@{author.id}>\n{quote(text or '(pictures)', 400)}"
-                    + (f"\n**Why:** {why}" if why else ""), discord.ui.Button(label="Open the message", url=message.jump_url)))
-            return "Thanks. Only the two people who make the game see this one."
+        if (seat and seat.status in ("active", "paused")) or is_staff(author):   # about staff: Kian and Dalz, never the person
+            tickets = self.bot.get_cog("Tickets")
+            if author.id in signoff.bosses() or tickets is None or not await tickets.about_message(reporter, message, why):
+                for to in (b for b in signoff.bosses() if b != author.id):
+                    await self.dm(to, view=cards.note(
+                        "A member reported somebody on staff", f"About <@{author.id}>\n{quote(text or '(pictures)', 400)}"
+                        + (f"\n**Why:** {why}" if why else ""), discord.ui.Button(label="Open the message", url=message.jump_url)))
+            return "Thanks. Only the owners of the game see this one."
         iid = await self.raise_("report", g, author.id, f"In {message.channel.mention}", "A member reported it")
         n = tw.add_report(iid, message.id, reporter.id, message.jump_url, text, why, db.now())
         inc = tw.get(iid)
@@ -595,12 +615,12 @@ class Tower(commands.Cog):
             except discord.HTTPException as e:
                 did = f"couldn't give a time-out ({e.text or e})"
             timeline.add(m.author.id, "auto", "Trap channel: 24 h time-out")
-            await self.dm(m.author.id, view=cards.note(
-                "Is this still you?", f"Your account posted in #{pot.name}. That channel catches hacked accounts.\n\nNot you? "
-                "Change your Discord password now.\nJust a mistake? Tell Kian or Dalz.",
-                small_line="You can't chat in the main server for 24 hours, or until they look at it."))
-            return await self.raise_("staff_nuke", m.guild, m.author.id, f"<@{m.author.id}> posted in the trap channel",
-                                     f"The bot did this: {did}", {"evidence": text[:500]})
+            more = {"evidence": text[:500], "timeout": did.startswith("no chat")}
+            if not await self.staff_account(m.guild, m.author.id, f"posted in #{pot.name}, the channel that catches hacked accounts",
+                                            did, more):
+                await self.raise_("staff_nuke", m.guild, m.author.id, f"<@{m.author.id}> posted in the trap channel",
+                                  f"The bot did this: {did}", more)
+            return
         await self.dm(m.author.id, embed=ui.card(
             "You were removed from Airport Simulator", f"Your account posted in #{pot.name}, a channel that catches "
             "hacked accounts. If that wasn't you, your account may be hacked:\n1. Change your Discord password\n"

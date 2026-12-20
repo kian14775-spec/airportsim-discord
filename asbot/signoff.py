@@ -67,11 +67,11 @@ KINDS: dict[str, Kind] = {
     "news": Kind("Patch notes", look="Only things that are signed as fixed. Clear for a new player?"),
     "post": Kind("A post, clip or picture", look="Only things players already have. No dates."),
     "partner": Kind("A creator or partner", "head", "Real comments? Safe for young players?", tell=True),
-    "ping": Kind("A message that pings everyone", "head", "Is it worth a ping for everyone?", tell=True),
+    "ping": Kind("An announcement", "head", "Is it clear, true and worth it?", tell=True),
     "event": Kind("An event", look="Is the time good? Is it clear what happens? Can everybody join?"),
     # a Trainee's first tasks and their training
     "task": Kind("A Trainee's task", "buddy", "Read it. Say what was good first, then one thing to do better.", "Good"),
-    "watch": Kind("They watched you", "buddy", "Did they really watch you do this task?", "Yes", "Not yet",
+    "watch": Kind("They watched a task", "buddy", "Did they really watch one?", "Yes", "Not yet",
                   ask_why=False),
     "step": Kind("A training step", "buddy", "Did they really do this one?", "Yes", "Not yet"),
     "ready": Kind("Is your Trainee ready?", "buddy", "Can they do the job alone now?", "Ready", "Needs more time",
@@ -226,6 +226,16 @@ def asked(r, seats: dict | None = None, now: float | None = None) -> tuple[str, 
     return first or "boss", people
 
 
+WHO = {"buddy": "Your buddy", "senior": "A Senior", "head": "The Head", "boss": "Kian or Dalz"}
+
+
+def looks(kind: str, maker: int, team: str | None, buddy: int | None = None) -> str:
+    """Who looks at it first when this person hands it in, in words. Nobody there yet (or away) = the next one up, so nobody
+    waits for a buddy or a Senior who doesn't exist."""
+    first = KINDS[kind].first
+    return WHO[asked({"start": first, "level": first, "maker": maker, "about": None, "skip": "[]", "buddy": buddy, "team": team})[0]]
+
+
 def rev(rows) -> str:
     """The words somebody reads before they sign, as a short number. It rides in the button: other words = read them again."""
     said = "\n".join(f"{r['id']}|{r['title']}|{r['body']}|{r['link']}" for r in rows)
@@ -294,8 +304,9 @@ def add(kind: str, ref: str, maker: int, title: str, body: str = "", *, team: st
     now = at or db.now()
     cur = open_for(kind, ref)
     if cur is not None:
-        db.run("UPDATE signoffs SET title=?, body=?, link=?, data=? WHERE id=?", title[:200], body[:BODY], link,
-               json.dumps({**data(cur), **(extra or {})}), cur["id"])
+        wrote = set(jl(cur["skip"], [])) | ({maker} if maker and maker != cur["maker"] else set())    # (nobody signs their own words)
+        db.run("UPDATE signoffs SET title=?, body=?, link=?, data=?, skip=? WHERE id=?", title[:200], body[:BODY], link,
+               json.dumps({**data(cur), **(extra or {})}), json.dumps(sorted(wrote)), cur["id"])
         return cur["id"]
     back = senders_back(kind, ref)
     skip = sorted({u for u in skip if u} | (set(back) if len(back) >= 2 else set()))     # back twice: someone else

@@ -326,6 +326,9 @@ class Signing(commands.Cog):
     async def loop(self):
         if not switch("crew_work"):
             return
+        people = self.bot.get_cog("People")
+        if people is not None:
+            people.nobody_forgotten()
         signoff.step_up()
         await self.remind()
 

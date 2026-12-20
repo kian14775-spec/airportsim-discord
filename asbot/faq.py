@@ -1,25 +1,43 @@
-"""Instant answers ("fix it first") that grow from staff replies.
+"""Saved answers: what helped one player, written down for everybody (the forms are in cogs/answers.py).
 
-Built-in answers live in config/bot.yaml; staff add more with /answer add (a few trigger
-words + the fix in rough notes, the bot writes the full sentence), the "Save fix" button on
-a ticket, or right-click a reply -> Apps -> "Save as instant answer". Matching is plain
-Python (no AI, nothing paid): trigger words count, small typos still match, and the answer
-with the most hits wins. Hits are counted so staff see which ones work.
+An answer with a topic is in the Help Center: players find it in the list of that topic, or when they type their problem
+(helpcenter.load puts it next to the built-in ones, as s<number>). Answers from before 2026-12-20 have no topic: only staff
+see those, as a one-click answer on a ticket, until somebody gives them one. Matching on a ticket is plain Python (no AI,
+nothing paid): a few words count, small typos still match, and the answer with the most hits wins.
 """
 from __future__ import annotations
 
 import difflib
 import re
+import sqlite3
 
 from . import db
 from .core import cfg
 
 db.conn().executescript("""
 CREATE TABLE IF NOT EXISTS faq (id INTEGER PRIMARY KEY AUTOINCREMENT, keywords TEXT NOT NULL, answer TEXT NOT NULL,
-    added_by INTEGER, created REAL NOT NULL, hits INTEGER NOT NULL DEFAULT 0);
+    added_by INTEGER, created REAL NOT NULL, hits INTEGER NOT NULL DEFAULT 0, title TEXT, topic TEXT);
 """)
+for _col in ("title TEXT", "topic TEXT"):             # (a database from before they existed)
+    try:
+        db.conn().execute(f"ALTER TABLE faq ADD COLUMN {_col}")
+    except sqlite3.OperationalError:
+        pass
 
+version = 0                    # goes up with every change: the Help Center reads its answers again
 WORD = re.compile(r"[a-z0-9']+")
+STOPWORDS = {"the", "and", "you", "your", "for", "this", "that", "with", "have", "please", "just", "then", "can",
+             "will", "again", "game", "there", "they", "what", "when", "it's", "from", "into", "also", "help",
+             "need", "doesn't", "dont", "don't", "cant", "can't", "how", "why", "does", "know", "want", "like"}
+
+
+def guess_keywords(src: str) -> str:
+    """A few words from the player's problem, for finding this answer again."""
+    seen = []
+    for w in WORD.findall(src.lower()):
+        if len(w) > 3 and w not in STOPWORDS and w not in seen:
+            seen.append(w)
+    return ", ".join(seen[:4])
 
 
 def entries() -> list[dict]:
@@ -79,9 +97,15 @@ def match(text: str, skip: set | None = None) -> dict | None:
 
 
 def label(entry: dict) -> str:
-    """Short name for staff: '#4 livery, template' or 'built-in: livery, template'."""
+    """Short name for staff: '4: livery, template', or only the words of a built-in one."""
     kw = ", ".join(entry["keywords"][:3])
-    return f"#{entry['id']} {kw}" if isinstance(entry["id"], int) else f"built-in: {kw}"
+    return f"{entry['id']}: {kw}" if isinstance(entry["id"], int) else kw
+
+
+def own_id(aid: str) -> int | None:
+    """"s12" in the Help Center -> saved answer 12. None = one of the built-in ones."""
+    m = re.fullmatch(r"s(\d+)", str(aid))
+    return int(m[1]) if m else None
 
 
 def counted(entry: dict | None) -> None:
@@ -89,17 +113,26 @@ def counted(entry: dict | None) -> None:
         db.run("UPDATE faq SET hits = hits + 1 WHERE id=?", entry["id"])
 
 
-def _clean(keywords: str) -> str:
-    return ", ".join(k.strip().lower() for k in re.split(r"[,\n]", keywords) if k.strip())
+def add(title: str, answer: str, by: int, topic: str) -> int:
+    """A new answer. With this it is in the Help Center, so a second person said yes before."""
+    global version
+    version += 1
+    title = " ".join(title.split())[:90]
+    return db.run("INSERT INTO faq(keywords, answer, added_by, created, title, topic) VALUES(?,?,?,?,?,?)",
+                  guess_keywords(title) or title.lower(), answer.strip(), by, db.now(), title, topic)
 
 
-def add(keywords: str, answer: str, by: int) -> int:
-    return db.run("INSERT INTO faq(keywords, answer, added_by, created) VALUES(?, ?, ?, ?)",
-                  _clean(keywords), answer.strip(), by, db.now())
-
-
-def update(fid: int, keywords: str, answer: str) -> None:
-    db.run("UPDATE faq SET keywords=?, answer=? WHERE id=?", _clean(keywords), answer.strip(), fid)
+def update(fid: int, *, title: str = "", answer: str = "", topic: str = "") -> None:
+    """Change what is given, the rest stays."""
+    global version
+    version += 1
+    title = " ".join(title.split())[:90]
+    if title:
+        db.run("UPDATE faq SET title=?, keywords=? WHERE id=?", title, guess_keywords(title) or title.lower(), fid)
+    if answer.strip():
+        db.run("UPDATE faq SET answer=? WHERE id=?", answer.strip(), fid)
+    if topic:
+        db.run("UPDATE faq SET topic=? WHERE id=?", topic, fid)
 
 
 def get(fid: int):
@@ -107,7 +140,19 @@ def get(fid: int):
 
 
 def remove(fid: int) -> None:
+    global version
+    version += 1
     db.run("DELETE FROM faq WHERE id=?", fid)
+
+
+def for_players() -> list:
+    """The ones in the Help Center, the newest first."""
+    return db.q("SELECT * FROM faq WHERE topic IS NOT NULL AND title IS NOT NULL ORDER BY id DESC")
+
+
+def name(r) -> str:
+    """What staff see in a list: the problem, or a few words of an old one."""
+    return r["title"] or r["keywords"]
 
 
 # ---------- rough notes -> a full answer (no AI) ----------
@@ -121,11 +166,12 @@ def _sentence(s: str) -> str:
 
 def write_answer(notes: str) -> str:
     """Turn notes like "rejoin, try another server, still broken = send a screenshot" into a
-    friendly answer: one step -> one sentence, several -> numbered steps."""
+    friendly answer: one step -> one sentence, several -> numbered steps. Whoever wrote real sentences keeps their words."""
     notes = notes.strip()
     if not notes:
         return ""
-    if len(notes) > 160 and notes.count(". ") >= 2:   # already written out properly: keep it
+    if re.search(r"[.!?][*_)\"]*\s+\S", notes) or re.search(r"^\s*(?:[-*•]|\d+[.)])\s", notes, re.M) \
+            or (notes[0].isupper() and notes[-1] in ".!?"):
         return notes
     parts = [p.strip() for p in re.split(r"\n|;|,(?![^()]*\))| then | and then ", notes)]
     steps = [s for s in (_sentence(p) for p in parts) if s]

@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS hq_media (id INTEGER PRIMARY KEY AUTOINCREMENT, user_
     status TEXT NOT NULL DEFAULT 'pending', decided_by INTEGER, reason TEXT, created REAL NOT NULL, decided REAL);
 """
 HOLD_HOURS = 48            # a task nobody hands in goes back
-TRAINEE_CHECKS = 3         # a Trainee's first tasks that need their buddy's yes
+BACK_DAYS = 7              # ...and one that was sent back to them, after this
+TRAINEE_CHECKS = 3         # a Trainee's first tasks, and their first answers to players: somebody else reads them
 
 
 @dataclass(frozen=True)
@@ -194,10 +195,35 @@ def checked_tasks(uid: int) -> int:
     return len(training.jl(r["solo"])) if r is not None and r["state"] == "on" else 0
 
 
+def first_tasks(uid: int) -> int:
+    """How many of a Trainee's tasks somebody looks at: 3, or what their department picked, and 2 more after "Needs more time"."""
+    from . import training
+    r = training.get(uid)
+    return training.settings_for(r)["solo"] if r is not None and r["state"] == "on" else TRAINEE_CHECKS
+
+
 def still_checked(uid: int) -> bool:
     """A Trainee whose tasks still need their buddy's yes (and who can't do the `inside` tasks yet)."""
     s = crew.get(uid)
-    return bool(s and s.status == "active" and s.rank == "trainee" and checked_tasks(uid) < TRAINEE_CHECKS)
+    return bool(s and s.status == "active" and s.rank == "trainee" and checked_tasks(uid) < first_tasks(uid))
+
+
+def answers_read(uid: int) -> bool:
+    """A Trainee whose answers to players somebody reads before they go out: until 3 of them got a yes. Other tasks don't
+    count for this, so nobody's first answer ever reaches a player unread."""
+    s = crew.get(uid)
+    if not (s and s.status == "active" and s.rank == "trainee"):
+        return False
+    from . import signoff
+    signoff.tables()
+    return db.one("SELECT COUNT(DISTINCT ref) n FROM signoffs WHERE kind='reply' AND maker=? AND state='signed'",
+                  uid)["n"] < TRAINEE_CHECKS
+
+
+def signed_as(task: str) -> str:
+    """Which kind of signature a Trainee's task gets (signoff.KINDS)."""
+    own = {"fix": "fix", "prove": "bug_real", "ticket": "reply", "report": "reply"}
+    return own.get(task) or (TASKS[task].sign if task in TASKS else "") or "task"
 
 
 # ---------------------------------------------------------------- what is there to do?
@@ -302,6 +328,8 @@ def jobs(uid: int, t: float | None = None) -> list[Job]:
             break
     if still_checked(uid):
         out = [j for j in out if not j.t.inside]
+    if any(j.task == "report" for j in out) and answers_read(uid):
+        out = [j for j in out if j.task != "report"]
     no = _skips(uid, t)
     first = [j for j in out if j.task not in no]
     return first + [j for j in out if j.task in no]           # skipped today = at the end of the list, never gone
@@ -379,7 +407,7 @@ def start(uid: int, task: str, ref: str, t: float | None = None):
     if k is None or task in OWN_PLACE or s is None or s.status != "active" or s.team != k.team:
         return None, "That task is for another department."
     if k.inside and still_checked(uid):
-        return None, "That one opens after your first 3 tasks."
+        return None, "That one opens after your first tasks."
     body, link = "", None
     if k.always:
         ref = today(t)
@@ -459,12 +487,16 @@ def sent_back(mid: int, by: int, why: str, void: bool = False, t: float | None =
 
 
 def let_go_old(t: float | None = None) -> list:
-    """Started two days ago and never handed in: free again. Returns those rows."""
+    """Started two days ago and never handed in: free again. Something that was sent back stays a week. Returns those rows."""
     tables()
     t = t or db.now()
-    rows = db.q("SELECT * FROM hq_missions WHERE status='claimed' AND claimed_at<?", t - HOLD_HOURS * 3600)
+    rows = db.q("SELECT * FROM hq_missions WHERE status='claimed' AND claimed_at < CASE WHEN decided_by IS NULL THEN ? ELSE ? END",
+                t - HOLD_HOURS * 3600, t - BACK_DAYS * 86400)
     for r in rows:
         db.run("DELETE FROM hq_missions WHERE id=?", r["id"])
+        if r["decided_by"]:                                  # and off their desk
+            for x in _rows("SELECT id FROM signoffs WHERE state='back' AND maker=? AND ref=?", r["claimed_by"], f"task:{r['id']}"):
+                db.run("UPDATE signoffs SET seen=1 WHERE id=?", x["id"])
     return rows
 
 

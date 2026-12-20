@@ -17,7 +17,7 @@ import re
 
 import yaml
 
-from . import db
+from . import db, faq
 from .core import ROOT, cfg
 
 PATH = ROOT / "config" / "help_center.yaml"
@@ -78,17 +78,21 @@ _cache: dict = {}
 
 
 def load() -> dict:
-    """help_center.yaml, re-read when the file changes (no restart needed after an edit)."""
-    mtime = PATH.stat().st_mtime
-    if _cache.get("mtime") != mtime:
+    """help_center.yaml and the saved answers, re-read when one of them changes (no restart needed after an edit)."""
+    made_of = (PATH.stat().st_mtime, faq.version)
+    if _cache.get("made_of") != made_of:
         with open(PATH, encoding="utf-8") as f:
             data = yaml.safe_load(f)
+        for r in faq.for_players():                  # what helped one player helps the next one
+            if r["topic"] in data["topics"]:
+                data["answers"].append({"id": f"s{r['id']}", "title": r["title"], "text": r["answer"], "examples": []})
+                data["topics"][r["topic"]].append(f"s{r['id']}")
         better = db.kv_get("hc_text") or {}          # what Support changed and a Senior signed (set_text)
         for a in data["answers"]:
             a["text"] = better.get(a["id"], a["text"]) if "text" in a else better.get(a["id"], "")
         data["by_id"] = {a["id"]: a for a in data["answers"]}
         _cache.clear()
-        _cache.update(mtime=mtime, data=data, index=_build_index(data))
+        _cache.update(made_of=made_of, data=data, index=_build_index(data))
     return _cache["data"]
 
 
@@ -96,7 +100,10 @@ def set_text(aid: str, text: str, by: int) -> bool:
     """A better text for one answer, signed by a Senior. Players see it at once, also after a restart."""
     if get(aid) is None or not text.strip():
         return False
-    db.kv_set("hc_text", {**(db.kv_get("hc_text") or {}), aid: text.strip()[:1800]})
+    if faq.own_id(aid) is not None:
+        faq.update(faq.own_id(aid), answer=text[:1800])
+    else:
+        db.kv_set("hc_text", {**(db.kv_get("hc_text") or {}), aid: text.strip()[:1800]})
     _cache.clear()
     resume = globals().get("unpause")
     if resume:
@@ -121,6 +128,25 @@ def topic_ids(topic: str) -> list[str]:
     """The list a member sees for a topic: answers that exist and aren't paused."""
     by_id = load()["by_id"]
     return [a for a in (load().get("topics") or {}).get(topic, []) if a in by_id and not paused(a)][:24]
+
+
+def places() -> list[tuple[str, str]]:
+    """Where an answer can be: (key, name) of every topic in the Help Center."""
+    have = load().get("topics") or {}
+    return [(t["key"], t["label"]) for t in cfg()["support"]["topics"] if t["key"] in have]
+
+
+def place(topic: str) -> str:
+    return dict(places()).get(topic, "Game help")
+
+
+def guess_topic(text: str) -> str:
+    """Where players would look for this: next to the answer that fits best."""
+    found = ranked(text)[:1]
+    for key, ids in (load().get("topics") or {}).items():
+        if found and found[0][0] in ids:
+            return key
+    return "help"
 
 
 def has_topic(topic: str) -> bool:

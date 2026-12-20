@@ -22,7 +22,7 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `asbot/idcard.py` | The staff card picture (Pillow, drawn on demand) |
 | `asbot/transcripts.py` | Closed-ticket history + the private viewer |
 | `asbot/ticketlist.py` | The paged ticket browser (Open / Closed tabs) |
-| `asbot/faq.py`, `asbot/ai.py` | Instant answers; optional free-tier Gemini wording polish (off without a key) |
+| `asbot/faq.py`, `asbot/ai.py` | Saved answers (with a topic = players find them in the Help Center, `helpcenter.load`); optional free-tier Gemini wording polish (off without a key) |
 | `asbot/names.py`, `asbot/timeline.py` | Readable names on staff cards (`names.plain` = safe in any text); a member's history for the /staff lookup |
 | `asbot/renamer.py` | Safe channel/thread renames (Discord allows 2 per 10 min) |
 | `asbot/opencloud.py` | Roblox Open Cloud: game bans, DiscordPerks DataStore (needs a key) |
@@ -40,7 +40,7 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `verify.py` | Welcome message (rules, Verify, role menus), Roblox verify, welcome DM |
 | `tickets.py` | Tickets: the player talks to the bot in DMs, staff answer in one post in Staff HQ #tickets. A Trainee's answer waits for the buddy; purchases and unbans wait for Kian or Dalz; private ones only they see. Password filter on member DMs |
 | `devdesk.py` | The Dev Desk for Kian + Dalz: #dev-board (one post per item, buttons), #dev-desk live card, /dev, answers back into tickets, update day. Rules in `asbot/devboard.py` |
-| `answers.py` | Help Center answers: /answer add (or right-click a good answer, **Save as an answer**). A Senior signs each one |
+| `answers.py` | Saved answers: one form (/answer add, a ticket's menu, right-click a good answer), shown the way players see it, then a second name. Kian and Dalz save at once |
 | `radar.py` | 3+ players with the same problem within an hour: Player Support is asked, a Senior signs, then it is on the support card |
 | `staffcmds.py` | Quick `?` commands for staff in ticket posts and staff channels (`?help`) |
 | `strikes.py` | Warn (right-click, /staff): the punishment grows by itself; from 24 h on a Senior signs |
@@ -126,6 +126,15 @@ that still load, nobody gets them any more.
 - **Two names.** Everything a player sees, loses or is punished for goes through `signoff.add(kind, ref, maker, ...)`. `signoff.KINDS`
   says who signs, after how many hours more people are asked, and the words on the card. A signed thing calls `signed_<kind>` on
   the cog that has it, a sent-back one `back_<kind>`. The maker and the person it is about never sign. Nothing passes by itself.
+  **Sign** carries a short number of the words on the card (`asbot:sig:<act>:<id>:<rev>`): other words than the ones somebody read =
+  they read them again. Every card shows all of what goes out. `signoff.looks()` says in words who looks first ("Your buddy"), and
+  names only people who exist.
+- **Tickets** never close while we owe the answer (`tickets.waits_for_us`). A Trainee's first 3 answers are read first
+  (`missions.answers_read`), other tasks don't count for that. Blocking a player for spam takes 3 closes by 2 people. Someone took one
+  and forgot it: free again after half a day. A report about somebody on staff is a private ticket from the first second, also
+  when it comes from **Report message**; only `hqmod.is_boss` reads those, and no list or number shows that one exists.
+- **A hacked staff account** (trap channel, scam, spam): `tower.staff_account` closes the seat at once, all rights are gone, they get
+  "Is this still you?" and Kian or Dalz decides. Nobody else can open it again.
 - **Finished tasks.** `crew.work(uid, kind, ref)` counts one (the same `ref` only once); the week = 3 days with one + 15 messages. `missions.TASKS` = every task.
 - **Before the launch** (`core.launched()` is no) seats work, but nothing is posted in the main server and nobody is counted.
   `/launch` = one card that asks twice: test seats end, hiring opens, the main server's staff channels close.

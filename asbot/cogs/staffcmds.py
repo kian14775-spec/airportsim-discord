@@ -8,9 +8,9 @@ from __future__ import annotations
 import discord
 from discord.ext import commands
 
-from .. import db, faq, ticketlist, transcripts, ui
-from ..core import cfg, log_staff, role
-from ..missions import still_checked
+from .. import db, ticketlist, transcripts, ui
+from ..core import cfg, role
+from ..missions import answers_read
 from .hq import is_boss
 
 # name -> (usage, what it does, ticket post only)
@@ -120,7 +120,7 @@ class StaffCommands(commands.Cog):
         no = self.bot.get_cog("Tickets").may_close(msg.author.id, t)
         if no:
             return await msg.reply(no, mention_author=False)
-        if still_checked(msg.author.id):
+        if answers_read(msg.author.id):
             return await self.c_ask(msg, t, rest)
         await self._done(msg)
         await self.bot.get_cog("Tickets").close(t, by=msg.author, reason=f"closed by {msg.author.display_name}"
@@ -193,8 +193,9 @@ class StaffCommands(commands.Cog):
         if not text:
             names = ", ".join(f"`{k}`" for k in snippets)
             return await msg.reply(f"Saved answers: {names}\nUse `?r <name>`.", mention_author=False)
-        if still_checked(msg.author.id):
-            return await msg.reply("Not yet. Type it yourself: your buddy reads it first.", mention_author=False)
+        if answers_read(msg.author.id):
+            from .tickets import reader
+            return await msg.reply(f"Type it yourself. {reader(msg.author.id)} reads your first answers.", mention_author=False)
         tickets = self.bot.get_cog("Tickets")
         if t["status"] == "bot":
             await tickets.handoff(t, "taken over", by=msg.author)
@@ -227,18 +228,11 @@ class StaffCommands(commands.Cog):
             "Read it", lambda i: transcripts.open_viewer(i, found["id"])))
 
     async def c_answer(self, msg, t, rest):
-        words, _, notes = rest.partition("|")
-        if not words.strip() or not notes.strip():
-            return await msg.reply("Use `?answer trigger, words | the fix in rough notes`\n"
-                                   "Example: `?answer livery, template | open the templates post in liveries, "
-                                   "download, paint, upload as decal`", mention_author=False)
-        answer = faq.write_answer(notes)
-        fid = faq.add(words, answer, msg.author.id)
-        await msg.reply(embed=ui.card("Saved as a Help Center answer", answer, tone="brand",
-                                      fields=[("Trigger words", words.strip(), False)],
-                                      footer="Wrong? /answer edit or /answer remove"), mention_author=False)
-        await log_staff(msg.guild, f"Help Center answer {fid} added by {msg.author.mention}: {words.strip()}",
-                        kind="Tickets")
+        from .answers import AnswerModal
+        problem, _, notes = (x.strip() for x in rest.partition("|"))
+        tid = t["id"] if t else None
+        await msg.reply("Write down what helps, so every player finds it.", mention_author=False, view=Button(
+            "Save an answer", lambda i: i.response.send_modal(AnswerModal(problem, notes, tid=tid))))
 
     async def c_help(self, msg, t, rest):
         await msg.reply(embed=help_card(), mention_author=False)

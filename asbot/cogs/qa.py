@@ -434,7 +434,7 @@ class QA(commands.Cog):
         if r["state"] != "reproduced":
             return "Saved. Thank you."
         if signoff.open_for("bug_real", f"bug:{bid}") is not None:
-            return "Saved. A Senior signs it now."
+            return f"Saved. {signoff.looks('bug_real', uid, 'qa')} signs it now."
         if qa.one_press(r, uid, level(uid)):
             return await self.confirm(bid, sev, user)
         if sev == 1:
@@ -443,7 +443,7 @@ class QA(commands.Cog):
         signoff.add("bug_real", f"bug:{bid}", uid, f"{qa.code(bid)} {r['title']}",
                     f"{qa.how_bad(sev)}\n> {note}", team="qa", link=link, skip=qa.jl(r["reporters"]),
                     extra={"bug": bid, "sev": sev, "work": [qa.work_ref(bid, uid)], "task": qa.work_ref(bid, uid)})
-        return "Saved. It's a 1, so the developers have it already." if sev == 1 else "Saved. A Senior signs it now."
+        return "Saved. It's a 1, so the developers have it already." if sev == 1 else f"Saved. {signoff.looks('bug_real', uid, 'qa')} signs it now."
 
     async def signed_bug_real(self, row, by: int) -> str | None:
         """A Senior signed (cogs/signoff.py), with how bad it is."""

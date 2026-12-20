@@ -12,7 +12,7 @@ os.environ["ASBOT_DATA"] = tempfile.mkdtemp(prefix="handbook-")
 
 import yaml  # noqa: E402
 
-from asbot import crew, exits, growth, handbook, hiring, quiet, signoff, teamset, training  # noqa: E402
+from asbot import crew, exits, growth, handbook, hiring, missions, quiet, signoff, teamset, training  # noqa: E402
 from asbot.cogs import hq as hqmod, hqguide, strikes  # noqa: E402
 
 CH = handbook.chapters()
@@ -77,6 +77,7 @@ def test_links_and_books_exist():
 def test_the_numbers_are_true():
     t, g, e = training.settings(), growth.settings(), exits.settings()
     said("two_names", f"first {t['solo']} tasks")
+    said("support_ticket", f"first {missions.TRAINEE_CHECKS} answers")
     said("ranks", f"{t['days']} days", f"{g['days']} days", f"{g['tasks']} finished tasks", f"{g['clean_days']} days without a warning",
          f"{g['cases']} old cases")
     said("week", f"**{teamset.WEEK['active_days']} days**", f"**{teamset.WEEK['chats']} messages**",

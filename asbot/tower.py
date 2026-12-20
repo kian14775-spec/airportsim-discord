@@ -138,6 +138,8 @@ def on_desk(uid: int, seats: dict, is_boss: bool, now: float) -> list:
     ours = bool(s and s.status == "active" and s.team == "support")
     out = []
     for inc in open_list():
+        if inc["subject_id"] == uid:                     # about you: somebody else looks at it
+            continue
         if inc["status"] == "claimed":
             if inc["claimed_by"] == uid and not data(inc).get("ban_asked"):
                 out.insert(0, inc)
@@ -172,6 +174,7 @@ def can_override(uid: int, seats: dict, is_boss: bool) -> bool:
     return is_boss or is_lead(uid, seats)
 
 
+ABOUT_YOU = "This one is about you, so somebody else looks at it."
 WHO = {1: "A Senior or the Head takes this one.", 2: "A Senior or the Head takes this one.",
        3: "Player Support takes this one, after the training."}
 
@@ -180,6 +183,8 @@ def may_act(uid: int, inc, seats: dict, is_boss: bool) -> str | None:
     """Undo / Ban / More serious / Done on a card: None = allowed, else why not."""
     if inc is None or inc["status"] == "resolved":
         return "This one is done already."
+    if inc["subject_id"] == uid:
+        return ABOUT_YOU
     if not can_handle(uid, inc["sev"], seats, is_boss):
         return WHO[min(3, inc["sev"])]
     if inc["status"] != "claimed":
@@ -211,6 +216,8 @@ def claim(iid: int, uid: int, now: float) -> str | None:
     inc = get(iid)
     if inc is None or inc["status"] == "resolved":
         return "This one is done already."
+    if inc["subject_id"] == uid:
+        return ABOUT_YOU
     if inc["status"] == "claimed":
         return "You have it already." if inc["claimed_by"] == uid else f"<@{inc['claimed_by']}> has it."
     if not db.changes("UPDATE tower_incidents SET status='claimed', claimed_by=?, claimed_at=?, touched=?, "

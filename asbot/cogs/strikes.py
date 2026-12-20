@@ -60,7 +60,7 @@ def may_warn(user) -> str | None:
             return None
         if s.team != "support":
             return "Player Support does this. Something is wrong? Press **Emergency** on your desk."
-        return "This comes after your first 3 tasks. Show it to your buddy." if ms.still_checked(uid) else None
+        return "This comes after your first tasks. Press **Ask for help** on your desk, somebody else does it." if ms.still_checked(uid) else None
     return None if not launched() and is_staff(user) else "This is for Player Support."
 
 

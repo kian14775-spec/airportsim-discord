@@ -67,7 +67,7 @@ chapters:
     what: When something is really wrong.
     sections:
       - ["The red button", "**Emergency** is on your desk. It calls Kian, Dalz and the Heads."]
-      - ["Press it for", "- danger, a threat, or anything sexual\n- a bad picture in the game\n- a way to cheat, or a leak\nNever ask for proof. Never save the picture."]
+      - ["Press it for", "- danger, a threat, or anything sexual\n- a bad picture in the game\n- a way to cheat, a leak, or a hacked account\nNever ask for proof. Never save the picture."]
       - ["Somebody wants to hurt themselves", "Press it, and write: *I'm glad you told me. Go to an adult near you now, or call your emergency number.* Share findahelpline.com. Tell an adult at home too, you're not alone in this."]
 
   - key: stay_safe
@@ -154,9 +154,10 @@ chapters:
     title: Answer a ticket
     what: From "help" to "it works, thanks".
     sections:
-      - ["Steps", "1. Say hi, and say their problem in your own words.\n2. Help them, or ask one clear question.\n3. It works? Close it.\n4. It's a bug? Pick that in the menu. QA takes it from there."]
-      - ["Careful", "The player reads all you type. A line that starts with `//` stays with staff."]
-      - ["They're angry?", "Answer the problem, not the anger: *So your stairs don't count, that's annoying. Which airport was it?*"]
+      - ["Steps", "1. Say hi, and say their problem in your own words.\n2. Help them, or ask one clear question.\n3. It works? Close it.\n4. It's a bug? Pick that in the menu. QA takes it."]
+      - ["Careful", "The player reads all you type, except a line that starts with `//`."]
+      - ["New here?", "Your buddy reads your first 3 answers."]
+      - ["They're angry?", "Answer the problem, not the anger: *That's annoying. Which airport was it?*"]
       - ["They send a password?", "Don't use it. Tell them to change it now."]
 
   - key: support_money
@@ -187,7 +188,7 @@ chapters:
       - ["An idea", "One friendly line under it. Never promise it."]
       - ["A question in the chat", "Press **Reply** on it and answer right there. You don't know? Say *I'll find out*, and ask in {#crew_room}."]
       - ["They want a date?", "*I can't say a date. Every update is posted in #announcements, so you'll see it there first.*"]
-      - ["The same question again?", "Write a Help Center answer. A Senior signs it."]
+      - ["The same question again?", "Pick **Save your answer** in the ticket's menu. A Senior signs it, then every player finds it."]
 
   # ---------------------------------------------------------------- Media & Communications
   - key: media
@@ -197,7 +198,7 @@ chapters:
     what: Does everyone know?
     sections:
       - ["You", "- Write the patch notes.\n- Make clips and pictures.\n- Find good creators, and plan events."]
-      - ["Who signs", "A Senior signs what goes out. The Head signs pings, creators and partners."]
+      - ["Who signs", "A Senior signs what goes out. The Head signs announcements, creators and partners."]
       - ["Never", "- Show something players don't have yet.\n- Say a date.\n- Offer Robux, items or early access."]
 
   - key: media_news

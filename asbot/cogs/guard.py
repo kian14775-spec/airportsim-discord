@@ -390,14 +390,17 @@ class Guard(commands.Cog):
         except discord.HTTPException:
             note = "\nCouldn't time them out: their role is above mine."
         sup = channel(member.guild, "support")
+        seat = crew.get(member.id)
+        ours = bool(seat and seat.status in ("active", "paused"))           # (one of us gets a message with "Write my side")
         try:
-            await member.send(embed=log_card(
-                "Your account may be hacked",
-                f"Your account just posted {reason} in **{member.guild.name}**, so you've been timed out for 24 h "
-                "to stop it spreading.\n\n1. Change your Discord password (this logs out every device)\n"
-                "2. Turn on two-factor authentication\n3. Check Settings → Authorized Apps and remove anything you don't know\n\n"
-                "Once it's safe, open a ticket in " + (sup.mention if sup else "#support") +
-                " and staff will lift the timeout early.", tone="bad"))
+            if not ours:
+                await member.send(embed=log_card(
+                    "Your account may be hacked",
+                    f"Your account just posted {reason} in **{member.guild.name}**, so you've been timed out for 24 h "
+                    "to stop it spreading.\n\n1. Change your Discord password (this logs out every device)\n"
+                    "2. Turn on two-factor authentication\n3. Check Settings → Authorized Apps and remove anything you don't know\n\n"
+                    "Once it's safe, open a ticket in " + (sup.mention if sup else "#support") +
+                    " and staff will lift the timeout early.", tone="bad"))
         except discord.HTTPException:
             note += "\nCouldn't DM them."
         text, mentions = alert_ping(member.guild)
@@ -407,6 +410,9 @@ class Guard(commands.Cog):
         sample = (msgs[0].content or "(files only)")[:500]
         timeline.add(member.id, "auto", f"Looked hacked, timed out 24 h: {reason}")
         timed = not note.startswith("\nCouldn't time")
+        if ours and await self.staff_account(member.guild, member.id, f"posted {reason}", "no chat for 24 hours" if timed else
+                                             "nothing, it couldn't", {"timeout": timed, "evidence": sample}):
+            return
         if await self.tower("hacked", member.guild, member.id, f"{member.mention}: {reason}",
                             f"The bot did this: {len(msgs)} message{'' if len(msgs) == 1 else 's'} deleted"
                             + (", no chat for 24 hours" if timed else ""),
@@ -647,6 +653,9 @@ class Guard(commands.Cog):
                 done.append("**Their top role is above mine or they're an admin, so I can't fully stop them.**")
         body = f"<@{uid}>: {why}\n" + "\n".join(done)
         seat = crew.get(uid)
+        if m is not None and not m.bot and await self.staff_account(
+                g, uid, "deleted, banned or changed a lot at once", " ".join(done) or "nothing, it couldn't", {"roles": stripped, "timeout": timed}):
+            return
         staffish = bool(m is not None and not m.bot and (is_staff(m) or (seat and seat.status == "active")))
         tower_only = await self.tower("staff_nuke" if staffish else "nuke", g, uid, body,
                                       "The bot did this: " + (" ".join(done) or "nothing, it couldn't"),
@@ -661,6 +670,15 @@ class Guard(commands.Cog):
                 await owner.send(embed=log_card(f"Anti-nuke in {g.name}", body, tone="bad"))
             except discord.HTTPException:
                 pass
+
+    async def staff_account(self, g: discord.Guild, uid: int, what: str, did: str, extra: dict) -> bool:
+        """One of us: their whole staff side closes, and Kian or Dalz decides (cogs/tower.py). False = nobody with a seat."""
+        cog = self.bot.get_cog("Tower")
+        try:
+            return cog is not None and await cog.staff_account(g, uid, what, did, extra)
+        except Exception as e:  # noqa: BLE001  stopping the attack comes first
+            log.warning("staff account %s: %s", uid, e)
+            return False
 
     # ---------- the safety desk (Staff HQ) ----------
     async def tower(self, kind: str, g: discord.Guild, subject_id: int | None, summary: str, first_log: str,

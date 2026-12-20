@@ -68,6 +68,102 @@ async def test_the_first_day_to_staff(w):
     assert "test round" in tom.card and "of your first 3" not in tom.card, tom.card
 
 
+async def test_needs_more_time(w):
+    """The buddy isn't sure yet: 2 more tasks. They count like the first three, and after them Tom is Staff."""
+    mara, sam = await w.staff("Mara", "qa", "head"), await w.staff("Sam", "qa", "senior")
+    await questions(w)
+    tom, tr, crew, db = await w.staff("Tom", "qa", "trainee"), w.mod("training"), w.mod("crew"), w.mod("db")
+    tr.mark_guide(tom.id)
+    steps = list(range(len(tr.steps_of(tr.get(tom.id)))))
+    for n, part in ((1, "watch"), (2, "solo"), (3, "solo"), (4, "solo")):
+        tr.add_task(tom.id, part, sam.id, f"task:{900 + n}")
+    db.run("UPDATE hq_training SET ticks=?, quiz=100 WHERE user_id=?", str(steps), tom.id)
+    await w.bot.get_cog("Growth").check_ready(tom.id)
+    await sam.desk(1)
+    await sam.press("Needs more time")
+    assert "2" in tom.dm and "more tasks" in tom.dm, tom.dm
+    for n in (4, 5):
+        await tom.desk()
+        assert f"Task {n} of your first 5" in tom.card and "Your buddy looks at it" in tom.card, tom.card
+        await tom.next()
+        await tom.press("Hand in")
+        await tom.fill("yes", FLIGHT)
+        await sam.desk(1)
+        assert FLIGHT in sam.card, sam.card
+        await sam.press("Good")
+        assert len(tr.jl(tr.get(tom.id)["solo"])) == n, "this one got a yes too"
+        await w.wait(days=1)
+    await sam.desk(1)
+    await sam.press("Ready")
+    await mara.desk(1)
+    await mara.press("Sign")
+    assert crew.get(tom.id).rank == "junior", tr.lines(tr.get(tom.id))
+
+
+async def test_nobody_there_to_be_a_buddy(w):
+    """The first one in a department: every text names somebody who exists, and Kian or Dalz says yes."""
+    await questions(w)
+    tom, d = await w.staff("Tom", "qa", "trainee"), w.person(DALZ)
+    tr = w.mod("training")
+    tr.mark_guide(tom.id)
+    assert not tr.get(tom.id)["buddy_id"]
+    await tom.desk()
+    assert "Watch somebody do a task" in tom.card and "buddy" not in tom.card.lower(), tom.card
+    await tom.next()
+    assert "buddy" not in tom.card.lower(), tom.card
+    await tom.press("I watched one")
+    assert "Kian or Dalz says yes" in tom.card and "Kian or Dalz looks at it" in tom.card, tom.card
+    await d.desk(1)
+    for _ in range(3):
+        if "Yes" in d.labels and "watched somebody" in d.card:
+            break
+        await d.turn()
+        await d.desk(1)
+    await d.press("Yes")
+    assert tr.status(tr.get(tom.id))["watch"]
+
+
+async def test_sent_back_and_forgotten(w):
+    """Sent back on Friday, done on Monday. After a week it is off the desk, and nothing says "finished already"."""
+    await w.staff("Mara", "qa", "head")
+    sam = await w.staff("Sam", "qa", "senior")
+    await questions(w)
+    tom, ms, db = await w.staff("Tom", "qa", "trainee"), w.mod("missions"), w.mod("db")
+    tr = w.mod("training")
+    tr.mark_guide(tom.id)
+    db.run("UPDATE hq_training SET shadow='[1]' WHERE user_id=?", tom.id)
+
+    async def sent_back():
+        await tom.desk(1)
+        assert "Full test round" in tom.card, tom.card
+        await tom.press("Hand in")
+        await tom.fill("yes", FLIGHT)
+        assert "Your buddy looks at it" in tom.card, tom.card
+        await sam.desk(1)
+        assert FLIGHT in sam.card
+        await sam.press("Send back")
+        await sam.fill("Say which plane you took.")
+    await sent_back()
+    await w.wait(days=3)
+    await w.tick("Missions")
+    await tom.desk()
+    assert "Do it again" in tom.card and "which plane" in tom.card, tom.card
+    await tom.next()
+    await tom.press("Hand in")
+    await tom.fill("yes", FLIGHT + " I took the A320neo.")
+    await sam.desk(1)
+    await sam.press("Good")
+    assert ms.checked_tasks(tom.id) == 1
+    await w.wait(days=1)
+    await sent_back()
+    await w.wait(days=8)
+    await w.tick("Missions")
+    await tom.desk()
+    assert "Do it again" not in tom.card and "Full test round" in tom.card, tom.card
+    await tom.next()
+    assert "finished already" not in tom.card, tom.card
+
+
 async def test_staff_to_senior(w):
     """20 tasks, 30 days and no warning: the desk offers the test by itself. One try a week. Kian or Dalz signs."""
     await w.staff("Mara", "qa", "head")
