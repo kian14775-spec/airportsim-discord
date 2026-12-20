@@ -35,7 +35,7 @@ ACTS = {"take": ("I'll take it", discord.ButtonStyle.primary), "planned": ("Late
         "reopen": ("Open it again", discord.ButtonStyle.secondary), "back": ("Not for us", discord.ButtonStyle.secondary)}
 TOOLS = {"edit": "Change it", "merge": "Same as another one", "split": "Two bugs in one", "brief": "Copy the report"}
 PRIORITY_WORDS = {1: "fix it now", 2: "fix it for the next update", 3: "fix it later", 4: "no hurry"}
-CARD_LOOK = 2                  # raise it after a new look: every open card is drawn again, slowly
+CARD_LOOK = 3                  # raise it after a new look: every open card is drawn again, slowly
 EXTRA_TAGS = dv.AREA_TAGS + ("Mobile", "Tested")      # added to the dev-board forum when they are missing
 CARD_TEXT = 3600               # a card holds 4000 characters of text in all: the details give way first
 SHOTS_MAX = 6                  # pictures / clips copied from a ticket onto its dev item
@@ -98,7 +98,7 @@ def item_view(r) -> cards.CardView:
     room = CARD_TEXT - len(r["title"]) - 250 - sum(len(k) + len(v) + 8 for k, v in side) - sum(map(len, facts))
     parts = [head]
     if r["body"]:
-        parts.append(cards.section("What happens", r["body"][:max(500, min(1800, room))]))
+        parts.append(cards.section("What happens", dv.told(r["body"])[:max(500, min(1800, room))]))
     parts += [cards.section(k, v) for k, v in side]
     if st in dv.OPEN:
         btns = []
@@ -816,7 +816,7 @@ class DevDesk(commands.Cog):
         asked = f"\nAsked {r['reports']} times" if r["reports"] > 1 else ""
         return cards.CardView(cards.container(
             cards.title(r["title"], f"{what_line(r)}\n**P{r['priority']}**, {PRIORITY_WORDS.get(r['priority'], 'later')}{asked}"),
-            cards.section("What happens", r["body"][:1200]) if r["body"] else None,
+            cards.section("What happens", dv.told(r["body"])[:1200]) if r["body"] else None,
             cards.row(*btns, GoButton("desk", label="Back")),
             cards.small(f"{len(q)} bug{'s wait' if len(q) != 1 else ' waits'}. Yours come first, then the most urgent.")))
 
@@ -1114,9 +1114,13 @@ class DevDesk(commands.Cog):
         if other:
             lines.append("**1** idea, question or note." if len(other) == 1 else f"**{len(other)}** ideas, questions and notes.")
 
-        def line(r):
-            who = f", {self.short_name(r['owner'])} has it" if r["owner"] else ""
-            return f"- {r['title'][:70]}{who}" + (f" <#{r['thread_id']}>" if r["thread_id"] else "")
+        g = self.hq()
+
+        def line(r):                 # the title is the link: a #post link would say the whole title a second time
+            name = r["title"][:70].replace("[", "(").replace("]", ")")
+            if g and r["thread_id"]:
+                name = f"[{name}](https://discord.com/channels/{g.id}/{r['thread_id']})"
+            return f"- {name}" + (f", {self.short_name(r['owner'])} has it" if r["owner"] else "")
         return cards.CardView(cards.container(
             cards.text("\n".join(lines)),
             cards.section("Next", "\n".join(line(r) for r in bugs[:3])) if bugs else None,

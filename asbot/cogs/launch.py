@@ -84,6 +84,24 @@ class Launch(commands.Cog):
         chans += [c for c in (discord.utils.get(g.text_channels, name=n) for n in ln.ARCHIVE_NAMES) if c] if g else []
         return gaps, old, [c for c in chans if arch is None or c.category_id != arch.id]
 
+    def test_people(self, seats: dict) -> list[int]:
+        """Whose test seat ends, for people to read. A boss tried a seat too? That one ends as well, but it is nobody's news."""
+        return [] if ln.done("seats") else [u for u in ln.test_seats(seats) if u not in self.bosses()]
+
+    def all_rights(self, old: list, test: list[int]) -> str:
+        """Somebody got Director or Founder in Staff HQ by hand. The bot doesn't count them as Kian or Dalz, but they see everything."""
+        hq = self.bot.get_guild(int(hqmod.conf().get("guild_id") or 0))
+        big = [r for r in (role(hq, k) for k in ("director", "founder")) if r] if hq else []
+        out, going = [], {m.id for m, _ in old} | set(test)
+        for m in hq.members if big else []:
+            has = next((r.name for r in big if r in m.roles), None)
+            if has is None or m.bot or m.id in self.bosses():
+                continue
+            out.append(f"<@{m.id}> has the role **{has}** in Staff HQ, given by hand. They see everything there, private tickets too.")
+            if m.id in going:
+                out.append("At launch they lose their staff roles like everyone else. Want to keep them? Make them a Head first.")
+        return "\n".join(out)
+
     # ---------------------------------------------------------------- the card
     def card(self, notice: str = "") -> cards.CardView:
         if ln.by_hand():
@@ -97,11 +115,13 @@ class Launch(commands.Cog):
             return cards.note("Launched", f"Done <t:{int(db.kv_get('hq:launched') or 0)}:R>. Nothing is left to do.")
         gaps, old, _chans = self.state()
         seats = crew.all_seats()
-        test = [] if ln.done("seats") else ln.test_seats(seats)
+        test = self.test_people(seats)
+        first = self.all_rights([] if ln.done("old_staff") else old, test)
         what = ln.short_steps(test, 0 if ln.done("old_staff") else len([m for m, _ in old if m.id not in test]))
         parts = [cards.text(notice) if notice else None,
                  cards.title("Launch day", "One press opens the new staff team for everyone. It takes about 2 minutes."),
-                 cards.section("Who runs it", ln.who_runs(seats)),
+                 cards.section("Who runs it", ln.who_runs(seats, self.bosses())),
+                 cards.section("Look at this first", first) if first else None,
                  cards.section("What happens", "\n".join(f"{i}. {x}" for i, x in enumerate(what, 1)))]
         btns = []
         if gaps:
@@ -143,7 +163,7 @@ class Launch(commands.Cog):
     async def show_steps(self, it: discord.Interaction) -> None:
         _gaps, old, chans = self.state()
         seats, s = crew.all_seats(), ln.settings()
-        test = [] if ln.done("seats") else ln.test_seats(seats)
+        test = self.test_people(seats)
         more = {"seats": people(test) if test else "", "old_staff": people([m.id for m, _ in old]) if old else "",
                 "archive": " ".join(f"#{c.name}" for c in chans),
                 "rounds": "\n".join(f"{crew.NAMES.get(t, t)}: {n} people, {s['days']} days" for t, n in s["seats"].items())}
@@ -227,7 +247,8 @@ class Launch(commands.Cog):
         db.kv_set("hq:launch:seat_list", had + [[u, seats[u].team, seats[u].rank, seats[u].status] for u in out])
         for u in out:
             await hq.remove_seat(actor.id, u, "Launch: everyone applies", auto=True, why="mistake")
-        return f"{len(out)} {'person' if len(out) == 1 else 'people'}"
+        n = len([u for u in out if u not in self.bosses()])
+        return f"{n} {'person' if n == 1 else 'people'}"
 
     async def step_old_staff(self, g: discord.Guild, actor) -> str:
         former, thanks = role(g, "alumni"), ln.settings()["thanks"].strip()

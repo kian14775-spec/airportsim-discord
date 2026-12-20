@@ -306,6 +306,29 @@ async def test_two_testers_cant_make_it_happen(w):
     assert sam.id and not w.problems, w.problems
 
 
+async def test_a_long_list_stays_short(w):
+    """Many fixes wait for the next update: five names on the card, and how many more."""
+    await w.staff("Mara", "qa", "head")
+    await fixes(w, 6)
+    await w.bot.get_cog("DevDesk").new_item("bug", "The seventh [odd] one", "It happens every time.", by=KIAN)
+    await w.settle()
+    await w.bot.get_cog("DevDesk").mark_fixed("DEV-7: look at it", KIAN)
+    await w.round()
+    card = look(w.panel("next_update"))
+    assert card.count("\n- ") + card.startswith("- ") == 6 and "- and 2 more" in card, card
+    page = w.mod("cogs.nextupdate")
+    page.SHOW, before = 3, page.SHOW                       # a shorter list after an update of the bot: the card follows by itself
+    await w.bot.get_cog("NextUpdate").post()
+    page.SHOW = before
+    assert "- and 4 more" in look(w.panel("next_update")), look(w.panel("next_update"))
+    await w.bot.get_cog("DevDesk").new_item("bug", "The eighth [odd] one", "**What happens**\nIt blinks.", by=KIAN)
+    await w.round()
+    board = look(w.panel("dev_desk_board"))
+    assert board.count("The eighth (odd) one") == 1 and "discord.com/channels/" in board, f"the title is the link: {board}"
+    item = next(t for t in w.posts("dev_board") if "eighth" in t.name)
+    assert look(w.in_channel(item.id)[0]).count("What happens") == 1, look(w.in_channel(item.id)[0])
+
+
 async def test_an_update_waits_for_every_signature(w):
     mara, hana = await w.staff("Mara", "qa", "head"), await w.staff("Hana", "support", "head")
     sam, tess = await w.staff("Sam", "qa", "senior"), await w.staff("Tess", "qa", "junior")

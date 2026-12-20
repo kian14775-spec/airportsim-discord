@@ -85,8 +85,13 @@ def leads(team: str | None = None) -> str:
     return "management"
 
 
+def only_tried(s: crew.Seat | None, uid: int | None) -> bool:
+    """Kian or Dalz on the old test seat above the Heads. The rank is gone, so they are just themselves (Launch ends the seat)."""
+    return bool(s and s.rank == "ops" and uid is not None and is_boss(uid))
+
+
 def seat_title(s: crew.Seat | None, uid: int | None = None) -> str:
-    if s and s.status == "active":
+    if s and s.status == "active" and not only_tried(s, uid):
         return crew.title(s.team, s.rank, teams())
     if uid in director():
         return "Director"

@@ -93,8 +93,8 @@ def missing(open_teams: set[str]) -> dict[str, str]:
     return out
 
 
-def who_runs(seats: dict) -> str:
-    """One line per department: its Head, or who signs until there is one."""
+def who_runs(seats: dict, bosses=()) -> str:
+    """One line per department: its Head, or who signs until there is one. (An old test seat of a boss just ends.)"""
     from . import signoff
     asked = {r["team"]: r["about"] for r in signoff.waiting() if r["kind"] == "new_head"}
     lines = []
@@ -103,7 +103,7 @@ def who_runs(seats: dict) -> str:
         lines.append(f"{name}: " + (", ".join(f"<@{u}>" for u in heads) if heads
                                     else f"<@{asked[t]}>, as soon as both of you said yes" if asked.get(t) else "Kian and Dalz, no Head yet"))
     for u in old_managers(seats):
-        if u not in asked.values():
+        if u not in asked.values() and u not in bosses:
             lines.append(f"\n<@{u}> is Operations Manager. That rank is gone: make them a Head, or their seat ends too.")
     return "\n".join(lines)
 

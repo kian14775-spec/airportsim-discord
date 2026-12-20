@@ -18,7 +18,7 @@ roles:  # top to bottom. Existing roles are only referenced (name only = the bot
   # Staff HQ v3 (2026-12-05): Co Owner, Trial Moderator, Leg, ARFF Commissioner and Unverified were deleted (Kian's
   # yes). Owner + Airport Board wait for Kian: deleting them would take powers away (see tools/hq_v3_roles.py).
   # Order set by tools/hq_v3_roles.py (the layout never moves roles).
-  - {key: director,     name: Director}       # Kian (step 1): Administrator
+  - {key: director,     name: Co Owner, was: [Director]}       # Kian: Administrator. Kian renamed it by hand on 2026-12-19
   - {key: founder,      name: Founder}
   - {key: owner,        name: Owner}
   - {key: admin,        name: Admin, external: true}   # old staff: replaced by seats at launch

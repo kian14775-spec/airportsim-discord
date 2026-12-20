@@ -424,6 +424,13 @@ def test_board_card_is_built_for_a_long_list():
     assert msg["file"].filename == "dev-work-list.txt" and "**11** open items" in msg["content"]
 
 
+def test_a_heading_is_never_there_twice():
+    for a, b in (("**What happens**\nA door stays open.", "A door stays open."), ("**What happens:** a door\n**Steps:** 1.", "a door\n**Steps:** 1."),
+                 ("What happens: a door", "a door"), ("What happens when you land is odd.", "What happens when you land is odd."),
+                 ("A door.", "A door."), ("", ""), (None, "")):
+        assert dv.told(a) == b, (a, dv.told(a))
+
+
 def test_tags_and_the_post_name_follow_the_item():
     fresh()
     c = make_cog()

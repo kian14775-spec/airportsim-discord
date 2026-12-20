@@ -245,3 +245,9 @@ plans:
     at: "2026-12-19T00:00:00Z"        # channels, names and cards, and Kian gets one message with the launch card.
     reason: "The new Staff HQ"        # Nothing opens for anybody before Kian or Dalz press Launch on it.
     jobs: [staff_hq]
+
+  - id: staff-hq-2                    # 2026-12-20: the first run stopped at an empty old section, because Staff HQ has a
+    at: "2026-12-20T00:00:00Z"        # kind of channel the library can't read. The same job once more: it only does what
+    reason: "The new Staff HQ, the last part"     # is left, and tells Kian that it's finished.
+    again: true
+    jobs: [staff_hq]

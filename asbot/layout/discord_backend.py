@@ -162,12 +162,14 @@ class DiscordBackend:
         await ch.edit(reason=self.reason, **kw)
 
     async def delete_category(self, category_id) -> None:
-        live = await self.guild.fetch_channels()   # fresh from Discord, not the cache
-        if any(getattr(c, "category_id", None) == category_id for c in live):
+        # Fresh from Discord, not the cache. Read raw: Discord has kinds of channels the library doesn't know yet (Staff HQ
+        # has one), and guild.fetch_channels() stops at the first of them.
+        http = self.guild._state.http
+        live = await http.get_all_guild_channels(self.guild.id)
+        if any(int(c.get("parent_id") or 0) == category_id for c in live):
             raise RuntimeError(f"section {category_id} still has channels, not removing it")
-        cat = next((c for c in live if c.id == category_id), None)
-        if isinstance(cat, discord.CategoryChannel):
-            await cat.delete(reason=self.reason)
+        if any(int(c["id"]) == category_id and c["type"] == discord.ChannelType.category.value for c in live):
+            await http.delete_channel(category_id, reason=self.reason)
 
     async def reorder(self, order) -> None:
         # Discord only allows one parent change per bulk call, so move strays one by one first

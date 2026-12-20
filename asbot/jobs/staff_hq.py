@@ -5,7 +5,7 @@ One plan in config/planner.yaml runs it at the first start of the new code, so n
 2. The department roles in the main server get their new names. Only the names, nothing else there.
 3. Every card is drawn again, in its new place.
 4. Kian gets one message with the launch card. Nothing opens for anybody before that is pressed.
-Safe to run twice: what is right already stays.
+Safe to run twice: what is right already stays. `again: true` in the plan = a second run that finishes the first one.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import logging
 import discord
 
 from .. import cards, db
-from ..core import channel, role
+from ..core import channel, launched, role
 from ..layout import model, sync
 from ..layout.discord_backend import DiscordBackend
 
@@ -101,10 +101,14 @@ async def run(bot, plan: dict) -> list[str]:
             out.append(f"Something went wrong with {what}: {type(e).__name__}: {str(e)[:150]}. `/layout apply` in Staff HQ finishes it.")
     from ..cogs import hq as hqmod
     from ..cogs.desk import GoButton
-    fine = all("wrong" not in x and "can't" not in x for x in out)
+    if launched():
+        return out                                  # it's open already: nothing to tell
+    head, say = "Staff HQ is rebuilt", "Have a look around. Nothing is open for anybody yet."
+    if any("wrong" in x or "can't" in x for x in out):
+        say = "Almost. One part needs you, it is in the staff log."
+    elif plan.get("again"):
+        head, say = "Staff HQ is ready", "The missing part is done now too. You don't need the staff log.\nNothing is open for anybody yet."
     for uid in hqmod.director():
-        await hq.dm(uid, view=cards.note(
-            "Staff HQ is rebuilt", ("Have a look around. Nothing is open for anybody yet.\n" if fine else
-                                    "Almost. One part needs you, it is in the staff log.\n")
-            + "Press **Launch day** when you want to open it for everyone.", GoButton("launch", label="Launch day", main=True)))
+        await hq.dm(uid, view=cards.note(head, f"{say}\nPress **Launch day** when you want to open it for everyone.",
+                                         GoButton("launch", label="Launch day", main=True)))
     return out

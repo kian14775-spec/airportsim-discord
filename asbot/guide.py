@@ -262,16 +262,18 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
     if about is not None:
         return [Step("side", "Write your side", "Somebody asked for a decision about you. Your words are read first.", "side",
                      button="Write it")]
-    if active and not crew.agreed(uid):
+    new = active and not (boss and s.rank == "ops")     # the old test seat above the Heads: like no seat at all
+    if new and not crew.agreed(uid):
         return [Step("setup", "Finish your setup", "It takes 2 minutes. Then everything opens.", "setup")]
-    if active and mentor.open_flow(uid) and not mentor.needs_agreement(uid):
+    if new and mentor.open_flow(uid) and not mentor.needs_agreement(uid):
         return [Step("setup", "Finish your setup", "It takes 2 minutes. Then your desk opens.", "setup")]
-    if active and mentor.needs_agreement(uid):
+    if new and mentor.needs_agreement(uid):
         return [Step("setup", "Our promises are new", "Read them and press **I agree**. It takes a minute.", "setup")]
     if active and crew.on_leave_now(uid, day(now)):
         return [Step("back", "Enjoy your time off", "Nothing waits for you. Back early? Press **I'm back**.", "back",
                      button="I'm back")]
-    out = _alarms(uid) + _cases(uid, now, True) + _sign(uid, now, True) + _tickets(uid) + _cases(uid, now, False)
+    out = _alarms(uid) + _cases(uid, now, True) + ([] if new else _launch(uid))
+    out += _sign(uid, now, True) + _tickets(uid) + _cases(uid, now, False)
     out += _asked(uid)
     out += _sign(uid, now, False)                  # (nothing when the first one is for a player: that card has them all)
     if active:
@@ -281,7 +283,9 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
         out += _senior(uid, now)
         seen = {(x.act, x.arg) for x in out} | {("task", "fix|") for x in out if x.key == "fix"}
         out += [j for j in _jobs(uid, now) if (j.act, j.arg) not in seen]
-    out += _launch(uid) + _devs(uid)
+    if new:                                        # Kian or Dalz took a normal seat to try it: it works like for everyone
+        out += _launch(uid)
+    out += _devs(uid)
     return out
 
 
@@ -328,7 +332,7 @@ def numbers(uid: int, now: float | None = None) -> Numbers | None:
     """This person's week and their way up (None for people without a seat)."""
     now = now or db.now()
     s = crew.get(uid)
-    if s is None or s.status != "active":
+    if s is None or s.status != "active" or s.rank == "ops" and uid in bosses():
         return None
     wk = crew.this_week(now)
     a, b = crew.week_bounds(wk)

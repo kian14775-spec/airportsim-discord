@@ -405,7 +405,7 @@ class Desk(commands.Cog):
 
     def more_items(self, uid: int) -> list[str]:
         s = crew.get(uid)
-        seated = bool(s and s.status == "active")
+        seated = bool(s and s.status == "active") and not hqmod.only_tried(s, uid)
         lead = self.is_lead(uid)
         out = ["people", "hire", "team"] if lead else []       # what a Head needs most comes first
         from .qasessions import can_plan
@@ -434,7 +434,7 @@ class Desk(commands.Cog):
             act = act if act == "side" else "desk"
         elif not hqmod.can_work(u):
             act = "desk"
-        elif seated and not crew.agreed(u) and act not in ("setup", "help", "sos"):
+        elif seated and not crew.agreed(u) and not hqmod.only_tried(s, u) and act not in ("setup", "help", "sos"):
             act = "setup"
         fn = getattr(self, f"go_{act}", None) or next(
             (getattr(c, f"go_{act}") for c in self.bot.cogs.values() if hasattr(c, f"go_{act}")), None)

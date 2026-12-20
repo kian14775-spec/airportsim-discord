@@ -13,7 +13,7 @@ from . import hq as hqmod
 
 log = logging.getLogger(__name__)
 CARD = "next_update"
-SHOW = 12
+SHOW = 5                # names on the card: more than that is a wall of text
 WORD = {"signed": "Ready", "notyet": "Not yet", "waits": "Waits", "idle": "", "closed": ""}
 
 
@@ -75,7 +75,7 @@ class NextUpdate(commands.Cog):
             log.info("next update: asked a department")
         rows, seats = nu.items(), crew.all_seats()
         lines = [nu.line(t, rows, seats) for t in nu.TEAMS]
-        shown = f"{ch.id}|{opsart.ART_V}|{nu.titles(rows)}|{lines}|{db.kv_get('update_last')}"
+        shown = f"{ch.id}|{opsart.ART_V}|{SHOW}|{nu.titles(rows)}|{lines}|{db.kv_get('update_last')}"
         if db.kv_get("update_shown") == shown and db.panel(CARD):
             return                                          # nothing changed
         art = cards.art("board_update", self.picture(rows, lines))

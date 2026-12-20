@@ -468,6 +468,14 @@ def worklist(items, qa_lines: dict | None = None) -> str:
     return "\n".join(out)
 
 
+TOP_LINE = re.compile(r"^\s*(?:\*\*What happens:?\*\*:?|What happens:|#{1,3} *What happens *(?=\n)|What happens *(?=\n))\s*", re.I)
+
+
+def told(body: str | None) -> str:
+    """A report for a card that has the heading **What happens** already: without the same words on top."""
+    return TOP_LINE.sub("", body or "", count=1)
+
+
 def known_issues() -> list[str]:
     """Public bug items for players: 'Trolleys won't attach · Being fixed'."""
     tables()

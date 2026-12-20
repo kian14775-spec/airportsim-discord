@@ -1718,7 +1718,8 @@ class World:
         async def outside(session, method, url, **k):
             for piece, answer in world.web:
                 if piece in str(url):
-                    return Web(answer(str(url), k) if callable(answer) else answer)
+                    said = answer(str(url), k) if callable(answer) else answer
+                    return said if isinstance(said, Web) else Web(said)
             raise aiohttp.ClientError(f"offline: {url}")
 
         async def sleep(s=0, result=None):
@@ -1814,6 +1815,11 @@ class World:
             self._outside_roles(gid, (main_layout if gid == MAIN else hq_layout) or ROOT / "layout" / ("server.yaml" if gid == MAIN else "hq.yaml"))
             for uid in (KIAN, DALZ, STAR):
                 d.add_member(gid, uid, joined=self.now - 400 * 86400)
+            if gid == HQ:                            # the real one has this too: a kind of channel the library can't read
+                cid = d.id()
+                d.channels[cid] = d.guilds[gid]["channels"][cid] = {
+                    "id": str(cid), "guild_id": str(gid), "name": "server-hub", "type": 20, "position": 0, "parent_id": None,
+                    "permission_overwrites": [], "flags": 0}
         bot = self.bot = botmod.AirportBot()
         bot._connection.user = discord.ClientUser(state=bot._connection, data=d.users[BOT])
         bot._connection.application_id = BOT
@@ -1860,7 +1866,7 @@ class World:
         """The roles the layout only looks up by name (old staff roles, other bots): they were there before the bot."""
         import yaml
         names = [r["name"] for r in yaml.safe_load(file.read_text(encoding="utf-8"))["roles"] if r.get("external")]
-        for i, name in enumerate(names + (["Server Moderator", "Co Owner"] if gid == MAIN else [])):
+        for i, name in enumerate(names + (["Server Moderator"] if gid == MAIN else [])):
             rid = self.d.id()
             perms = (1 << 1) | (1 << 2) | (1 << 13) if name in ("Admin", "Server Moderator") else 0      # kick, ban, delete messages
             self.d.guilds[gid]["roles"][rid] = self.d._role(gid, rid, name, perms, 100 + i)

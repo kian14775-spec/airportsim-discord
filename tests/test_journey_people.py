@@ -379,7 +379,6 @@ async def test_the_launch(w):
     assert "The questions are in." in k.card, k.card
     assert f"<@{ed.id}> is Operations Manager. That rank is gone" in k.card and f"<@{tia.id}>" in k.card, k.card
     await k.desk()
-    await k.press("Something else")
     assert "Open the new staff team" in k.card, f"it is on the desk too, not only in a message: {k.card}"
     launch = w.bot.get_cog("Launch")
     real = launch.step_archive
@@ -413,6 +412,84 @@ async def test_the_launch(w):
     assert "One setting is left" not in w.person(DALZ).card, "done is done, for both"
     await k.command("launch")
     assert "Launched" in k.card and "Nothing is left to do" in k.card, k.card
+
+
+@before_the_launch
+async def test_the_launch_card_says_what_is_special(w):
+    """Kian tried a seat too: that is nobody's news. Somebody got all rights in Staff HQ by hand: the card says so first."""
+    k, crew = w.person(KIAN), w.mod("crew")
+    tia, xan = await w.staff("Tia", "qa", "trainee"), await w.new("Xan", hq=True)
+    crew.save(crew.Seat(KIAN, None, "ops", 78, None, 60, w.now - 5 * 86400))
+    w.mod("db").kv_set("qa_import_v3", 1)                 # the old QA server was copied long ago
+    await w.give(xan.id, "Quality Assurance")
+    hq = w.bot.get_guild(HQ)
+    await hq.get_member(xan.id).add_roles(w.mod("core").role(hq, "director"))
+    await w.round()
+    await k.desk()
+    assert "Open the new staff team" in k.card and "promises" not in k.card, f"the boss never goes through the setup: {k.card}"
+    assert w.mod("cogs.hq").seat_title(crew.get(KIAN), KIAN) == "Director" and w.mod("guide").numbers(KIAN) is None
+    await k.press("More")
+    assert "My people" in k.card and "Leave the team" not in k.card, k.card
+    await k.command("launch")
+    assert "Operations Manager" not in k.card and f"1 test seat ends: <@{tia.id}>." in k.card, k.card
+    assert "Look at this first" in k.card and f"<@{xan.id}> has the role **Director** in Staff HQ, given by hand." in k.card, k.card
+    assert "Make them a Head first" in k.card, k.card
+    crew.save(crew.Seat(xan.id, "media", "head", 79, None, 60, w.now))
+    await k.command("launch")
+    assert "given by hand" in k.card and "Make them a Head first" not in k.card, f"a Head stays: {k.card}"
+    await k.press("Every step")
+    assert f"<@{KIAN}>" not in k.card and f"<@{tia.id}>" in k.card, k.card
+    await k.press("Back")
+    await k.press("Add the questions")
+    await k.fill([("questions.yaml", sample().encode("utf-8"))])
+    await k.press("Launch")
+    await k.press("Yes, launch now")
+    await w.settle()
+    assert "Test seats end, the Heads stay: 1 person" in k.card, k.card
+    assert crew.get(KIAN).status == "former" and crew.get(xan.id).status == "active"
+    assert "Former Staff" not in k.roles(MAIN) and "Director" in k.roles(HQ), "Kian only tried a seat"
+
+
+@before_the_launch
+async def test_the_boss_tries_a_seat(w):
+    """Kian takes a normal seat to see how it is: the same steps as everybody, and Launch day is one press away."""
+    k, crew = w.person(KIAN), w.mod("crew")
+    await w.staff("Hana", "support", "head")
+    me = w.bot.get_guild(MAIN).get_member(KIAN)
+    await w.bot.get_cog("HQ").set_seat(me, me, "support", "trainee", None)
+    await w.settle()
+    await k.desk()
+    assert "Launch day" not in k.card and "[Start]" in k.card, f"a new Trainee's first step: {k.card}"
+    await k.set_up()
+    await k.desk()
+    assert w.mod("cogs.hq").seat_title(crew.get(KIAN), KIAN) == "Support Trainee" and "Launch day" not in k.card, k.card
+    await k.press("Something else")
+    assert "Open the new staff team" in k.card, k.card
+
+
+@before_the_launch
+async def test_the_rebuild_of_staff_hq_is_finished(w):
+    """The first run stopped at an empty old section. The second takes it away, and Kian hears that it's done."""
+    from asbot.jobs import staff_hq
+    from asbot.layout import sync
+    k, hq = w.person(KIAN), w.bot.get_guild(HQ)
+    old = await hq.create_category("CONTROL TOWER")
+    full = await hq.create_category("Still in use")
+    await hq.create_text_channel("somebody-writes-here", category=full)
+    state = sync.load_state(HQ)
+    sync.save_state(HQ, {**state, "cat:hq_tower": old.id, "cat:hq_full": full.id})
+    await w.settle()
+    out = await staff_hq.run(w.bot, {"id": "staff-hq-2", "again": True})
+    await w.settle()
+    names = [c.name for c in w.bot.get_guild(HQ).categories]
+    assert "CONTROL TOWER" not in names and "Still in use" in names, f"only the empty one goes: {names} {out}"
+    assert not [x for x in out if "wrong" in x], out
+    assert "Staff HQ is ready" in k.dm and "You don't need the staff log" in k.dm and "Launch day" in k.dm, k.dm
+    assert "Staff HQ has the new layout already." in await staff_hq.run(w.bot, {"id": "staff-hq-2", "again": True})
+    n = len(k.dms)
+    w.mod("db").kv_set("hq:launched", w.now)
+    await staff_hq.run(w.bot, {"id": "staff-hq-2", "again": True})
+    assert len(k.dms) == n, "launched already: no message about getting ready"
 
 
 if __name__ == "__main__":
