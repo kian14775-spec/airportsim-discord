@@ -389,7 +389,7 @@ def test_the_board_and_the_pack_card():
     t = rmod.pack_view(A, retest.take_pack(A, 1))
     assert ids(t) == [f"asbot:rtk:do:{i}:0", "asbot:rtk:stop:0:0"]
     w = words(t)
-    assert "The cargo door stays open" in w and "2. Press Close." in w and "test game" in w
+    assert "The cargo door stays open" in w and "2. Press Close." in w and "airportsim 2" in w
     assert "Code check" not in w and "Air.Doors" not in w and "someone" not in w, "testers never see the code notes"
     tested(i, A, True)
     with mock.patch.object(rmod.cards, "art", return_value="board_qa_test"):
