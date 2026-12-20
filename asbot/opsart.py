@@ -495,7 +495,7 @@ class UpdateRow:
     team: str
     state: str                          # signed / notyet / waits / idle (nothing on the list yet) / closed
     word: str                           # "Ready", "Not yet", "Waits"
-    line: str                           # "6 of 9 are tested", "Signed by Velar"
+    line: str                           # "6 of 9 are tested", "Signed by Sam"
 
 
 UPD_COL = {"signed": GREEN, "notyet": ORANGE, "waits": INK, "closed": DIM}
