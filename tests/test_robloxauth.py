@@ -324,7 +324,9 @@ def test_the_video_for_the_review_plays_and_names_every_step():
         app = web.Application()
         app.add_routes(webauth.WebAuth(NS(guild_id=1, get_guild=lambda gid: None)).routes())
         async with TestClient(TestServer(app)) as c:
-            r = await c.get("/demo")
+            r = await c.get("/demo", headers={"Accept": "*/*"})                     # not a browser: the film itself
+            assert r.status == 200 and r.headers["Content-Type"] == "video/mp4"
+            r = await c.get("/demo", headers={"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
             text = await r.text()
             assert r.status == 200 and "<video" in text and "src='/demo.mp4" in text
             assert all(name in text and scope in text and why in text for name, scope, why in webauth.WHY)

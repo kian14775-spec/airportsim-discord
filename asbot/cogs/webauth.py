@@ -199,8 +199,11 @@ class WebAuth(commands.Cog):
     async def health(self, _req):
         return web.Response(text="ok")
 
-    async def watch(self, _req):
-        """The link for Roblox's app review: the video, what happens when, and what each permission is for."""
+    async def watch(self, req):
+        """The link for Roblox's app review: the video, what happens when, and what each permission is for.
+        A tool that isn't a browser (it doesn't ask for a page) gets the video itself."""
+        if "text/html" not in req.headers.get("Accept", ""):
+            return await self.demo(req)
         return page("How the sign-in works", WATCH)
 
     async def demo(self, _req):
