@@ -87,18 +87,29 @@ class Press(discord.ui.Button):
         await self.do(interaction)
 
 
+def like(problem: str, fid: int | None) -> str | None:
+    """An answer about the same thing is there already: two of its words (or all of them) are in this title too."""
+    def words(s: str) -> set:
+        return {w.rstrip("s") for w in faq.WORD.findall(s.lower()) if len(w) > 2 and w not in faq.STOPWORDS}
+    for aid in hc.suggest(problem):
+        theirs = words(hc.get(aid)["title"])
+        if (fid is None or faq.own_id(aid) != fid) and theirs and len(theirs & words(problem)) >= min(2, len(theirs)):
+            return aid
+    return None
+
+
 class Preview(cards.CardView):
     """The answer the way players will see it, before it goes anywhere."""
 
     def __init__(self, d: Draft, uid: int):
         self.d, self.done = d, False
-        like = next((a for a in hc.suggest(d.problem) if d.fid is None or faq.own_id(a) != d.fid), None)
+        there = like(d.problem, d.fid)
         super().__init__(cards.container(
             cards.title(d.problem), cards.text(hc.render(d.text)), cards.divider(),
             cards.row(Press("Save it" if alone(uid) else "Hand it in", self.save, main=True), Press("Change it", self.change),
                       Press("Cancel", self.cancel)),
             cards.small(f"This is how players see it, under **{hc.place(d.topic)}**."
-                        + (f"\nThere is one like it already: **{hc.get(like)['title']}**" if like else ""))), timeout=900)
+                        + (f"\nThere is one like it already: **{hc.get(there)['title']}**" if there else ""))), timeout=900)
 
     async def save(self, it: discord.Interaction) -> None:
         if self.done:

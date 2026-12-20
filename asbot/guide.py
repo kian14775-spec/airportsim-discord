@@ -74,7 +74,8 @@ def _again(uid: int) -> list[Step]:
     out = []
     for r in signoff.came_back(uid):
         why = f"{names.plain(r['signer'])} says: {short(r['reason'], 140)}" if r["reason"] else "It came back to you."
-        out.append(Step("again", f"Do it again: {short(r['title'], 60)}", why, "again", str(r["id"])))
+        what = r["title"].removeprefix("New answer: ").removeprefix("Changed answer: ")
+        out.append(Step("again", f"Do it again: {short(what, 60)}", why, "again", str(r["id"])))
     return out
 
 

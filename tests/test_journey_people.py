@@ -285,7 +285,8 @@ async def test_a_buddy_shows_the_work(w):
 
 
 async def test_a_head_opens_a_staff_card(w):
-    hank, lia = await w.staff("Hank", "qa", "head"), await w.staff("Lia", "qa", "junior", days=40)
+    hank = await w.staff("Hank", "qa", "head")
+    await w.staff("Lia", "qa", "junior", days=40)
     await my_people(hank, "Lia")
     assert "On staff since" in hank.card, hank.card
     await hank.press("Their staff card")
