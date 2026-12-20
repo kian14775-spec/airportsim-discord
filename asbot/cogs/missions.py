@@ -335,8 +335,9 @@ class Missions(commands.Cog):
         g = self.hq()
         home = g.id if g and g.get_channel_or_thread(t["thread_id"] or 0) else main_guild_id()
         report, private = t["topic"] == "report", t["topic"] in ms.PRIVATE_TOPICS[1:]
+        warn = report and d.get("about_id") and not (ms.still_checked(it.user.id) or ms.answers_read(it.user.id))
         steps = ("1. Open it and look at what happened.\n"
-                 "2. In the chat: " + ("press **Warn them**.\n" if d.get("about_id") else
+                 "2. In the chat: " + ("press **Warn them**.\n" if warn else
                                        "hold the message (PC: right click), **Apps**, **Warn**.\n") +
                  "3. In the game: Kian or Dalz decides. Write them what you found with **Ask for help**.\n"
                  "4. Tell the player it is handled, then close it.") if report else (
@@ -356,7 +357,7 @@ class Missions(commands.Cog):
         if t["topic"] == "appeal":
             from .tickets import TicketButton
             btns.append(TicketButton("hand", tid))
-        if report and d.get("about_id") and not (ms.still_checked(it.user.id) or ms.answers_read(it.user.id)):
+        if warn:
             btns.append(go("warnthem", tid, label="Warn them"))
         btns.append(go("untake", tid, label="Give it back"))
         await cards.show(it, cards.CardView(cards.container(

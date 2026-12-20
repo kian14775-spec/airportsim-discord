@@ -63,6 +63,77 @@ async def test_from_the_form_to_the_first_day(w):
     assert ada.member(HQ) is not None or "Staff HQ" in ada.dm or buttons(ada.dms[-1]), ada.dm
 
 
+async def test_the_head_picks_by_hand(w):
+    """The form closes early, the Head picks the people, somebody needs more time, and the rest gets a kind answer."""
+    hana, sol = await w.staff("Hana", "support", "head"), await w.staff("Sol", "support", "senior")
+    w.mod("cogs.teamsettings").load_file(sample(), KIAN)
+    crew, long = w.mod("crew"), "I ask what they did before it broke. Then I try the same steps on my phone. " * 9
+    await hana.desk()
+    await hana.press("More")
+    await hana.press("Open", by="New people")
+    await hana.fill("1 person", "7 days")
+    await w.settle()
+    ch = next(c for c in w.bot.get_guild(MAIN).text_channels if "hiring" in c.name)
+    card = next(m for m in w.in_channel(ch.id) if buttons(m))
+    them = [await w.new(n) for n in ("Ada", "Ben", "Cal")]
+    for p in them:
+        await p.press(buttons(card)[0]["label"], on=card)
+        await p.fill("UTC+2", "weekdays after 17:00", "I like to help people", "no, first time", "6 months")
+        await p.press("Page 2")
+        await p.answer(long[:500])
+    ada, ben, cal = them
+    await hana.press("More")
+    await hana.press("Open", by="New people")
+    assert "3 forms so far" in hana.card, hana.card
+    await hana.press("Close now")
+    assert "Next: read them all" in hana.card and not [m for m in w.in_channel(ch.id) if buttons(m)]
+    for p in (hana, sol):
+        await p.desk(1)
+        for i in range(3):
+            if i == 0:
+                await p.press("Read it all")
+                assert "I try the same steps" in p.card, p.card
+                while "Next page" in p.labels:
+                    await p.press("Next page")
+                await p.press("Back")
+            await p.press("Yes")
+    await hana.desk(1)
+    assert "Who gets the try-out?" in hana.card, hana.card
+    await hana.press("Pick myself")
+    await hana.fill(["Form 2"])
+    assert "Sent to 1 person" in hana.card and "task" in ben.dm.lower() and "task" not in ada.dm.lower(), (hana.card, ben.dm)
+    await w.wait(days=5)
+    await w.tick("Hiring")
+    await hana.desk(1)
+    assert "No answer. The time is over." in hana.card, hana.card
+    await hana.press("2 more days")
+    assert "They got 2 more days." in hana.card and "Read 1 try-out" not in hana.card, hana.card
+    await w.wait(days=3)
+    await hana.desk()
+    await hana.next()
+    for _ in range(3):
+        if "Not this time" in hana.labels:
+            break
+        await hana.press("Back") if "Back" in hana.labels else await hana.press("Something else")
+    await hana.press("Not this time")
+    await hana.fill("Start a day earlier next time.")
+    assert "Start a day earlier next time." in ben.dm and "try again from" in ben.dm, ben.dm
+    await hana.desk(1)
+    await hana.press("Pick myself" if "Pick myself" in hana.labels else "Give someone a try-out")
+    await hana.fill(["Form 1"])
+    await ada.press(buttons(ada.dms[-1])[0]["label"], on="dm")
+    await ada.answer("I say hi, ask for a picture, and look it up in the Help Center.")
+    await hana.desk(1)
+    await hana.press("Hire")
+    assert crew.get(ada.id).rank == "trainee" and "Hired: Ada" in hana.card, hana.card
+    await hana.press("Send it") if "Send it" in hana.labels else None
+    await hana.desk()
+    if "Answer the" in hana.card:
+        await hana.next()
+        await hana.press("Send it")
+    assert "Not this time" in cal.dm and crew.get(cal.id) is None, cal.dm
+
+
 async def test_time_off(w):
     """Up to two weeks just counts. Longer: the Head says yes. Nobody is asked anything while they are away."""
     hank, jay = await w.staff("Hank", "qa", "head"), await w.staff("Jay", "qa", "junior", days=40)
@@ -170,6 +241,57 @@ async def test_leaving_and_coming_back(w):
     assert crew.get(jay.id).status == "active" and "Former Staff" not in jay.roles(MAIN) and jay.sees("help_desk")
     await jay.desk()
     assert "Finish your setup" in jay.card, jay.card
+
+
+async def test_stay_after_all(w):
+    """Leaving on a later day: the desk keeps a way back until then."""
+    jay, crew = await w.staff("Jay", "support", "junior", days=40), w.mod("crew")
+    await jay.desk()
+    await jay.press("More")
+    await jay.press("Leave")
+    await jay.fill("In 2 weeks", "School", True)
+    await jay.press("Yes, I leave")
+    assert crew.get(jay.id).status == "active"
+    await jay.desk()
+    await jay.press("More")
+    await jay.press("I'll stay")
+    await w.wait(days=16)
+    await w.round()
+    assert crew.get(jay.id).status == "active" and "Former Staff" not in jay.roles(MAIN), jay.dm
+
+
+async def test_a_buddy_shows_the_work(w):
+    """A Trainee watches first. Their buddy hears it on the desk, with the three steps."""
+    hana, sol = await w.staff("Hana", "support", "head"), await w.staff("Sol", "support", "senior")
+    tia, tr = await w.staff("Tia", "support", "trainee"), w.mod("training")
+    buddy = w.person(tr.running(tia.id)["buddy_id"])
+    assert buddy.id in (hana.id, sol.id)
+    for _ in range(8):                              # the pages come first
+        if tr.next_part(tr.running(tia.id))[0] == "watch":
+            break
+        await tia.turn(8)
+    assert tr.next_part(tr.running(tia.id))[0] == "watch", tia.card
+    await buddy.desk()
+    for _ in range(4):
+        if "Show Tia a task" in buddy.card.split("[")[0]:
+            break
+        await buddy.press("Something else") if "Something else" in buddy.labels else await buddy.desk()
+        if "Show Tia a task" in buddy.card:
+            break
+    await buddy.press("Start", by="Show Tia a task") if "## Something else" in buddy.card else await buddy.next()
+    assert "They watch you" in buddy.card or "Pick a time together" in buddy.card, buddy.card
+    await buddy.press("I wrote to them")
+    assert "They press a button when they watched you" in buddy.card and "Show Tia a task" not in buddy.card, buddy.card
+
+
+async def test_a_head_opens_a_staff_card(w):
+    hank, lia = await w.staff("Hank", "qa", "head"), await w.staff("Lia", "qa", "junior", days=40)
+    await my_people(hank, "Lia")
+    assert "On staff since" in hank.card, hank.card
+    await hank.press("Their staff card")
+    assert "(picture)" in hank.card, hank.card
+    await hank.press("Back")
+    assert "Lia" in hank.card, hank.card
 
 
 async def test_closed_dms_are_no_dead_end(w):

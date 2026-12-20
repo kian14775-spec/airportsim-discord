@@ -1172,6 +1172,7 @@ def _(d, app, token, mid, **_k):
 def _answer(self: Discord, t: dict, body: dict, files) -> dict:
     """A new message as the answer to a press: private, or for everybody in that channel."""
     cid = t["channel"]
+    _channel(self, cid)                                     # the post is gone: the answer has nowhere to land
     if (body.get("flags") or 0) & EPHEMERAL:
         msg = self.new_message(cid, BOT, body, files)
         del self.messages[cid][int(msg["id"])]              # nobody else sees it, it isn't in the channel
@@ -1187,6 +1188,7 @@ def _answer(self: Discord, t: dict, body: dict, files) -> dict:
 def _change(self: Discord, msg: dict, body: dict, files) -> None:
     if "components" in body and not (body.get("flags") or 0) & CARD and msg["flags"] & CARD and body["components"]:
         pass
+    _channel(self, int(msg["channel_id"]))
     self.edit_message(msg, body, files)
     if msg.get("_for"):
         mine = self.w.private.setdefault(msg["_for"], [])

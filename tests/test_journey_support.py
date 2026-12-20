@@ -523,6 +523,53 @@ async def test_a_message_of_staff_is_reported(w):
     assert len([t for t in w.posts("staff_files") if "pia" in t.name]) == 1 and "go away" in "\n".join(look(x) for x in w.in_channel(th.id))
 
 
+async def test_a_report_becomes_a_warning(w):
+    """The bot knows who the report is about: one press, one form, and the player hears it."""
+    hana, sol, amy = await team(w)
+    pia, zed = await w.new("Pia"), await w.new("Zed")
+    await pia.choose("Report a player", on=panel(w))
+    await pia.fill("Zed calls everybody dumb in the chat", "", "@" + w.name_of(zed.id).lower())
+    th = w.posts("reports")[-1]
+    await amy.desk()
+    if "Look at a report" not in amy.card:
+        await amy.press("Something else")
+    await amy.press("Start", by="Look at a report") if "## Something else" in amy.card else await amy.next()
+    assert "press **Warn them**" in amy.card and "dumb" in amy.card, amy.card
+    await amy.press("Warn them")
+    await amy.fill("Called everybody dumb", "The normal step")
+    assert "Called everybody dumb" in zed.dm and "warning" in zed.dm.lower(), zed.dm
+    await amy.desk()
+    assert "Ticket 0001" in amy.card, amy.card                  # it is still theirs: tell Pia, then close it
+    await amy.say(th.id, "Thank you Pia, they got a warning.")
+    assert "they got a warning" in pia.dm
+    await amy.press("Close", on=w.in_channel(th.id)[0])
+    await amy.choose("It's solved")
+    await amy.desk()
+    assert "Ticket 0001" not in amy.card, amy.card
+
+
+async def test_the_post_goes_away_under_your_fingers(w):
+    """Closed, private or an emergency: the post disappears. Whoever pressed still gets an answer."""
+    hana, sol, amy = await team(w)
+    pia, zed, pam, k = await w.new("Pia"), await w.new("Zed"), await w.new("Pam"), w.person(KIAN)
+    th = await ticket(w, pia, "Somebody says they will hurt themselves")
+    await amy.choose("Emergency", on=w.in_channel(th.id)[0])
+    await amy.fill("they say they will hurt themselves")
+    assert th.id not in w.d.channels and "It rings now" in amy.dm and "You did the right thing" in amy.dm, amy.dm
+    assert "Only the owners of the game can read it" in pia.dm, pia.dm
+    assert "hurt themselves" in k.dm, k.dm
+    th = await ticket(w, zed, "A staff member was rude to me")
+    await amy.choose("Only Kian and Dalz", on=w.in_channel(th.id)[0])
+    assert th.id not in w.d.channels and "Moved" in amy.dm, amy.dm
+    th = await ticket(w, pam, "How do I get a bigger plane?")
+    await amy.press("I'll take it", on=w.in_channel(th.id)[0])
+    await amy.say(th.id, "Level 5, then the shop has it.")
+    dms = len(amy.dms)
+    await amy.press("Close", on=w.in_channel(th.id)[0])
+    await amy.choose("It's solved")
+    assert th.id not in w.d.channels and "Closed. Thank you." in amy.card and len(amy.dms) == dms, (amy.card, amy.dm)
+
+
 async def test_a_saved_answer_reaches_every_player(w):
     """What helped Pia helps the next player. Two names first, and the players get exactly the words that were signed."""
     hana, sol, amy = await team(w)

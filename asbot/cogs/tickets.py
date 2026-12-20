@@ -393,8 +393,17 @@ def link_copy(src: discord.Message, copy: discord.Message, tid: int, side: str) 
 # ---------- persistent controls (survive restarts) ----------
 
 async def say(it: discord.Interaction, head: str, body: str = "", *buttons) -> None:
-    """One short private answer."""
-    await cards.show(it, cards.note(head, body, *buttons))
+    """One short private answer. The post it was pressed in is gone by now (the ticket moved)? Then it comes as a message."""
+    view = cards.note(head, body, *buttons)
+    try:
+        await cards.show(it, view)
+    except discord.NotFound:
+        if it.guild_id is None:
+            raise
+        try:
+            await it.user.send(view=view)
+        except discord.HTTPException as e:
+            log.info("ticket answer to %s: %s", it.user.id, e)
 
 
 class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t:(?P<action>[a-z]+):(?P<id>\d+)"):
@@ -1113,8 +1122,12 @@ class Tickets(commands.Cog):
         if how == "ask":
             await self.ask_close(t, self.guild.get_member(it.user.id) or it.user)
             return await say(it, "The bot asked them", "It closes when they say yes, or by itself after a day.", *more)
+        inside = it.channel_id == t["thread_id"]         # pressed in the post itself: it goes away now, so the answer comes first
+        if inside:
+            await say(it, "Closed. Thank you.", "", *more)
         await self.close(t, by=it.user, resolution=how if how in RESOLUTIONS else None)
-        await say(it, "Closed. Thank you.", "", *more)
+        if not inside:
+            await say(it, "Closed. Thank you.", "", *more)
 
     # ---------- only Kian and Dalz can fix it ----------
     async def hand_in(self, it: discord.Interaction, tid: int, words: str) -> None:
@@ -1269,8 +1282,8 @@ class Tickets(commands.Cog):
                 db.run("UPDATE tickets SET topic=?, claimed_by=?, status=? WHERE id=?", t["topic"], t["claimed_by"], t["status"], tid)
                 return False
         await self.call(made.thread, ticket(tid))
-        await self.send_to_user(ticket(tid), embed("Your ticket is private now", "Only the two people who make the game can read "
-                                                   "it from here on. Just reply here.", colour=discord.Colour(GREEN)))
+        await self.send_to_user(ticket(tid), embed("Your ticket is private now", f"{OWNERS} it from here on. Just reply here.",
+                                                   colour=discord.Colour(GREEN)))
         return True
 
     async def move_chat(self, old: discord.Thread, new: discord.Thread) -> None:
