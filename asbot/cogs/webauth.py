@@ -28,23 +28,26 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} - Airport Simulator</title>
 <style>:root{{color-scheme:dark}}*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;
 background:#0f1218;color:#e8ebf0;font:17px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}}
-main{{width:min(620px,100vw);padding:28px 24px}}h1{{font-size:30px;line-height:1.2;margin:0 0 10px}}
-h2{{font-size:17px;margin:22px 0 10px}}p{{color:#b8bec9;margin:0 0 14px}}p b{{color:#e8ebf0}}.ok{{color:#57d38c}}.no{{color:#f0a35e}}
+main{{width:min(760px,100%);padding:18px 24px}}h1{{font-size:30px;line-height:1.2;margin:0 0 10px}}
+h2{{font-size:17px;margin:18px 0 8px}}p{{color:#b8bec9;margin:0 0 12px}}p b{{color:#e8ebf0}}.ok{{color:#57d38c}}.no{{color:#f0a35e}}
 small{{color:#8b93a0}}a{{color:#8ab4ff}}.btn{{display:inline-block;background:#335fff;color:#fff;text-decoration:none;
 font-weight:600;padding:12px 24px;border-radius:10px}}.btn:hover{{background:#5078ff}}.btn.grey{{background:#2a303c}}
 .btn.grey:hover{{background:#3a4150}}.list{{border:1px solid #2a303c;border-radius:12px;margin:0 0 18px}}
-.list>div{{display:grid;grid-template-columns:150px 1fr;gap:18px;padding:13px 18px;color:#b8bec9}}
+.list>div{{display:grid;grid-template-columns:150px 1fr;gap:18px;padding:11px 18px;color:#b8bec9}}
 .list>div+div{{border-top:1px solid #2a303c}}.list b{{display:block;color:#e8ebf0}}code{{color:#8ab4ff;font-size:14px}}
 .me{{display:flex;gap:16px;align-items:center;margin:0 0 6px}}.me img{{width:68px;height:68px;border-radius:50%;background:#2a303c}}
 .me b{{display:block;font-size:21px}}.me span{{color:#b8bec9}}.code{{font:700 30px/1.2 ui-monospace,Consolas,monospace;
-letter-spacing:2px;color:#e8ebf0;margin:0 0 8px}}@media(max-width:520px){{.list>div{{grid-template-columns:1fr;gap:4px}}}}
+letter-spacing:2px;color:#e8ebf0;margin:0 12px 0 0}}@media(max-width:520px){{.list>div{{grid-template-columns:1fr;gap:4px}}}}
 </style></head><body><main><h1 class="{tone}">{title}</h1>{body}</main></body></html>"""
 
 APP = "Airport Simulator Link"
 ABOUT = ("Sign in with Roblox for the Airport Simulator community. It shows the community which Roblox player you are. "
          "We only read your Roblox username and user ID.")                     # the same words as on the app at Roblox
-WHY = (("User ID", "openid", "We keep it next to your Discord account, so we know the account is yours, also when you change your name."),
-       ("Username", "profile", "It becomes your name in our Discord community, and our helpers see it when you ask for help."))
+# The two permissions, by the names Roblox shows on its own page.
+WHY = (("Read User ID", "openid", "We keep your user ID next to your Discord account, so we know the account is yours, also when you "
+                                  "change your name."),
+       ("Read User Profile", "profile", "We only use your username. It becomes your name in our Discord community, and our helpers see "
+                                        "it when you ask for help."))
 
 
 def asked(values: tuple = ()) -> str:
@@ -171,9 +174,9 @@ class WebAuth(commands.Cog):
         return ("<h1 class='ok'>You're signed in</h1>"
                 f"<div class='me'>{img}<div><b>{who}</b><span>This is how our community sees you.</span></div></div>"
                 "<h2>What Roblox told us, and what we use it for</h2>" + asked((roblox_id, name))
-                + "<h2>Last step: your Discord account</h2><p>Press <b>Link Roblox</b> in our Discord server and type this code "
-                f"instead of your name. It works once, for 10 minutes.</p><p class='code'>{starlink.new_code(roblox_id, name, db.now())}</p>"
-                "<p><a class='btn grey' href='/'>Sign out</a></p>")
+                + "<h2>Last step: your Discord account</h2><p>Press <b>Link Roblox</b> in our Discord server and type this code. "
+                f"It works once, for 10 minutes.</p><div class='me'><p class='code'>{starlink.new_code(roblox_id, name, db.now())}</p>"
+                "<a class='btn grey' href='/'>Sign out</a></div>")
 
     async def health(self, _req):
         return web.Response(text="ok")

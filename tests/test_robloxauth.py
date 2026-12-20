@@ -289,7 +289,7 @@ def test_sign_in_on_our_website_ends_with_a_code_for_discord():
                     r = await c.get("/roblox/start", allow_redirects=False)
                     to = urlparse(r.headers["Location"])
                     q = parse_qs(to.query)
-                    assert r.status == 302 and r.headers["Location"].startswith(ra.AUTH_URL) and q["prompt"] == ["consent"]
+                    assert r.status == 302 and r.headers["Location"].startswith(ra.AUTH_URL) and q["prompt"] == ["select_account consent"]
                     return q["state"][0]
                 first, state = await sign_in(), await sign_in()       # two visitors at once don't get in each other's way
                 assert ra.peek(first, db.now()) and (await c.get(f"{ra.CALLBACK}?state={state}&code=abc")).status == 200

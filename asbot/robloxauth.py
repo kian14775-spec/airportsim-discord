@@ -87,7 +87,7 @@ def _challenge(verifier: str) -> str:
 
 def start(discord_id: int, now: float, prompt: str = "") -> tuple[str, str]:
     """A fresh one-time sign-in link for this member -> (url, state). Older links of theirs stop working.
-    discord_id 0 = somebody on our website. `prompt` = which of Roblox's pages they always see ("consent")."""
+    discord_id 0 = somebody on our website. `prompt` = which of Roblox's pages they always see."""
     _tables()
     db.run("DELETE FROM oauth_pending WHERE created<? OR discord_id=? AND discord_id!=0", now - TTL, discord_id)
     state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
@@ -99,9 +99,9 @@ def start(discord_id: int, now: float, prompt: str = "") -> tuple[str, str]:
 
 
 def start_web(now: float) -> str:
-    """The same for somebody on our own website: Roblox always shows them what they allow. Only the newest 1000 count, so
-    nobody can fill the table."""
-    url, _ = start(0, now, "consent")
+    """The same for somebody on our own website: Roblox always shows them what they allow ("consent"; it refuses that without
+    "select_account", seen live 2026-12-20). Only the newest 1000 count, so nobody can fill the table."""
+    url, _ = start(0, now, "select_account consent")
     db.run("DELETE FROM oauth_pending WHERE discord_id=0 AND state NOT IN (SELECT state FROM oauth_pending WHERE discord_id=0 "
            "ORDER BY created DESC, rowid DESC LIMIT 1000)")
     return url
