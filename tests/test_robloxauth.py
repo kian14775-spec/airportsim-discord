@@ -310,6 +310,37 @@ def test_sign_in_on_our_website_ends_with_a_code_for_discord():
     asyncio.run(go())
 
 
+def test_the_video_for_the_review_plays_and_names_every_step():
+    """/demo is the link Roblox's review opens: a video under a minute that starts at once, when each step happens, and the use of
+    every permission. Served by the real routes of the website."""
+    import struct
+    from types import SimpleNamespace as NS
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from asbot.cogs import webauth
+    setup_env()
+
+    async def go():
+        app = web.Application()
+        app.add_routes(webauth.WebAuth(NS(guild_id=1, get_guild=lambda gid: None)).routes())
+        async with TestClient(TestServer(app)) as c:
+            r = await c.get("/demo")
+            text = await r.text()
+            assert r.status == 200 and "<video" in text and "src='/demo.mp4" in text
+            assert all(name in text and scope in text and why in text for name, scope, why in webauth.WHY)
+            assert all(what in text for _, what in webauth.STEPS)
+            r = await c.get("/demo.mp4?v=2", headers={"Range": "bytes=0-99"})       # a player asks for pieces
+            assert r.status == 206 and r.headers["Content-Type"] == "video/mp4" and len(await r.read()) == 100
+            film = await (await c.get("/demo.mp4")).read()
+        assert film.find(b"moov") < film.find(b"mdat") and b"avc1" in film           # starts before it is all there, in every browser
+        at = film.find(b"mvhd") + 4
+        scale, length = struct.unpack(">II", film[at + 12:at + 20])
+        times = [t for t, _ in webauth.STEPS]
+        assert times == sorted(set(times)) and times[0] == 0 and times[-1] < length / scale < 60, length / scale
+        assert len(film) < 5_000_000
+    asyncio.run(go())
+
+
 def test_the_website_keeps_only_the_newest_sign_ins():
     setup_env()
     db.run("DELETE FROM oauth_pending")

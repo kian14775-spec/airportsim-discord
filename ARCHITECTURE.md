@@ -39,7 +39,7 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | File | Feature |
 |---|---|
 | `verify.py` | Welcome message (rules, Link Roblox, role menus), the two ways to link a Roblox account (a star, or Sign in with Roblox), welcome DM |
-| `webauth.py` | The bot's small public website: sign in with Roblox (from Discord or on the page itself, which ends with a code for Discord), privacy, terms, the demo video for Roblox's review |
+| `webauth.py` | The bot's small public website: sign in with Roblox (from Discord or on the page itself, which ends with a code for Discord), privacy, terms, `/demo` with the video of a real sign-in for Roblox's review |
 | `tickets.py` | Tickets: the player talks to the bot in DMs, staff answer in one post in Staff HQ #tickets. A Trainee's answer waits for the buddy; purchases and unbans wait for Kian or Dalz; private ones only they see. Password filter on member DMs |
 | `devdesk.py` | The Dev Desk for Kian + Dalz: #dev-board (one post per item, buttons), #dev-desk live card, /dev, answers back into tickets, update day. Rules in `asbot/devboard.py` |
 | `answers.py` | Saved answers: one form (/answer add, a ticket's menu, right-click a good answer), shown the way players see it, then a second name. Kian and Dalz save at once |

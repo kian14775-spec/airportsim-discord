@@ -2,7 +2,7 @@
 - "Sign in with Roblox" from Discord comes back to it (/roblox/callback).
 - People can sign in on the page itself (/ -> /roblox/start). Then it shows what Roblox told us, what we use it for, and a
   code for Discord. This is the page Roblox looks at when it reviews the app, so the words here = the words on the app.
-Plus the privacy + terms pages Roblox asks for. Starts only when Railway gives a PORT (or PUBLIC_URL is set), so local runs
+Plus the privacy + terms pages Roblox asks for, and /demo: the video of a real sign-in for its review. Starts only when Railway gives a PORT (or PUBLIC_URL is set), so local runs
 and tests never open a port. Rules + flow: asbot/robloxauth.py, asbot/starlink.py (the code).
 """
 from __future__ import annotations
@@ -37,7 +37,8 @@ font-weight:600;padding:12px 24px;border-radius:10px}}.btn:hover{{background:#50
 .list>div+div{{border-top:1px solid #2a303c}}.list b{{display:block;color:#e8ebf0}}code{{color:#8ab4ff;font-size:14px}}
 .me{{display:flex;gap:16px;align-items:center;margin:0 0 6px}}.me img{{width:68px;height:68px;border-radius:50%;background:#2a303c}}
 .me b{{display:block;font-size:21px}}.me span{{color:#b8bec9}}.code{{font:700 30px/1.2 ui-monospace,Consolas,monospace;
-letter-spacing:2px;color:#e8ebf0;margin:0 12px 0 0}}@media(max-width:520px){{.list>div{{grid-template-columns:1fr;gap:4px}}}}
+letter-spacing:2px;color:#e8ebf0;margin:0 12px 0 0}}video{{display:block;max-width:100%;max-height:74vh;margin:0 auto 14px;
+border-radius:12px;background:#000}}.list.steps>div{{grid-template-columns:44px 1fr}}@media(max-width:520px){{.list>div{{grid-template-columns:1fr;gap:4px}}}}
 </style></head><body><main><h1 class="{tone}">{title}</h1>{body}</main></body></html>"""
 
 APP = "Airport Simulator Link"
@@ -74,6 +75,20 @@ TERMS = ("<p>Linking your Roblox account is optional and free. Only link an acco
          "someone else's account, or trying to trick the bot, can get you removed from the server.</p>"
          "<p>The server rules and Discord's and Roblox's own terms apply. We can change or stop this feature at "
          "any time.</p><p><a href='/'>Back</a></p>")
+
+# The video of a real sign-in (assets/web/demo.mp4), for Roblox's review. The seconds = where each step starts in it.
+STEPS = ((0, "Our page, signed out. It says what we ask for, and why."),
+         (6, "Roblox asks which account."),
+         (10, "Roblox shows what we ask for: Read User ID and Read User Profile."),
+         (25, "The player gives access. Roblox sends them back to us."),
+         (27, "Signed in. Our page shows both permissions, and what we use each one for."),
+         (50, "Signed out again."))
+WATCH = ("<video id='v' src='/demo.mp4?v=2' controls playsinline preload='auto'></video>"
+         "<p>A real sign-in, recorded from the screen at normal speed. Nothing is cut.</p><div class='list steps'>"
+         + "".join(f"<div><a href='/demo.mp4?v=2#t={t}' onclick='v.currentTime={t};v.play();return false'>0:{t:02d}</a><span>{what}</span></div>"
+                   for t, what in STEPS)
+         + "</div><h2>What we ask Roblox for, and why</h2>" + asked()
+         + "<p><a href='/'>Try it yourself</a> &nbsp; <a href='/privacy'>Privacy</a> &nbsp; <a href='/terms'>Terms</a></p>")
 
 
 # What the callback page can say: key -> (title, body). Used by the server-made pages and by FINISH_JS.
@@ -144,14 +159,17 @@ class WebAuth(commands.Cog):
         if not port and not os.environ.get("PUBLIC_URL"):
             return                                  # local run / tests: no web server
         app = web.Application()
-        app.add_routes([web.get("/", self.home), web.get("/health", self.health), web.get("/roblox/start", self.start),
-                        web.get(ra.CALLBACK, self.callback), web.post("/roblox/finish", self.finish),
-                        web.get("/privacy", self.privacy), web.get("/terms", self.terms),
-                        web.get("/demo.mp4", self.demo)])
+        app.add_routes(self.routes())
         self.runner = web.AppRunner(app, access_log=None)   # no access log: the callback URL carries a one-time code
         await self.runner.setup()
         await web.TCPSite(self.runner, "0.0.0.0", int(port or 8080)).start()
         log.info("web: listening on %s (public %s)", port or 8080, ra.public_url() or "not set")
+
+    def routes(self) -> list:
+        return [web.get("/", self.home), web.get("/health", self.health), web.get("/roblox/start", self.start),
+                web.get(ra.CALLBACK, self.callback), web.post("/roblox/finish", self.finish),
+                web.get("/privacy", self.privacy), web.get("/terms", self.terms),
+                web.get("/demo", self.watch), web.get("/demo.mp4", self.demo)]
 
     async def cog_unload(self):
         if self.runner:
@@ -181,8 +199,12 @@ class WebAuth(commands.Cog):
     async def health(self, _req):
         return web.Response(text="ok")
 
+    async def watch(self, _req):
+        """The link for Roblox's app review: the video, what happens when, and what each permission is for."""
+        return page("How the sign-in works", WATCH)
+
     async def demo(self, _req):
-        """The demo video of the sign-in that Roblox's app review asks for (a public link, under 1 minute)."""
+        """The video itself (under 1 minute)."""
         if not DEMO.exists():
             raise web.HTTPNotFound()
         return web.FileResponse(DEMO, headers={"Cache-Control": "public, max-age=3600"})
