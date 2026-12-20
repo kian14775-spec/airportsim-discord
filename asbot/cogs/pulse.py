@@ -106,7 +106,7 @@ class Pulse(commands.Cog):
             view = cards.CardView(cards.container(
                 cards.title("You're almost in!", f"You joined the **{g.name}** Discord, but most channels stay hidden "
                                                  "until you verify. It takes 30 seconds."),
-                cards.text(f"Open {welcome.mention} and press **Verify**. Then you can chat, share screenshots, "
+                cards.text(f"Open {welcome.mention} and press **Link Roblox**. Then you can chat, share screenshots, "
                            "get help and vote on what comes next."),
                 cards.row(discord.ui.Button(label="Go to verify", url=welcome.jump_url)), accent=ui.BRAND))
             try:

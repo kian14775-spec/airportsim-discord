@@ -26,13 +26,18 @@ welcome:
     Play the game: https://www.roblox.com/games/96895507707354
     Roblox group: https://www.roblox.com/communities/35719109
 
-# Verify (cogs/verify.py + asbot/robloxauth.py). The only way to link is Sign in with Roblox (Railway:
-# ROBLOX_CLIENT_ID + the public domain; no secret). Until Roblox reviews the app it is private (max 10 different
-# people) -> only oauth_testers can link; everyone else is told linking is paused. After the review:
-# oauth: true = everyone. The code-in-About way is gone (Roblox hides About text from bots since 2026-08).
+# Verify (cogs/verify.py). Two ways to link a Roblox account:
+# stars = for everybody: a star on one of these pages (asbot/starlink.py), the first one without a star from them. Roblox
+#   made all three itself; the first one is for all ages ("Minimal"), so nobody is kept out. game = universe id.
+# oauth = Sign in with Roblox (asbot/robloxauth.py; Railway: ROBLOX_CLIENT_ID + the public domain, no secret). Until Roblox
+# approves the app only 10 different people can use it: oauth_testers. After the yes: oauth: true = everybody sees it first.
 verify:
+  stars:
+    - {place: 25415, game: 246424, name: Rocket Arena}
+    - {place: 1818,  game: 13058,  name: Crossroads}
+    - {place: 14403, game: 295594, name: Chaos Canyon}
   oauth: false
-  # Kian + the 5 test-week staff (their training needs a Roblox link): Jinx, Earl, Velar, geo, uhXylor
+  # Kian + the five people of the test week
   oauth_testers: [1324764902451314698, 883771364408954880, 714333948817309702, 703663328949436446,
                   1093149403029708891, 1387444570429722697]
 

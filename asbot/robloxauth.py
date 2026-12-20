@@ -7,9 +7,10 @@ No codes to copy, no bio edits. Nothing here stores a Roblox token: the bot read
 Needs (Creator Dashboard > OAuth 2.0 Apps, on an ID-verified Roblox account): an app with scopes `openid` +
 `profile` and the redirect URL `<public url>/roblox/callback`, then the Railway variable ROBLOX_CLIENT_ID (+ PUBLIC_URL,
 or Railway's own RAILWAY_PUBLIC_DOMAIN). No client secret is needed: see server_side().
-Until Roblox reviews the app it is private = max 10 different people: config `verify.oauth_testers` (Discord ids)
-see it; `verify.oauth: true` (after the review) = everyone. Roblox accounts under 13 can't use OAuth at all.
-The old code-in-About way is gone: Roblox stopped showing About text to bots (August 2026), see cogs/verify.py.
+Until Roblox approves the app it is private = max 10 different people: config `verify.oauth_testers` (Discord ids)
+see it; `verify.oauth: true` (after the yes) = everyone. Some accounts can't use OAuth at all (Roblox's own rule): they, and
+everybody until then, link with a star (starlink.py). The same sign-in is on our own website too (discord_id 0): that is
+what Roblox's review looks at, and it ends with a code for Discord.
 """
 from __future__ import annotations
 
@@ -84,16 +85,26 @@ def _challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 
 
-def start(discord_id: int, now: float) -> tuple[str, str]:
-    """A fresh one-time sign-in link for this member -> (url, state). Older links of theirs stop working."""
+def start(discord_id: int, now: float, prompt: str = "") -> tuple[str, str]:
+    """A fresh one-time sign-in link for this member -> (url, state). Older links of theirs stop working.
+    discord_id 0 = somebody on our website. `prompt` = which of Roblox's pages they always see ("consent")."""
     _tables()
-    db.run("DELETE FROM oauth_pending WHERE discord_id=? OR created<?", discord_id, now - TTL)
+    db.run("DELETE FROM oauth_pending WHERE created<? OR discord_id=? AND discord_id!=0", now - TTL, discord_id)
     state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
     db.run("INSERT INTO oauth_pending VALUES(?, ?, ?, ?)", state, discord_id, verifier, now)
     q = {"client_id": os.environ.get("ROBLOX_CLIENT_ID", ""), "redirect_uri": redirect_uri(), "scope": SCOPES,
          "response_type": "code", "state": state, "code_challenge": _challenge(verifier),
-         "code_challenge_method": "S256", "nonce": nonce_for(state)}
+         "code_challenge_method": "S256", "nonce": nonce_for(state), **({"prompt": prompt} if prompt else {})}
     return f"{AUTH_URL}?{urlencode(q)}", state
+
+
+def start_web(now: float) -> str:
+    """The same for somebody on our own website: Roblox always shows them what they allow. Only the newest 1000 count, so
+    nobody can fill the table."""
+    url, _ = start(0, now, "consent")
+    db.run("DELETE FROM oauth_pending WHERE discord_id=0 AND state NOT IN (SELECT state FROM oauth_pending WHERE discord_id=0 "
+           "ORDER BY created DESC, rowid DESC LIMIT 1000)")
+    return url
 
 
 def nonce_for(state: str) -> str:

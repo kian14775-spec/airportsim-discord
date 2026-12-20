@@ -250,64 +250,94 @@ def test_without_a_secret_the_browser_finishes_and_the_bot_checks_the_signature(
     asyncio.run(go())
 
 
-def test_link_button_signs_in_testers_and_tells_the_rest_it_is_paused():
-    """2026-12-10: Roblox hides About text from bots, so no member is ever handed a code again."""
-    from types import SimpleNamespace
+def test_sign_in_on_our_website_ends_with_a_code_for_discord():
+    """What Roblox's review looks at: signed out -> Roblox (it always shows what they allow) -> who they are, what each
+    permission is used for, and a code that links the account in Discord."""
+    import re
+    from types import SimpleNamespace as NS
     from unittest import mock
-    from asbot.cogs import verify
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from asbot import starlink
+    from asbot.cogs import webauth, verify
     setup_env()
-    assert not hasattr(verify, "UsernameModal") and "code" not in verify.PAUSED.split("old way")[0]
+    os.environ.pop("ROBLOX_CLIENT_SECRET")
+    sign, jwks = make_roblox()
+    cog = webauth.WebAuth(NS(guild_id=1, get_guild=lambda gid: None))
+    linked = mock.AsyncMock()
 
-    def inter(uid):
-        sent = []
+    async def keys(session, now, fresh=False):
+        return jwks
 
-        async def send_message(*a, **kw):
-            sent.append((a, kw))
-        return SimpleNamespace(user=SimpleNamespace(id=uid), is_expired=lambda: False, sent=sent,
-                               response=SimpleNamespace(send_message=send_message))
-
-    with mock.patch.object(verify, "cfg", lambda: {"verify": {"oauth": False, "oauth_testers": [42]}}):
-        a, b = inter(7), inter(42)
-        asyncio.run(verify.ask_link(a))
-        asyncio.run(verify.ask_link(b))
-    (args, kw), = a.sent
-    assert args == (verify.PAUSED,) and kw == {"ephemeral": True}
-    (args, kw), = b.sent
-    buttons = kw["view"].children
-    assert len(buttons) == 1 and buttons[0].url.startswith(ra.AUTH_URL) and kw["ephemeral"]
-    verify.WAITING.clear()
-
-
-def test_linked_member_can_link_again_or_remove_the_link():
-    """A linked tester sees both buttons; Remove my link deletes the row, takes Traveler off and resets the nickname."""
-    from types import SimpleNamespace
-    from unittest import mock
-    from asbot.cogs import verify
+    async def face(uid):
+        return "https://tr.rbxcdn.com/face.png?a=1&b=2"
 
     async def go():
-        labels = [b.label for b in verify.LinkedView().children]
-        assert labels == ["Link a different account", "Remove my link"]
-        db.run("INSERT OR REPLACE INTO links VALUES(?, ?, ?, ?)", 555, 1234567, "Builderman", 1.0)
-        traveler, calls = object(), []
+        app = web.Application()
+        app.add_routes([web.get("/", cog.home), web.get("/roblox/start", cog.start), web.get(ra.CALLBACK, cog.callback),
+                        web.post("/roblox/finish", cog.finish)])
+        with (mock.patch.object(ra, "signing_keys", keys), mock.patch.object(webauth, "roblox_headshot", face),
+              mock.patch.object(verify, "oauth_done", linked)):
+            async with TestClient(TestServer(app)) as c:
+                home = await (await c.get("/")).text()
+                assert "You are signed out." in home and "href='/roblox/start'" in home and webauth.ABOUT in home
+                for name, scope, why in webauth.WHY:                  # every permission, with its use, before they sign in
+                    assert name in home and scope in home and why in home
+                assert {scope for _, scope, _ in webauth.WHY} == set(ra.SCOPES.split())
 
-        async def remove_roles(*r, reason=None):
-            calls.append(("roles", r))
-
-        async def edit(nick="?", reason=None):
-            calls.append(("nick", nick))
-
-        async def log_staff(*a, **kw):
-            calls.append(("log", kw.get("event")))
-        member = SimpleNamespace(id=555, nick="Builderman", roles=[traveler], mention="<@555>", remove_roles=remove_roles,
-                                 edit=edit, guild=SimpleNamespace(owner_id=1))
-        with (mock.patch.object(verify, "role", lambda g, k: traveler),
-              mock.patch.object(verify, "log_staff", log_staff),
-              mock.patch.object(verify, "log_card", lambda *a, **kw: None)):
-            assert await verify.unlink_member(member) is True
-            assert db.one("SELECT * FROM links WHERE discord_id=?", 555) is None
-            assert calls == [("roles", (traveler,)), ("nick", None), ("log", "unlinked")]
-            assert await verify.unlink_member(member) is False        # nothing left to remove
+                async def sign_in():
+                    r = await c.get("/roblox/start", allow_redirects=False)
+                    to = urlparse(r.headers["Location"])
+                    q = parse_qs(to.query)
+                    assert r.status == 302 and r.headers["Location"].startswith(ra.AUTH_URL) and q["prompt"] == ["consent"]
+                    return q["state"][0]
+                first, state = await sign_in(), await sign_in()       # two visitors at once don't get in each other's way
+                assert ra.peek(first, db.now()) and (await c.get(f"{ra.CALLBACK}?state={state}&code=abc")).status == 200
+                r = await c.post("/roblox/finish", json={"state": state, "id_token": sign(good_claims(state, preferred_username="Pi<b>a"))})
+                d = await r.json()
+                assert d["ok"] and "Pi&lt;b&gt;a" in d["page"] and "<b>a" not in d["page"] and "1234567" in d["page"]
+                assert "a=1&amp;b=2" in d["page"] and all(why in d["page"] for _, _, why in webauth.WHY) and "Sign out" in d["page"]
+                code = re.search(r"<p class='code'>(\d{4}-\d{4})</p>", d["page"])[1]
+                assert starlink.what(code) == ("code", code.replace("-", ""))
+                assert starlink.take_code(code.replace("-", ""), db.now()) == (1234567, "Pi<b>a")
+                assert starlink.take_code(code.replace("-", ""), db.now()) is None       # once
+                assert not linked.called                              # nobody in Discord is linked by this alone
+                os.environ.pop("ROBLOX_CLIENT_ID")
+                assert (await c.get("/roblox/start", allow_redirects=False)).status == 503
+        from asbot import core
+        if core._session:
+            await core._session.close()
     asyncio.run(go())
+
+
+def test_the_website_keeps_only_the_newest_sign_ins():
+    setup_env()
+    db.run("DELETE FROM oauth_pending")
+    _, mine = ra.start(77, 1000.0)
+    for i in range(1003):
+        ra.start_web(1000.0 + i / 100)
+    assert db.one("SELECT COUNT(*) n FROM oauth_pending WHERE discord_id=0")["n"] == 1000 and ra.peek(mine, 1010.0)
+    db.run("DELETE FROM oauth_pending")
+
+
+def test_what_people_type():
+    from asbot import starlink as sl
+    for typed, means in {"builderman": ("name", "builderman"), " @Builder_Man ": ("name", "Builder_Man"),
+                         "https://www.roblox.com/users/156/profile": ("id", "156"), "4821-9037": ("code", "48219037"),
+                         "https://www.roblox.com/de/users/156/profile?x=1": ("id", "156"), "4821 - 9037": ("code", "48219037"),
+                         "48219037": ("name", "48219037"), "Builder Man": None, "ab": None, "a" * 21: None, "": None,
+                         "https://www.roblox.com/games/1818": None}.items():
+        assert sl.what(typed) == means, (typed, sl.what(typed))
+
+
+def test_the_pages_for_the_star_are_whole():
+    """Every page in config/bot.yaml has its place, its game and its name, and none of them is our own game: the link must
+    never look like we collect stars for it."""
+    from asbot import core, starlink as sl
+    spots = sl.spots()
+    assert len(spots) >= 2 and all(set(s) == {"place", "game", "name"} for s in spots)
+    assert len({s["place"] for s in spots}) == len({s["game"] for s in spots}) == len(spots)
+    assert not any(str(s["place"]) in core.cfg()["game"]["link"] for s in spots)
 
 
 if __name__ == "__main__":

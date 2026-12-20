@@ -1,6 +1,9 @@
-"""The bot's tiny public website (Railway): where "Sign in with Roblox" comes back to, plus the privacy + terms
-pages Roblox asks for when it reviews the app. Starts only when Railway gives a PORT (or PUBLIC_URL is set), so
-local runs and tests never open a port. Rules + flow: asbot/robloxauth.py.
+"""The bot's tiny public website (Railway). Two things happen here:
+- "Sign in with Roblox" from Discord comes back to it (/roblox/callback).
+- People can sign in on the page itself (/ -> /roblox/start). Then it shows what Roblox told us, what we use it for, and a
+  code for Discord. This is the page Roblox looks at when it reviews the app, so the words here = the words on the app.
+Plus the privacy + terms pages Roblox asks for. Starts only when Railway gives a PORT (or PUBLIC_URL is set), so local runs
+and tests never open a port. Rules + flow: asbot/robloxauth.py, asbot/starlink.py (the code).
 """
 from __future__ import annotations
 
@@ -14,46 +17,69 @@ import discord
 from aiohttp import web
 from discord.ext import commands
 
-from .. import db, robloxauth as ra
-from ..core import cfg, http, roblox_user
+from .. import db, robloxauth as ra, starlink
+from ..core import cfg, http, roblox_headshot, roblox_user
 
 log = logging.getLogger("asbot.webauth")
 
 DEMO = Path(__file__).resolve().parents[2] / "assets" / "web" / "demo.mp4"
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · Airport Simulator</title>
-<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1218;color:#e8ebf0;
-font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}}main{{max-width:520px;padding:32px}}
-h1{{font-size:26px;margin:0 0 12px}}p{{color:#b8bec9;margin:0 0 12px}}.ok{{color:#57d38c}}.no{{color:#f0a35e}}
-small{{color:#7d8590}}a{{color:#8ab4ff}}</style></head><body><main><h1 class="{tone}">{title}</h1>{body}
-<small>Airport Simulator Discord</small></main></body></html>"""
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} - Airport Simulator</title>
+<style>:root{{color-scheme:dark}}*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;
+background:#0f1218;color:#e8ebf0;font:17px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}}
+main{{width:min(620px,100vw);padding:28px 24px}}h1{{font-size:30px;line-height:1.2;margin:0 0 10px}}
+h2{{font-size:17px;margin:22px 0 10px}}p{{color:#b8bec9;margin:0 0 14px}}p b{{color:#e8ebf0}}.ok{{color:#57d38c}}.no{{color:#f0a35e}}
+small{{color:#8b93a0}}a{{color:#8ab4ff}}.btn{{display:inline-block;background:#335fff;color:#fff;text-decoration:none;
+font-weight:600;padding:12px 24px;border-radius:10px}}.btn:hover{{background:#5078ff}}.btn.grey{{background:#2a303c}}
+.btn.grey:hover{{background:#3a4150}}.list{{border:1px solid #2a303c;border-radius:12px;margin:0 0 18px}}
+.list>div{{display:grid;grid-template-columns:150px 1fr;gap:18px;padding:13px 18px;color:#b8bec9}}
+.list>div+div{{border-top:1px solid #2a303c}}.list b{{display:block;color:#e8ebf0}}code{{color:#8ab4ff;font-size:14px}}
+.me{{display:flex;gap:16px;align-items:center;margin:0 0 6px}}.me img{{width:68px;height:68px;border-radius:50%;background:#2a303c}}
+.me b{{display:block;font-size:21px}}.me span{{color:#b8bec9}}.code{{font:700 30px/1.2 ui-monospace,Consolas,monospace;
+letter-spacing:2px;color:#e8ebf0;margin:0 0 8px}}@media(max-width:520px){{.list>div{{grid-template-columns:1fr;gap:4px}}}}
+</style></head><body><main><h1 class="{tone}">{title}</h1>{body}</main></body></html>"""
 
-PRIVACY = ("<p>When you press <b>Sign in with Roblox</b> in our Discord server, Roblox tells our bot your Roblox "
-           "user id and username. We save those next to your Discord id so staff and the bot know which Roblox "
+APP = "Airport Simulator Link"
+ABOUT = ("Sign in with Roblox for the Airport Simulator community. It shows the community which Roblox player you are. "
+         "We only read your Roblox username and user ID.")                     # the same words as on the app at Roblox
+WHY = (("User ID", "openid", "We keep it next to your Discord account, so we know the account is yours, also when you change your name."),
+       ("Username", "profile", "It becomes your name in our Discord community, and our helpers see it when you ask for help."))
+
+
+def asked(values: tuple = ()) -> str:
+    """The two things we ask Roblox for and what we use them for. With `values`: what Roblox said."""
+    rows = "".join(f"<div><span><b>{n}</b><code>{scope}</code></span><span>"
+                   + (f"<b>{html.escape(str(values[i]))}</b>" if values else "") + f"{why}</span></div>"
+                   for i, (n, scope, why) in enumerate(WHY))
+    return f'<div class="list">{rows}</div>'
+
+
+PRIVACY = ("<p>When you press <b>Sign in with Roblox</b>, in our Discord server or on this website, Roblox tells us your Roblox "
+           "user ID and username. We save those next to your Discord ID, so our helpers and the bot know which Roblox "
            "account is yours (your profile card, support tickets, staff applications).</p>"
            "<p>We never see your Roblox password, we don't keep any Roblox token, and we can't do anything on your "
            "Roblox account. We don't sell or share this with anyone.</p>"
-           "<p>Want it removed? Open a ticket in #support and ask, or leave the server.</p>")
-HOME = ("<p>This is the bot of the <b>Airport Simulator</b> Discord server, the community of the Roblox game "
-        "Airport Simulator.</p>"
-        "<p><b>Sign in with Roblox</b> links your Roblox account to your Discord account in that server. Press "
-        "<b>Link Roblox</b> in the server, press <b>Confirm and Give Access</b> on Roblox, done. Your nickname in the server becomes "
-        "your Roblox name and you get the Traveler role.</p>"
-        "<p><a href='/privacy'>Privacy</a> · <a href='/terms'>Terms</a> · <a href='{game}'>Play Airport Simulator</a></p>")
+           "<p>Want it removed? Press <b>Link Roblox</b> in the server, then <b>Remove my link</b>. It is gone at once.</p>"
+           "<p><a href='/'>Back</a></p>")
+HOME = (f"<p>{ABOUT}</p><p><b>You are signed out.</b></p>"
+        "<p><a class='btn' href='/roblox/start'>Sign in with Roblox</a></p>"
+        "<h2>What we ask Roblox for, and why</h2>" + asked()
+        + "<p>We never see your password, and we can't change anything on your Roblox account.</p>"
+        "<p><a href='/privacy'>Privacy</a> &nbsp; <a href='/terms'>Terms</a> &nbsp; <a href='GAME'>Play Airport Simulator</a></p>")
 TERMS = ("<p>Linking your Roblox account is optional and free. Only link an account that is yours. Linking "
          "someone else's account, or trying to trick the bot, can get you removed from the server.</p>"
          "<p>The server rules and Discord's and Roblox's own terms apply. We can change or stop this feature at "
-         "any time.</p>")
+         "any time.</p><p><a href='/'>Back</a></p>")
 
 
 # What the callback page can say: key -> (title, body). Used by the server-made pages and by FINISH_JS.
 SAY = {
     "ok": ("You're verified", "<p>Your Roblox account is linked. You can close this tab and go back to Discord.</p>"),
     "expired": ("This link has expired", "<p>Sign-in links work once, for 10 minutes. Go back to Discord and press "
-                "<b>Link Roblox</b> again.</p>"),
+                "<b>Link Roblox</b> again, or <a href='/'>start here</a>.</p>"),
     "roblox": ("Roblox didn't confirm it", "<p>Something went wrong on Roblox's side. Go back to Discord and press "
-               "<b>Link Roblox</b> again in a minute.</p>"),
+               "<b>Link Roblox</b> again in a minute, or <a href='/'>start here</a>.</p>"),
     "join": ("Join the server first", "<p>You need to be in the Airport Simulator Discord server to link. Join, then "
              "press <b>Link Roblox</b> again.</p>"),
 }
@@ -85,6 +111,11 @@ FINISH_JS = """
     }
     const f = await post({state: state, id_token: t.id_token});
     const d = await f.json().catch(() => ({}));
+    if (d.ok && d.page) {                              // they signed in on our website, not from Discord
+      document.querySelector('main').innerHTML = d.page;
+      document.title = document.querySelector('h1').textContent;
+      return;
+    }
     show(d.ok ? 'ok' : (S.say[d.why] ? d.why : 'roblox'), d.ok ? d.name : '');
   } catch (e) {
     post({state: state, fail: 'browser: ' + e}).catch(() => {});
@@ -110,8 +141,8 @@ class WebAuth(commands.Cog):
         if not port and not os.environ.get("PUBLIC_URL"):
             return                                  # local run / tests: no web server
         app = web.Application()
-        app.add_routes([web.get("/", self.home), web.get("/health", self.health), web.get(ra.CALLBACK, self.callback),
-                        web.post("/roblox/finish", self.finish),
+        app.add_routes([web.get("/", self.home), web.get("/health", self.health), web.get("/roblox/start", self.start),
+                        web.get(ra.CALLBACK, self.callback), web.post("/roblox/finish", self.finish),
                         web.get("/privacy", self.privacy), web.get("/terms", self.terms),
                         web.get("/demo.mp4", self.demo)])
         self.runner = web.AppRunner(app, access_log=None)   # no access log: the callback URL carries a one-time code
@@ -124,7 +155,25 @@ class WebAuth(commands.Cog):
             await self.runner.cleanup()
 
     async def home(self, _req):
-        return page("Airport Simulator bot", HOME.format(game=html.escape(cfg()["game"]["link"], quote=True)))
+        return page(APP, HOME.replace("GAME", html.escape(cfg()["game"]["link"], quote=True)))
+
+    async def start(self, _req):
+        """Sign in right here on the website."""
+        if not ra.configured():
+            return page("Not right now", "<p>The sign-in is switched off at the moment.</p><p><a href='/'>Back</a></p>", "no", 503)
+        raise web.HTTPFound(ra.start_web(db.now()), headers={"Cache-Control": "no-store"})
+
+    @staticmethod
+    async def signed_in(roblox_id: int, name: str) -> str:
+        """What somebody sees after they signed in on the website: who they are, what we use, and the code for Discord."""
+        face, who = await roblox_headshot(roblox_id), html.escape(name)
+        img = f'<img alt="" src="{html.escape(face, quote=True)}">' if face else ""
+        return ("<h1 class='ok'>You're signed in</h1>"
+                f"<div class='me'>{img}<div><b>{who}</b><span>This is how our community sees you.</span></div></div>"
+                "<h2>What Roblox told us, and what we use it for</h2>" + asked((roblox_id, name))
+                + "<h2>Last step: your Discord account</h2><p>Press <b>Link Roblox</b> in our Discord server and type this code "
+                f"instead of your name. It works once, for 10 minutes.</p><p class='code'>{starlink.new_code(roblox_id, name, db.now())}</p>"
+                "<p><a class='btn grey' href='/'>Sign out</a></p>")
 
     async def health(self, _req):
         return web.Response(text="ok")
@@ -145,7 +194,7 @@ class WebAuth(commands.Cog):
         q = req.query
         if q.get("error"):
             return page("Nothing was linked", "<p>You pressed cancel on Roblox. That's fine: go back to Discord "
-                        "and press <b>Link Roblox</b> whenever you want.</p>", "no")
+                        "and press <b>Link Roblox</b> whenever you want, or <a href='/'>start here</a>.</p>", "no")
         state = q.get("state", "")
         if not ra.server_side():                    # no secret: the member's browser finishes it (ra.server_side)
             pending = ra.peek(state, db.now())
@@ -161,6 +210,9 @@ class WebAuth(commands.Cog):
         got = await ra.who(http(), q.get("code", ""), pending["verifier"]) if q.get("code") else None
         if got is None:
             return page(*SAY["roblox"], "no", 502)
+        if not pending["discord_id"]:
+            body = await self.signed_in(*got)
+            return page("You're signed in", body.split("</h1>", 1)[1], "ok")
         why = await self.link(pending, got[0], got[1], state)
         if why:
             return page(*SAY[why], "no", 400)
@@ -208,6 +260,8 @@ class WebAuth(commands.Cog):
         roblox_id, roblox_name = got
         if not roblox_name:                         # the token had no name: ask Roblox's public users API
             roblox_name = (await roblox_user(roblox_id) or {}).get("name") or str(roblox_id)
+        if not pending["discord_id"]:               # they started on the website
+            return web.json_response({"ok": True, "page": await self.signed_in(roblox_id, roblox_name)})
         why = await self.link(pending, roblox_id, roblox_name, state)
         if why:
             return web.json_response({"ok": False, "why": why}, status=400)

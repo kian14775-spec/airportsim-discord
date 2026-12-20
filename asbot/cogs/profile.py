@@ -51,7 +51,7 @@ async def profile_card(member: discord.Member) -> cards.CardView:
             bits.append(f"on Roblox since {info['created'][:4]}")
         lines.append("-# " + " · ".join(bits))
     else:
-        lines.append("**Roblox** not linked yet · press **Verify** in rules-and-verify")
+        lines.append("**Roblox** not linked yet. Press **Link Roblox** in rules-and-verify.")
     if member.joined_at:
         lines.append(f"**In the server since** <t:{int(member.joined_at.timestamp())}:D>")
     plat = next((r.name for r in member.roles if r.name in PLATFORMS), None)

@@ -18,6 +18,7 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `asbot/paths.py` | Where data lives (`DATA`, layout `STATE`) + the boot-time seed merge |
 | `asbot/db.py` | SQLite on the volume (links, tickets, panels, applications...) |
 | `asbot/panels.py` | Bot-owned messages that are posted once and edited in place |
+| `asbot/starlink.py`, `asbot/robloxauth.py` | Linking a Roblox account: the star on an old Roblox game (works for everybody, public data, no key) + the codes from our website; Sign in with Roblox (OAuth, `verify.oauth_testers` only until Roblox approves the app, then `verify.oauth: true`) |
 | `asbot/crew.py` | Staff HQ seats (pure rules): 3 departments, 4 ranks, who is above whom, finished tasks, the week, time off |
 | `asbot/idcard.py` | The staff card picture (Pillow, drawn on demand) |
 | `asbot/transcripts.py` | Closed-ticket history + the private viewer |
@@ -37,7 +38,8 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 ## Features (`asbot/cogs/`)
 | File | Feature |
 |---|---|
-| `verify.py` | Welcome message (rules, Verify, role menus), Roblox verify, welcome DM |
+| `verify.py` | Welcome message (rules, Link Roblox, role menus), the two ways to link a Roblox account (a star, or Sign in with Roblox), welcome DM |
+| `webauth.py` | The bot's small public website: sign in with Roblox (from Discord or on the page itself, which ends with a code for Discord), privacy, terms, the demo video for Roblox's review |
 | `tickets.py` | Tickets: the player talks to the bot in DMs, staff answer in one post in Staff HQ #tickets. A Trainee's answer waits for the buddy; purchases and unbans wait for Kian or Dalz; private ones only they see. Password filter on member DMs |
 | `devdesk.py` | The Dev Desk for Kian + Dalz: #dev-board (one post per item, buttons), #dev-desk live card, /dev, answers back into tickets, update day. Rules in `asbot/devboard.py` |
 | `answers.py` | Saved answers: one form (/answer add, a ticket's menu, right-click a good answer), shown the way players see it, then a second name. Kian and Dalz save at once |
@@ -138,7 +140,10 @@ that still load, nobody gets them any more.
 - **Finished tasks.** `crew.work(uid, kind, ref)` counts one (the same `ref` only once); the week = 3 days with one + 15 messages. `missions.TASKS` = every task.
 - **Before the launch** (`core.launched()` is no) seats work, but nothing is posted in the main server and nobody is counted.
   `/launch` = one card that asks twice: test seats end, hiring opens, the main server's staff channels close.
-- **Plan `staff-hq-1`** (config/planner.yaml) puts the layout of Staff HQ in at the first start of this code, once.
+  Somebody who got Director or Founder in Staff HQ by hand is not a boss for the bot: the launch card says so first.
+- **Plans `staff-hq-1` and `staff-hq-2`** (config/planner.yaml) put the layout of Staff HQ in at the first start of this code. The
+  second one finished the first, which stopped at a kind of channel discord.py can't read. So never use `guild.fetch_channels()`:
+  it fails for the whole server when there is one such channel (Staff HQ has `server-hub`). Read raw, like `delete_category`.
 - Questions of the try-outs and the quiz are private: they are not in this repo. Kian adds the file on the launch card.
 - **Tests play it:** `tests/world.py` is a pretend Discord in memory. The real bot runs in it and people press real buttons
   (`tests/test_journey_*.py`). It refuses what Discord refuses: too long, too many parts, no right to do it.
