@@ -72,6 +72,53 @@ def get(cid: int):
     return db.one("SELECT * FROM fix_checks WHERE id=?", cid)
 
 
+# ---------- temporary testers ----------
+# Somebody who only comes to test what is fixed: a QA seat without training, quiz or buddy. `/seat set`, "Tester, no training".
+
+def set_temp(uid: int, on: bool) -> None:
+    if on:
+        db.kv_set(f"temp_tester:{uid}", 1)
+    else:
+        db.run("DELETE FROM kv WHERE key=?", f"temp_tester:{uid}")
+
+
+def is_temp(uid: int) -> bool:
+    return bool(db.kv_get(f"temp_tester:{uid}"))
+
+
+def tested_by(uid: int) -> int:
+    """How many fixes this person handed in."""
+    tables()
+    return db.one("SELECT COUNT(*) n FROM fix_checks WHERE by_id=?", uid)["n"]
+
+
+GAME_LINK = re.compile(r"https://(?:www\.)?roblox\.com/(?:[a-z]{2}(?:-[a-z]+)?/)?games/(\d{5,20})(?:[/?#]\S*)?$", re.I)
+
+
+def set_test_link(text: str) -> bool:
+    """The link of the test game. It is kept in the database only (this code is public)."""
+    m = GAME_LINK.match((text or "").strip())
+    if m:
+        db.kv_set("test_game_link", f"https://www.roblox.com/games/{m[1]}")
+    return bool(m)
+
+
+def game_link(place: str) -> str:
+    """Where to play: the link for "live game" or "test game" ("" = nobody gave it to the bot yet)."""
+    from .core import cfg
+    return cfg()["game"]["link"] if place == "live game" else db.kv_get("test_game_link") or ""
+
+
+def door(uid: int) -> str:
+    """What stands between this tester and the test game: "link" (the bot doesn't know their Roblox name), "wait" (Kian or
+    Dalz let them in), or "" = nothing."""
+    from . import crew
+    places = {where(i, c) for c, i in waiting() if c["held_by"] in (None, uid) and uid not in dv.jl(c["skipped"])}
+    if crew.in_test_game(uid) or places != {"test game"}:         # something is in the live game: they start with that
+        return ""
+    return "wait" if db.one("SELECT 1 FROM links WHERE discord_id=?", uid) else "link"
+
+
 def waiting_for(item_id: int):
     """The check of this item that still waits for a tester (None = nothing to test)."""
     tables()
@@ -214,7 +261,7 @@ def why_nothing(uid: int, level: int) -> str:
     """Why this person gets no fix to test right now."""
     from . import crew
     if not crew.in_test_game(uid) and any(where(i, c) == "test game" and block(i, uid, level) is None for c, i in waiting()):
-        return "These fixes are in the test game. Kian or Dalz let you in first. The bot asked them."
+        return "These fixes are in the test game. Kian or Dalz let you in first. The bot asked them, and sends you a DM when it's open."
     return "No fix waits for you right now. New ones show up by themselves."
 
 
@@ -391,9 +438,10 @@ def sweep(now: float | None = None) -> list[int]:
 
 
 def where(item, check=None) -> str:
-    """Where a tester finds the fix."""
+    """Where a tester finds the fix: "live game" or "test game". (A check can name its own place in free words, like
+    "the live game (updated 10 Dec)": everybody can open that one.)"""
     if check is not None and check["place"]:
-        return check["place"]
+        return "live game" if "live" in check["place"].lower() else "test game"
     return "live game" if item["status"] == "shipped" else "test game"
 
 

@@ -5,22 +5,20 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import io
-import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
 import discord
-from discord import app_commands
 from discord.ext import commands, tasks
 from discord.utils import MISSING
 
 from .. import cards, db, opencloud
 from ..paths import DATA, ROOT
-from ..core import cfg, channel, embed, guarded, is_staff, log, log_staff, role, staff_only
+from ..core import cfg, channel, embed, guarded, is_staff, log, log_staff, role
 
 UPVOTE = "👍"
-TEMPLATES = DATA / "data" / "templates"          # extra templates staff add with /template_add (volume)
+TEMPLATES = DATA / "data" / "templates"          # extra templates staff added earlier (volume)
 TEMPLATE_EXT = {".png", ".jpg", ".jpeg", ".psd", ".zip", ".pdn", ".kra"}
 KITS_DIR = ROOT / "assets" / "liveries"         # the official kits ship with the bot (repo)
 KITS = [  # folder, name members see, kind. Each folder: <Short>_template.png + <Short>_example.png
@@ -88,7 +86,7 @@ class Kit:
 
 
 def kits() -> list[Kit]:
-    """The official kits, then anything staff added with /template_add (an upload with the same name
+    """The official kits, then anything staff added earlier (an upload with the same name
     as a kit is skipped, the kit wins). A menu holds 25."""
     out = []
     for folder, name, kind in KITS:
@@ -404,26 +402,6 @@ class Community(commands.Cog):
         else:
             await interaction.response.send_message(text, files=files, view=MISSING if dms is None else dms,
                                                     ephemeral=True)
-
-    @app_commands.command(description="Add or replace an extra livery template (the official kits ship with the bot)")
-    @app_commands.default_permissions(moderate_members=True)
-    @staff_only()
-    async def template_add(self, interaction: discord.Interaction, name: str, file: discord.Attachment):
-        ext = Path(file.filename).suffix.lower()
-        if ext not in TEMPLATE_EXT or file.size > 10_000_000:   # bots can only send 10 MB back on this server
-            return await interaction.response.send_message(
-                f"Use {', '.join(sorted(TEMPLATE_EXT))} under 10 MB.", ephemeral=True)
-        safe = re.sub(r"[^A-Za-z0-9 _.-]", "", name).strip()[:40] or "template"
-        if any(k.name.lower() == safe.lower() and k.kind != "Extra" for k in kits()):
-            return await interaction.response.send_message(
-                f"**{safe}** is an official kit (it ships with the bot). Pick another name.", ephemeral=True)
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        for old in template_files():
-            if old.stem.lower() == safe.lower():
-                old.unlink()
-        await file.save(TEMPLATES / f"{safe}{ext}")
-        await self.ensure_templates_post()
-        await interaction.followup.send(f"Template **{safe}** saved.", ephemeral=True)
 
     async def start_contest(self, guild: discord.Guild) -> None:
         db.kv_set("contest_start", db.now())

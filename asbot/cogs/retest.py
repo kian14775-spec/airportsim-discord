@@ -13,6 +13,7 @@ Testers can't open the dev board: a card carries its own text (devboard.tester_t
 from __future__ import annotations
 
 import discord
+from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import cards, crew, db, devboard as dv, names, opsart, qa, retest, signoff, staffprofile
@@ -25,6 +26,8 @@ FILE_BYTES = 8_000_000
 
 
 RESULTS = {"pass": "It works", "fail": "Still broken", "cant": "I couldn't test it"}
+MEANS = {"pass": "You tried it twice and it's fine now.", "fail": "It still goes wrong, or something new goes wrong.",
+         "cant": "You can't find it or don't have it. Someone else tries it."}
 
 
 def signer(uid: int) -> str:
@@ -52,16 +55,25 @@ def board_view() -> cards.CardView:
                                           cards.small(f"Live. Last change <t:{int(db.now())}:R>."), banner_name=art))
 
 
-def task_text(c, item, n: int = 0) -> str:
+def try_text(test: str, limit: int = 340) -> str:
+    """The test steps: numbered ones under each other, one sentence on the same line."""
+    lines = [" ".join(ln.split()) for ln in test.splitlines() if ln.strip()]
+    text = "\n".join(lines)
+    text = text if len(text) <= limit else text[:limit - 1].rsplit(" ", 1)[0] + "…"
+    return ("\n" if len(lines) > 1 else " ") + text
+
+
+def task_text(c, item, n: int = 0, room: int = 320) -> str:
     """One fix on a tester's card: what was wrong and what to try, in a few lines."""
     num = f"{n}. " if n else ""
     lines = [f"**{num}{item['title'][:90]}**"]
     if c["state"] != "wait":
         return f"~~{num}{item['title'][:90]}~~\nHanded in: {RESULTS[c['result'] or 'pass'].lower()}."
-    what = dv.steps_text(item)
-    lines.append(what or "Do what the title says, and see if it still goes wrong.")
-    if item["test"]:
-        lines.append("**Try this:** " + " ".join(item["test"].split())[:260])
+    what = dv.steps_text(item, room) if room else ""
+    if what:
+        lines.append(f"**What was wrong:** {what}")
+    lines.append("**Try this:**" + (try_text(item["test"]) if item["test"] else " " +
+                                     ("do the same as above. Does it still go wrong?" if what else "do what the title says. Does it still go wrong?")))
     if item["device"]:
         lines.append(f"-# It was on: {item['device']}")
     bad = retest.last_fail(item["id"])
@@ -76,6 +88,12 @@ def task_text(c, item, n: int = 0) -> str:
     return "\n".join(lines)
 
 
+HOW = ("**How it works**\n1. Open the game with the button below.\n2. Do what it says next to **Try this**. Do it twice.\n"
+       "3. Come back here and press **Hand in** next to it. Say what you saw.\n"
+       "Can't find it, or don't have it? Press **Hand in** and pick **I couldn't test it**. That's fine.")
+NEW_TESTER = 5                # whoever handed in fewer fixes than this sees HOW on the card
+
+
 def pack_view(uid: int, rows: list, notice: str = "", sid: int = 0) -> cards.CardView:
     """The pack a tester holds: up to 5 fixes, each with its own Hand in button."""
     if not rows:
@@ -85,11 +103,17 @@ def pack_view(uid: int, rows: list, notice: str = "", sid: int = 0) -> cards.Car
     where = retest.where(i0, c0)
     intro = ["This was broken. Does it work now?" if len(rows) == 1 else "These were broken. Do they work now?",
              f"Play the **{where}** and try {'it' if len(rows) == 1 else 'each one'} twice."]
+    link = retest.game_link(where)
     parts = [cards.small(notice) if notice else None,
-             cards.title(f"Test {'this fix' if len(rows) == 1 else f'these {len(rows)} fixes'}", "\n".join(intro))]
-    for n, (c, item) in enumerate(rows, 1):
+             cards.title(f"Test {'this fix' if len(rows) == 1 else f'these {len(rows)} fixes'}", "\n".join(intro)),
+             cards.text(HOW if link else HOW.replace("the button below", "Roblox")) if retest.tested_by(uid) < NEW_TESTER else None,
+             cards.row(discord.ui.Button(label=f"Open the {where}", url=link)) if link else None]
+    for room in (320, 160, 0):                                  # Discord takes 4000 characters a card: the steps always stay
+        texts = [task_text(c, item, n if len(rows) > 1 else 0, room) for n, (c, item) in enumerate(rows, 1)]
+        if sum(map(len, texts)) <= 3200:
+            break
+    for text, (c, item) in zip(texts, rows):
         parts.append(cards.divider())
-        text = task_text(c, item, n if len(rows) > 1 else 0)
         parts.append(discord.ui.Section(text, accessory=TaskButton("do", item["id"], sid)) if c["state"] == "wait"
                      else cards.text(text))
     parts += [cards.divider(), cards.row(TaskButton("stop", 0, sid)),
@@ -158,6 +182,22 @@ class TaskButton(discord.ui.DynamicItem[discord.ui.Button],
         await interaction.response.send_modal(ResultModal(cog, item, None, self.sid, uid=uid))
 
 
+class LinkModal(discord.ui.Modal, title="The test game"):
+    """Kian or Dalz, once: where the test game is. Testers get it as a button."""
+
+    def __init__(self):
+        super().__init__(timeout=1800)
+        self.link = discord.ui.TextInput(max_length=200, placeholder="https://www.roblox.com/games/123456789")
+        self.add_item(discord.ui.Label(text="The link of the test game", component=self.link,
+                                       description="From its page on Roblox. Only people you let in can open it."))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await cards.wait(interaction)
+        ok = retest.set_test_link(str(self.link))
+        await interaction.client.get_cog("Desk").open(interaction, "Saved. Testers have a button to the game now." if ok else
+                                                      "That is no game link. Copy it from the page of the game on Roblox.")
+
+
 class ResultModal(discord.ui.Modal):
     """One result. `passed` is already known on a QA bug card (card=False); else the tester picks it here."""
 
@@ -166,7 +206,7 @@ class ResultModal(discord.ui.Modal):
         self.cog, self.iid, self.passed, self.sid, self.card = cog, item["id"], passed, sid, card
         self.pick = None
         if passed is None:
-            self.pick = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=v, value=k)
+            self.pick = discord.ui.RadioGroup(options=[discord.RadioGroupOption(label=v, value=k, description=MEANS[k])
                                                        for k, v in RESULTS.items()])
             self.add_item(discord.ui.Label(text="Does it work?", description=item["title"][:100], component=self.pick))
         mine = [d for d in staffprofile.get(uid)["devices"] if d in retest.DEVICES] if uid else []
@@ -207,9 +247,24 @@ class Retest(commands.Cog):
         bot.add_dynamic_items(TestButton, PickSelect, TaskButton)
         self.dirty = True
         self.loop.start()
+        self.menu = app_commands.ContextMenu(name="Make tester", callback=self.make_tester)
+        self.menu.default_permissions = discord.Permissions(administrator=True)
+        bot.tree.add_command(self.menu)
 
     def cog_unload(self):
         self.loop.cancel()
+        self.bot.tree.remove_command(self.menu.name, type=self.menu.type)
+
+    async def make_tester(self, it: discord.Interaction, member: discord.Member) -> None:
+        """Right click on somebody in the main server, Apps: a tester without training. The bot tells them the rest."""
+        from . import hq as hqmod
+        await it.response.defer(ephemeral=True)
+        hq, s = self.bot.get_cog("HQ"), crew.get(member.id)
+        said = (crew.can_seat(it.user.id, hqmod.is_boss(it.user.id), "qa", "junior") or
+                ("They are on staff already." if s and s.status in ("active", "paused") else None) or
+                ("Staff HQ is off right now." if hq is None else None) or
+                await hq.set_seat(it.user, member, "qa", "junior", "A tester for a while", temp=True))
+        await it.followup.send(said, ephemeral=True, allowed_mentions=NONE)
 
     def mark(self) -> None:
         """Something changed: redraw the board in ~1.5 s (the loop is only the backup)."""
@@ -226,6 +281,14 @@ class Retest(commands.Cog):
         """#test-board; until the layout has that channel, the card lives in #test-sessions."""
         g = self.hq()
         return (channel(g, "test_board") or channel(g, "test_sessions")) if g else None
+
+    async def go_testlink(self, it: discord.Interaction, arg: str) -> None:
+        await it.response.send_modal(LinkModal())
+
+    async def go_roblox(self, it: discord.Interaction, arg: str) -> None:
+        """A tester whose Roblox name we don't know: the same linking as in the main server."""
+        from .verify import ask_link
+        await ask_link(it)
 
     # ---------- the private pack card ----------
     async def start(self, it: discord.Interaction, sid: int = 0, only: int | None = None, notice: str = "") -> None:

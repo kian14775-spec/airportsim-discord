@@ -1664,7 +1664,7 @@ class World:
         # a Wednesday at noon, so a week has days before and after it
         self.now = now or dt.datetime(2027, 1, 6, 12, 0, tzinfo=dt.timezone.utc).timestamp()
         self.problems: list[str] = []
-        self.fine = [r"disk:", r"PyNaCl|davey|voice", r"Privileged", r"no log channel", r"offline", r"roblox \w+:", r"privileged"]
+        self.fine = [r"disk:", r"PyNaCl|davey|voice", r"Privileged", r"no log channel", r"offline", r"a Roblox name: ClientError", r"roblox \w+:", r"privileged"]
         self.seen: list[tuple[int, int]] = []        # every message anybody can see, in order
         self.private: dict[int, list[dict]] = {}
         self.forms: dict[int, dict] = {}
@@ -1857,7 +1857,6 @@ class World:
                 planner.mark(p["id"], ["before this test"])
         if launched and not again:
             db.kv_set("hq:launched", self.now)
-            db.kv_set("qa_import_v3", 1)                  # the old QA server was copied long ago
         await bot.setup_hook()
         self.seen.clear()
         return self

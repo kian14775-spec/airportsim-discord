@@ -6,7 +6,7 @@ The road (two names on every bug):
     A Senior signs (asbot/cogs/signoff.py): it goes to the developers. A 1 (the game breaks) goes to them at once.
     Fixed: it waits on #test-board like every fix. Tested and signed: done.
 The Dev Desk drives Fixed: an item marked Ready / Shipped makes its bugs Fixed; Won't fix closes them. Every reporter
-(players too) gets the Dev Desk's "fixed" DM on update day. `/qa import` copies the old QA server's open bugs once.
+(players too) gets the Dev Desk's "fixed" DM on update day.
 """
 from __future__ import annotations
 
@@ -14,16 +14,14 @@ import asyncio
 import json
 
 import discord
-from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, devboard as dv, devdraft, devgate, qa, retest, signoff, ui
-from ..core import cfg, channel, guarded, log, main_guild_id
+from .. import cards, crew, db, devboard as dv, devdraft, devgate, qa, retest, signoff
+from ..core import channel, guarded, log, main_guild_id
 from . import hq as hqmod
 
 NONE = discord.AllowedMentions.none()
 CARD_LOOK = 2          # raise it after a new look: every open bug's card is drawn again, slowly
-SKIP_TAGS = {"Fixed", "Duplicate", "Rejected", "Cannot reproduce"}   # old QA server posts that are done
 HINT = {"new": "Try it in the game. Then press one.",
         "reproduced": "It's real. A Senior signs it, then the developers get it.",
         "needs_info": "{cant} testers couldn't make it happen. {more} It closes {when} by itself.",
@@ -695,118 +693,6 @@ class QA(commands.Cog):
         except discord.HTTPException as e:
             log.warning("qa guide: %s", e)
 
-    # ---------- the old QA server ----------
-    async def import_list(self) -> tuple[list[discord.Thread], str]:
-        """Open bug posts in the old QA server not copied yet: active AND archived (old ones are archived)."""
-        s = qa.settings()
-        src = self.bot.get_guild(int(s.get("import_guild") or 0))
-        if src is None:
-            return [], "The bot isn't in the old QA server."
-        forum = discord.utils.get(src.forums, name=s.get("import_forum", "bug-reports"))
-        if forum is None:
-            return [], "No bug-reports forum in the old QA server."
-        return [th for th in await forum_threads(forum) if wanted(th)], ""
-
-    async def import_v3(self) -> None:
-        """Staff HQ v3, once: every bug outside HQ comes to #bug-reports. Old QA-server posts (tag Retest),
-        #ideas posts tagged Bug (tag From players, a reply on the post), the old hub's bug forum. Then a
-        "looks the same as" hint on likely duplicates, DEV-3 "Test" closed, and a summary for QA supervisors."""
-        if db.kv_get("qa_import_v3") or self.forum() is None:
-            return
-        made: dict[str, list[int]] = {"retest": [], "player": [], "oldhub": []}
-        todo, err = await self.import_list()
-        if err:
-            log.warning("qa import v3: %s", err)
-        for th in todo:
-            src = "retest" if th.archived else "import"
-            bid = await self.import_one(th, src)
-            if bid and src == "retest":
-                made["retest"].append(bid)
-            await asyncio.sleep(1.2)
-        main = self.bot.get_guild(main_guild_id())
-        ideas = channel(main, cfg().get("bugs", {}).get("forum", "feedback")) if main else None
-        if isinstance(ideas, discord.ForumChannel):
-            for th in await forum_threads(ideas):
-                names = {t.name for t in th.applied_tags}
-                if "Bug" not in names or names & {"Fixed", "Done"} or by_origin_done(th.id):
-                    continue
-                bid = await self.import_one(th, "player")
-                if bid:
-                    made["player"].append(bid)
-                    try:
-                        await th.send(f"Thanks for reporting this! It's now with the QA team as **{qa.code(bid)}**.",
-                                      allowed_mentions=NONE)
-                    except discord.HTTPException as e:
-                        log.warning("ideas reply %s: %s", th.id, e)
-                await asyncio.sleep(1.2)
-        hub = self.bot.get_channel(int(qa.settings().get("import_hub_forum") or 0))
-        if isinstance(hub, discord.ForumChannel):
-            for th in await forum_threads(hub):
-                if "Example" in {t.name for t in th.applied_tags} or not wanted(th):
-                    continue
-                bid = await self.import_one(th, "oldhub")
-                if bid:
-                    made["oldhub"].append(bid)
-                await asyncio.sleep(1.2)
-        dupes = 0
-        for bid in sorted(sum(made.values(), [])):
-            other = qa.same_open(bid)
-            r, o = qa.get(bid), qa.get(other) if other else None
-            if not (o and r and r["thread_id"]):
-                continue
-            try:
-                th = self.bot.get_channel(r["thread_id"]) or await self.bot.fetch_channel(r["thread_id"])
-                where = f" <#{o['thread_id']}>" if o["thread_id"] else ""
-                await th.send(f"Looks like the same bug as **{qa.code(other)}**{where}. If it is, press **Duplicate** "
-                              f"and type {qa.code(other)}.", allowed_mentions=NONE)
-                dupes += 1
-            except discord.HTTPException as e:
-                log.warning("dupe hint %s: %s", bid, e)
-        test = dv.get(3)
-        if test and test["title"].strip().lower() == "test" and test["status"] in dv.OPEN:
-            dv.set_status(3, "wontfix", None, "A test item, removed in the Staff HQ v3 clean-up")
-            if test["thread_id"]:
-                try:
-                    th = self.bot.get_channel(test["thread_id"]) or await self.bot.fetch_channel(test["thread_id"])
-                    await th.delete()
-                except discord.HTTPException as e:
-                    log.warning("DEV-3 post: %s", e)
-            dd = self.bot.get_cog("DevDesk")
-            if dd:
-                await dd.post_board()
-        db.kv_set("qa_import_v3", 1)
-        n = sum(len(v) for v in made.values())
-        g = self.hq()
-        lead = channel(g, "qa_leads") if g else None
-        if lead and n:
-            body = (f"**{len(made['retest'])}** from the old QA server, tag **Retest** (an old build: check it still "
-                    f"happens; reproduce it and the tag goes)\n**{len(made['player'])}** player posts from #ideas, "
-                    f"tag **From players** (they got a reply with the number)\n**{len(made['oldhub'])}** from the old "
-                    f"hub's bug forum\n**{dupes}** look like the same bug as another one: there's a note inside them.")
-            try:
-                await lead.send(embed=ui.card(f"{n} older bugs are now in #bug-reports", body, tone="brand"),
-                                allowed_mentions=NONE)
-            except discord.HTTPException as e:
-                log.warning("import summary: %s", e)
-        log.info("qa import v3: %s, %s dupe hints", {k: len(v) for k, v in made.items()}, dupes)
-
-    async def import_one(self, th: discord.Thread, source: str = "import") -> int | None:
-        body, files = "", []
-        try:
-            first = await th.fetch_message(th.id)
-            body = first.content
-            for a in first.attachments[:4]:
-                if a.size <= 8_000_000:
-                    files.append(await a.to_file())
-        except discord.HTTPException:
-            pass
-        replies = max(0, (th.message_count or 1) - 1)
-        body = (body or "(no text, see the original post)") + (
-            f"\n\n-# {replies} repl{'y' if replies == 1 else 'ies'} in the old post." if replies else "")
-        r = qa.add(th.name.strip("*# "), body, reporter=th.owner_id, source=source, link=th.jump_url, origin=th.id)
-        await self.post_bug(r["id"], files)
-        return r["id"]
-
     # ---------- events + loop ----------
     @commands.Cog.listener()
     async def on_thread_create(self, thread: discord.Thread):
@@ -820,7 +706,6 @@ class QA(commands.Cog):
     async def loop(self):
         if not self.loop.current_loop:
             await self.ensure_guide()
-            await self.import_v3()
         await self.redraw_all()
         for bid in qa.stale_needs_info(db.now()):
             qa.close(bid, f"{qa.GAVE_UP} in {qa.settings()['needs_info_days']} days.")
@@ -830,50 +715,6 @@ class QA(commands.Cog):
     async def _ready(self):
         await self.bot.wait_until_ready()
 
-    # ---------- commands (Staff HQ) ----------
-    group = app_commands.Group(name="qa", description="QA bugs", default_permissions=discord.Permissions(administrator=True))
-
-    @group.command(name="import", description="Copy the open bugs from the old QA server into #bug-reports (once)")
-    async def qa_import(self, interaction: discord.Interaction, go: bool = False):
-        if not (hqmod.is_boss(interaction.user.id) or interaction.user.id in hqmod.devs()):
-            return await cards.show(interaction, cards.note("Only for Kian and Dalz"))
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        todo, err = await self.import_list()
-        if err:
-            return await interaction.followup.send(err, ephemeral=True)
-        if not go:
-            names = "\n".join(f"- {t.name[:80]}{' (archived: Retest)' if t.archived else ''}" for t in todo[:25])
-            return await interaction.followup.send(
-                f"**{len(todo)} open bugs** to copy (not tagged Fixed / Duplicate / Rejected / Cannot reproduce, "
-                f"not copied before):\n{names or '- none'}\n\nRun `/qa import go:True` to copy them. Reporters are "
-                "kept; the old posts aren't changed.", ephemeral=True)
-        done = 0
-        for th in todo:
-            if await self.import_one(th, "retest" if th.archived else "import"):
-                done += 1
-            await asyncio.sleep(1.2)
-        await interaction.followup.send(f"Copied {done} bugs into {self.forum().mention if self.forum() else '#bug-reports'}.",
-                                        ephemeral=True)
-
-
-def by_origin_done(origin: int) -> bool:
-    return qa.by_origin(origin) is not None
-
-
-def wanted(th: discord.Thread) -> bool:
-    """A bug post worth copying: not the pinned how-to, not done there, not copied before."""
-    return not (th.flags.pinned or SKIP_TAGS & {t.name for t in th.applied_tags} or by_origin_done(th.id))
-
-
-async def forum_threads(forum: discord.ForumChannel) -> list[discord.Thread]:
-    """Every post in a forum, open and archived, oldest first."""
-    out = {t.id: t for t in await forum.guild.active_threads() if t.parent_id == forum.id}
-    try:
-        async for t in forum.archived_threads(limit=None):
-            out[t.id] = t
-    except discord.HTTPException as e:
-        log.warning("archived posts in #%s: %s", forum.name, e)
-    return sorted(out.values(), key=lambda t: t.id)
 
 
 async def setup(bot):

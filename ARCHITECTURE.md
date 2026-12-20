@@ -54,20 +54,21 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `hub.py` | /help (members), /staff (look a member up, warn) |
 | `modlog.py` | Logs -> #activity: messages (7-day text store, image copies, who deleted), one-line joins and leaves, boosts; names and voice only go on the timeline |
 | `auditlog.py` | Audit log entries (staff action + who + reason) -> #actions, or #alerts when dangerous |
-| `guard.py` | Anti-spam, fake links, hacked accounts, staff-ping nudges, raid lockdown (/lockdown), anti-nuke, setup check, live status card in #alerts |
+| `automod.py` | Reads every message and looks after the chat by itself: words, GIFs, ads, scams, fake links, spam, hacked accounts. Small things go quietly; every step has a Wrong button and the bot learns from it. Rules in `asbot/automod.py`, words and numbers in `config/automod.yaml` |
+| `guard.py` | Raid lockdown (/lockdown), anti-nuke, setup check, live status card in #alerts |
 | `pulse.py` | "Playing now" counter channel, one verify-reminder DM, question of the day, shot of the week, poll reminder, boost thank-you |
 | `events.py` | Plan an event (My Desk, More): a Senior signs it, the bot does the Discord event, the post, the reminder, the recap |
 | `creators.py` | Creators: link a channel, YouTube RSS (no key), new game videos in #socials with credit |
 | `admin.py` | /layout preview / apply (admins), in the main server and Staff HQ |
-| `hq.py` | Staff HQ seats: /seat, /org, /day, the roles that come with a seat (Staff HQ + main server), who sees which channel |
-| `desk.py` | My Desk: one private card, one next thing to do, **Start**. Also /id, /desk and the global `/staffcheck` (is this person real staff?) |
+| `hq.py` | Staff HQ seats: /seat, /day, right-click > Apps > Make tester, the roles that come with a seat (Staff HQ + main server), who sees which channel |
+| `desk.py` | My Desk: one private card, one next thing to do, **Start**. Also /desk and the global `/staffcheck` (is this person real staff?) |
 | `signoff.py` `missions.py` `growth.py` `mentor.py` `quiet.py` `exits.py` `people.py` `hiring.py` `asks.py` `teamsettings.py` `launch.py` `nextupdate.py` `qa.py` `retest.py` `qasessions.py` `tower.py` `reports.py` `records.py` `hqguide.py` | The staff system, see below. Each cog has its rules in `asbot/<same name>.py` |
 | `health.py` | Watchdog restart, error replies |
 
 ## Commands
 Members: `/help`, `/suggest`, `/bug`, `/rp create`, `/profile`, `/staffcheck`, `/rejoin`.
 Staff need no commands: one button, **Start**, opens My Desk (pinned in #dashboard and #start-here, also `/desk`).
-Shortcuts for staff: `/staff`, `/ticket ...`, `/answer ...`, `/qa`, `/sign`, `/id`, `/records`, `/undo`, `?` commands in a
+Shortcuts for staff: `/staff`, `/ticket ...`, `/answer ...`, `/sign`, `/records`, `/undo`, `?` commands in a
 ticket, right-click a message: Warn, Report message, Save as an answer. Kian and Dalz: `/launch`, `/seat`, `/dev`, `/lockdown`.
 Admins: `/layout`.
 
@@ -131,6 +132,9 @@ that still load, nobody gets them any more.
   **Sign** carries a short number of the words on the card (`asbot:sig:<act>:<id>:<rev>`): other words than the ones somebody read =
   they read them again. Every card shows all of what goes out. `signoff.looks()` says in words who looks first ("Your buddy"), and
   names only people who exist.
+- **A tester for a while** (`retest.is_temp`): right-click somebody in the main server, Apps, **Make tester**. A Quality Assurance
+  seat without training, buddy or quiz: the setup, then fixes with steps. A fix is in the "live game" (everybody) or the "test game"
+  (Kian or Dalz let them in first, the bot asks them by DM). The link of the test game is in the database, never in the code.
 - **Tickets** never close while we owe the answer (`tickets.waits_for_us`). A Trainee's first 3 answers are read first
   (`missions.answers_read`), other tasks don't count for that. Blocking a player for spam takes 3 closes by 2 people. Someone took one
   and forgot it: free again after half a day. A report about somebody on staff is a private ticket from the first second, also

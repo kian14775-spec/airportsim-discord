@@ -33,16 +33,20 @@ KINDS = {   # kind -> (how bad, name, what the undo button does or None)
     "staff_nuke": (1, "A staff account looks hacked", "Give the roles back"),
     "ban_spree": (1, "Too many bans", "Let them ban again"),
     "hacked": (2, "A hacked account or a scammer", "Let them chat again"),
+    "trouble": (3, "Somebody keeps breaking the rules", "Let them chat again"),
     "report": (3, "A member reported something", "Let them chat again"),
     "honeypot": (3, "A hacked account, caught", None),        # they can join again, nothing to undo
 }
-BANNABLE = {"nuke", "hacked", "report", "honeypot"}
+BANNABLE = {"nuke", "hacked", "trouble", "report", "honeypot"}
 # what it is called on My Desk, and what to do (with the buttons on the card)
 TODO = {
     "report": ("Look at a reported message", "Is it against the rules?\n**Yes:** press **Warn them**. The bot deletes the message "
                                              "and tells them why.\n**No:** press **It's fine**."),
     "hacked": ("Is this account hacked?", "The bot stopped them.\n**Hacked, or a scammer?** Press **Ban**.\n"
                                           "**A real person?** Press **Let them chat again**."),
+    "trouble": ("Somebody keeps breaking the rules", "The bot deleted it and stopped their chat for a while.\n**That's enough?** "
+                                                     "Press **Done**.\n**The bot got it wrong?** Press **Let them chat again**.\n"
+                                                     "**They should go?** Press **More serious**."),
     "honeypot": ("Is this account hacked?", "It posted in the trap channel, and the bot couldn't remove it. Press **Ban**."),
     "raid": ("A raid is happening", "Lots of new accounts at once. The bot closed the door.\n**Bots?** Press **Kick the new "
                                     "accounts**.\n**It's over?** Press **Open the server again**."),

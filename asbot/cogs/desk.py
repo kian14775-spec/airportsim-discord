@@ -17,7 +17,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import (cards, crew, db, exits, guide, handbook, idcard, missions, names, opsart, opsdata, records,
-                signoff)
+                retest, signoff)
 from ..core import guarded, http, is_staff, role as role_by_key, channel as channel_by_key
 from . import hq as hqmod
 
@@ -333,6 +333,8 @@ class Desk(commands.Cog):
         if not (s and s.status == "paused") and first.act != "setup":
             parts += [cards.divider(), cards.row(*self.side_buttons(uid))]
         foot = []
+        if s and s.status == "active" and s.team == "qa" and retest.door(uid) == "wait":
+            foot.append("The test game opens for you soon. The bot asked Kian and Dalz, and you get a DM.")
         if n and n.done and first.act not in ("setup", "back"):
             foot.append("Your week is done. Everything from here is extra.")
         if guide.after_training(uid):
@@ -837,15 +839,6 @@ class Desk(commands.Cog):
         await self.post_cards()
 
     # ---------------- commands (Staff HQ) ----------------
-    @app_commands.command(name="id", description="Your staff card")
-    async def id_cmd(self, interaction: discord.Interaction, member: discord.User | None = None):
-        target = member or interaction.user
-        if not can_see(interaction.user.id, target.id):
-            return await interaction.response.send_message("You can only open your own card.", ephemeral=True)
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        png = await self.id_png(target.id)
-        await interaction.followup.send(file=discord.File(io.BytesIO(png), "staff-card.png"), ephemeral=True)
-
     @app_commands.command(name="desk", description="My Desk: what you can do now")
     async def desk_cmd(self, interaction: discord.Interaction):
         await self.go(interaction, "desk")

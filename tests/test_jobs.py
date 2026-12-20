@@ -294,7 +294,7 @@ def test_rebuild_sorts_every_report():
     v = db.one("SELECT * FROM dev_items WHERE title='Crew access waits repeats'")
     assert v["status"] == "shipped" and v["shipped_at"] is None and v["thread_id"] is None and v["public"] == 0
     chk = retest.waiting_for(v["id"])
-    assert chk is not None and retest.where(v, chk) == "the live game (updated 10 Dec)"
+    assert chk is not None and chk["place"] == "the live game (updated 10 Dec)" and retest.where(v, chk) == "live game"
     assert (qa.get(58)["state"], qa.get(58)["dev_item"]) == ("fixed", v["id"]) and db.kv_get("ticket_dev:57") is None
     assert dv.board([KIAN])["fixed_week"] == 0, "an old report that looks fixed is not this week's fix"
     t = db.one("SELECT * FROM dev_items WHERE title='Tug won''t move'")

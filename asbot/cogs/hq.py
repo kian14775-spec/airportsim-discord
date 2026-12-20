@@ -127,7 +127,8 @@ class RaiseButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:ra
 
 
 TEAM_CHOICES = [app_commands.Choice(name=n, value=k) for k, n in crew.NAMES.items()]
-RANK_CHOICES = [app_commands.Choice(name=crew.RANK_NAMES[r], value=r) for r in crew.NOW_RANKS]
+TEMP = "tester"            # a seat for somebody who only comes to test what is fixed: QA, no training (asbot/retest.py)
+RANK_CHOICES = [app_commands.Choice(name="Tester, no training (only QA)", value=TEMP)] + [app_commands.Choice(name=crew.RANK_NAMES[r], value=r) for r in crew.NOW_RANKS]
 
 
 class HQ(commands.Cog):
@@ -329,8 +330,9 @@ class HQ(commands.Cog):
             log.warning("staff news: %s", e)
 
     async def set_seat(self, actor: discord.abc.User, member: discord.abc.User, team: str | None, rank: str,
-                       reason: str | None) -> str:
-        """Put somebody in a seat. Who may ask for that is checked by whoever calls this (the sign list, /seat)."""
+                       reason: str | None, temp: bool = False) -> str:
+        """Put somebody in a seat. Who may ask for that is checked by whoever calls this (the sign list, /seat).
+        temp = a tester for a while: no training, and the desk shows fixes to test right away."""
         seats = crew.all_seats()
         before = seats.get(member.id)
         if rank not in crew.LEVEL or (rank != "ops") != bool(team):
@@ -347,6 +349,7 @@ class HQ(commands.Cog):
         s = crew.Seat(member.id, team, rank, before.staff_no if before else 0, None,
                       before.tz_min if before else 0, before.since if had else 0)
         crew.save(s)
+        retest.set_temp(member.id, temp)
         was = crew.title(before.team, before.rank, teams()) if had else "none"
         now = crew.title(team, rank, teams())
         crew.log_seat(member.id, actor.id, f"{was} -> {now}", reason)
@@ -594,12 +597,14 @@ class HQ(commands.Cog):
 
     # ---- commands ----
     @seat.command(name="set", description="Give someone a seat or another rank by hand")
-    @app_commands.describe(team="The department")
+    @app_commands.describe(member="Not in Staff HQ yet? Paste their user ID", team="The department")
     @app_commands.choices(team=TEAM_CHOICES, rank=RANK_CHOICES)
-    async def seat_set(self, interaction: discord.Interaction, member: discord.Member,
+    async def seat_set(self, interaction: discord.Interaction, member: discord.User,
                        team: app_commands.Choice[str], rank: app_commands.Choice[str], reason: str | None = None):
         me = interaction.user.id
-        no = crew.can_seat(me, is_boss(me), team.value, rank.value)
+        temp = rank.value == TEMP
+        level = "junior" if temp else rank.value
+        no = "That one is for Quality Assurance." if temp and team.value != "qa" else crew.can_seat(me, is_boss(me), team.value, level)
         if no:
             return await interaction.response.send_message(no, ephemeral=True)
         await interaction.response.defer(ephemeral=True)   # roles + DMs + logs take longer than Discord's 3 seconds
@@ -607,7 +612,7 @@ class HQ(commands.Cog):
         if rank.value == "head" and people is not None:      # a Head has two names: one picks, the other signs
             msg = people.ask_head(me, member.id, team.value, reason or "")
         else:
-            msg = await self.set_seat(interaction.user, member, team.value, rank.value, reason)
+            msg = await self.set_seat(interaction.user, member, team.value, level, reason, temp=temp)
         await interaction.followup.send(msg, ephemeral=True, allowed_mentions=NONE)
 
     @seat.command(name="remove", description="End a seat by hand (a mistake, or they left)")
@@ -633,27 +638,6 @@ class HQ(commands.Cog):
         hist = "\n".join(f"<t:{int(h['at'])}:d> {h['what']}" for h in crew.history(them, 5))
         await cards.show(interaction, cards.note(member.display_name, "\n".join(lines) + (f"\n\n{hist}" if hist else "")))
 
-    @app_commands.command(name="org", description="Who is who: every department and its people")
-    async def org(self, interaction: discord.Interaction):
-        await cards.show(interaction, self.org_view())
-
-    @staticmethod
-    def org_view() -> cards.CardView:
-        seats = [s for s in crew.all_seats().values() if s.status == "active"]
-        parts = [cards.title("Who is who", "Kian and Dalz decide. Each department has one Head."),
-                 cards.text("Director: " + (" ".join(f"<@{u}>" for u in director()) or "nobody yet")
-                            + "\nFounders: " + (" ".join(f"<@{u}>" for u in founders()) or "nobody yet"))]
-        for k, name in crew.NAMES.items():
-            mine = sorted((s for s in seats if s.team == k), key=lambda s: s.staff_no)
-            lines = []
-            for word, ranks in (("Head", ("head",)), ("Seniors", ("senior", "supervisor")), ("Staff", ("junior",)),
-                                ("Trainees", ("trainee",))):
-                ids = [f"<@{s.user_id}>" for s in mine if s.rank in ranks]
-                if ids or word == "Head":
-                    lines.append(f"{word}: " + (" ".join(ids) or "nobody yet"))
-            parts += [cards.divider(), cards.text(f"**{name}**\n" + "\n".join(lines))]
-        return cards.CardView(cards.container(*parts), timeout=900)
-
     @day.command(name="time", description="When your daily DM comes, in your own time")
     async def day_time(self, interaction: discord.Interaction, time_hhmm: str, utc_offset: str = "+2"):
         mins = crew.parse_tz(utc_offset)
@@ -673,11 +657,6 @@ class HQ(commands.Cog):
         db.run("INSERT INTO day_prefs(user_id, off) VALUES(?,1) ON CONFLICT(user_id) DO UPDATE SET off=1",
                interaction.user.id)
         await interaction.response.send_message("The daily DM is off.", ephemeral=True)
-
-    @day.command(name="now", description="Show it now")
-    async def day_now(self, interaction: discord.Interaction):
-        await cards.show(interaction, self.day_view(interaction.user.id) or cards.note("Your day", "Nothing waits for you."))
-
 
 async def setup(bot):
     gid = conf().get("guild_id")

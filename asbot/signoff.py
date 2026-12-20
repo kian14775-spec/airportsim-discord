@@ -426,14 +426,14 @@ def step_up(now: float | None = None) -> list:
     return moved
 
 
-def to_tell(now: float | None = None, quiet_hours: float = 12, fast_hours: float = 1) -> dict[int, list]:
+def to_tell(now: float | None = None, quiet_hours: float = 12, fast_hours: float = 1, kinds=None) -> dict[int, list]:
     """Who gets a DM now: {person: the things that wait for them}. At most one DM per 12 hours per person, one per
-    hour when somebody outside staff waits. A DM is a reminder of the whole list, never one per thing."""
+    hour when somebody outside staff waits. A DM is a reminder of the whole list, never one per thing. `kinds` = only these."""
     now = now or db.now()
     seats = crew.all_seats()
     mine: dict[int, list] = {}
     for r in waiting():
-        if r["kind"] in KINDS:
+        if r["kind"] in (kinds or KINDS):
             for uid in asked(r, seats, now)[1]:
                 mine.setdefault(uid, []).append(r)
     out = {}

@@ -16,7 +16,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import cards, crew, db, missions as ms, names, signoff, timeline, ui
+from .. import automod, cards, crew, db, missions as ms, names, signoff, timeline, ui
 from ..core import channel, is_staff, launched, log_staff, main_guild_id
 from . import hq as hqmod
 from .signoff import quote
@@ -85,6 +85,8 @@ async def do_warn(guild: discord.Guild, member: discord.Member, reason: str, by:
             await member.timeout(dt.timedelta(hours=hours), reason=f"warning {n}: {reason}"[:500])
         except discord.HTTPException:
             note = " The bot couldn't stop their chat: their role is above mine."
+    for key, _ in automod.gifs_in(context):
+        automod.learn(key, False, by.id)                # warned for a GIF: the bot removes that one from now on
     sup = channel(guild, "support")
     head = "You got a warning" if not hours else f"You can't chat for {step_text(hours).removeprefix('no chat for ')}"
     try:

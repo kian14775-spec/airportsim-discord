@@ -212,7 +212,7 @@ def test_sweep_and_old_reports():
     db.run("UPDATE fix_checks SET place='the test build' WHERE item_id=?", b)
     db.run("UPDATE dev_items SET status='new' WHERE id=?", c)            # moved without telling the test board
     assert sorted(retest.sweep()) == [a, c], "live for 14 days and never tested; no longer fixed"
-    assert retest.waiting_for(b) and retest.where(dv.get(b), retest.waiting_for(b)) == "the test build"
+    assert retest.waiting_for(b) and retest.where(dv.get(b), retest.waiting_for(b)) == "test game"
     assert retest.sweep() == []
     old, _ = dv.add("bug", "Seat clips into the floor", merge=False)     # an old report that looks fixed
     dv.set_status(old["id"], "shipped", None)

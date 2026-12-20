@@ -1,16 +1,6 @@
-"""Guard: keeps raids, spam, scams and hacked accounts out without staff lifting a finger.
-Staff (and anyone who can manage messages) are never touched by the automatic parts.
+"""Guard: raids, server nukes and /lockdown, without staff lifting a finger. (Messages: cogs/automod.py.)
 Settings: `guard:` in config/bot.yaml.
 
-Spam        floods, repeated messages and fake links (lookalike Discord/Roblox/Steam
-            sites) are deleted and the member is timed out. Hits in 24 h escalate:
-            10 min -> 1 h -> 24 h.
-Hacked      the same message in several channels, or a scam/@everyone message with a
-            link = a hacked account: everything it posted is deleted, 24 h timeout, a DM
-            on how to secure the account, and a card with Remove timeout / Ban.
-Pings       members pinging senior staff (who aren't in the conversation) get a short
-            nudge to use support; 3 in 30 min = timeout.
-AutoMod     3 messages blocked by Discord's AutoMod in 10 min = timeout.
 Raids       a join wave (or many brand-new accounts) pauses invites and DMs (Discord's own
             pause, it lifts by itself), pings staff, and offers End lockdown / Kick the
             unverified accounts from the wave. /lockdown does the same by hand.
@@ -23,7 +13,6 @@ Status      a pinned card in #alerts: all clear, or what's going on. Edited only
 from __future__ import annotations
 
 import datetime as dt
-import re
 import time
 from collections import defaultdict, deque
 
@@ -31,8 +20,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, timeline, tower as tw, ui
-from ..core import (ALERT_HOURS, cfg, channel, guarded, is_staff, known_guild, log, log_card, log_channel,
+from .. import cards, crew, db, tower as tw, ui
+from ..core import (ALERT_HOURS, cfg, guarded, is_staff, known_guild, log, log_card, log_channel,
                     log_staff, main_guild_id, role, role_named, switch)
 
 A = discord.AuditLogAction
@@ -42,76 +31,6 @@ NEEDED = ("view_audit_log", "manage_guild", "manage_roles", "manage_messages", "
           "kick_members", "ban_members", "manage_webhooks")
 DESTROY = {A.channel_delete, A.role_delete, A.webhook_create, A.emoji_delete, A.sticker_delete}
 REMOVE = {A.ban, A.kick, A.member_prune}
-ESCALATE = (None, 60, 1440)   # minutes for the 2nd and 3rd hit in 24 h (1st = spam.timeout_minutes)
-HANDLE_SECONDS = 60           # one card per burst: more hits from the same member this soon are only deleted
-
-# ---------- links ----------
-OFFICIAL = ("discord.com", "discord.gg", "discord.gift", "discordapp.com", "discordapp.net", "discord.media",
-            "discord.new", "discord.dev", "discordstatus.com", "dis.gd", "roblox.com", "ro.blox.com", "rbxcdn.com",
-            "robloxlabs.com", "blox.link", "steampowered.com", "steamcommunity.com", "steamstatic.com",
-            "fandom.com", "github.com", "github.io")   # last three: wikis and docs with a brand in the name
-BRANDS = ("discord", "roblox", "robux", "steamcommun", "steampower")
-NEAR = ("discord", "roblox", "steamcommunity", "steampowered")
-URL = re.compile(r"https?://([^\s/<>?#]+)", re.I)
-SCAM_TEXT = re.compile(r"free\s*(nitro|robux)|nitro\s*(for\s*)?free|(steam|nitro)\s*gift|gift\s*(card|nitro)|"
-                       r"\b(i'?m|im|i am)\s*(leaving|quitting).{0,60}(giv|gift)|airdrop|claim\s*(your|it|now)|"
-                       r"(onlyfans|nudes?|18\+)", re.I)
-EVERYONE = re.compile(r"@(everyone|here)\b")
-LEET = str.maketrans({"0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t", "$": "s", "|": "l"})
-
-
-def host_of(raw: str) -> str:
-    h = raw.lower().split("@")[-1].split(":")[0].strip(".")
-    return h[4:] if h.startswith("www.") else h
-
-
-def official(host: str) -> bool:
-    return any(host == d or host.endswith("." + d) for d in OFFICIAL)
-
-
-def near(a: str, b: str) -> bool:
-    """One typo apart (missing, extra, swapped or wrong letter)."""
-    if a == b or abs(len(a) - len(b)) > 1:
-        return False
-    if len(a) == len(b):
-        diff = [i for i in range(len(a)) if a[i] != b[i]]
-        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1 and a[diff[0]] == b[diff[1]]
-                                  and a[diff[1]] == b[diff[0]])
-    short, long_ = sorted((a, b), key=len)
-    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
-
-
-def fake_host(host: str) -> bool:
-    """A site pretending to be Discord, Roblox or Steam: dlscord-gift.com, rob1ox.com.ge..."""
-    if official(host):
-        return False
-    flat = host.replace("-", "").replace(".", "").replace("rn", "m").translate(LEET)
-    variants = {flat, flat.replace("l", "i"), flat.replace("i", "l")}
-    if any(b in v for v in variants for b in BRANDS):
-        return True
-    labels = re.split(r"[.\-]", host.translate(LEET))
-    return any(near(lab, n) for lab in labels if len(lab) >= 5 for n in NEAR)
-
-
-def scam_reason(text: str, can_ping_everyone: bool = False) -> tuple[str, bool] | None:
-    """(reason, looks hacked) for a message, or None when it's fine."""
-    hosts = [host_of(h) for h in URL.findall(text or "")]
-    if not hosts:
-        return None
-    outside = any(not official(h) for h in hosts)   # scams link off-site; a roblox.com game link is just hype
-    if not can_ping_everyone and EVERYONE.search(text) and outside:
-        return "@everyone with a link", True
-    if SCAM_TEXT.search(text):
-        return "scam message", outside
-    bad = next((h for h in hosts if fake_host(h)), None)
-    return (f"fake link ({bad})", False) if bad else None
-
-
-def signature(m: discord.Message) -> str:
-    """What makes two messages 'the same': the text, or the same files (name + size)."""
-    text = re.sub(r"\s+", " ", (m.content or "").lower()).strip()
-    files = ",".join(sorted(f"{a.filename}:{a.size}" for a in m.attachments))
-    return f"{text}|{files}" if len(text) >= 6 or files else ""
 
 
 def gs() -> dict:
@@ -121,8 +40,6 @@ def gs() -> dict:
         "protect_pings": g.get("protect_pings", []),
         "raid": {"joins": 10, "seconds": 60, "new_joins": 6, "new_days": 7, "new_seconds": 300,
                  "lockdown_minutes": 30, **(g.get("raid") or {})},
-        "spam": {"messages": 6, "seconds": 6, "repeats": 3, "repeat_seconds": 60, "channels": 3, "mentions": 8,
-                 "timeout_minutes": 10, **(g.get("spam") or {})},
         "nuke": {"deletes": 3, "removals": 5, "seconds": 60, **(g.get("nuke") or {})},
     }
 
@@ -216,16 +133,9 @@ class Guard(commands.Cog):
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        self.history: dict[int, deque] = defaultdict(lambda: deque(maxlen=30))   # user -> (time, message, sig)
-        self.hits: dict[int, deque] = defaultdict(deque)          # user -> auto-timeouts in 24 h
-        self.pings: dict[int, deque] = defaultdict(deque)         # user -> staff pings in 30 min
-        self.nudged: dict[int, float] = {}
-        self.automod: dict[int, deque] = defaultdict(deque)
         self.joins: deque = deque()                               # (time, member id, new account)
-        self.staff_seen: dict[tuple[int, int], float] = {}        # (channel, staff id) -> last message
         self.actions: dict[int, deque] = defaultdict(deque)       # actor -> (time, destroy|remove)
         self.contained: dict[int, float] = {}
-        self.handling: dict[tuple[int, str], float] = {}           # (user, "punish"|"hacked") -> when it started
         self.checked = False
         self.tick.start()
 
@@ -273,204 +183,6 @@ class Guard(commands.Cog):
         msg = await cards.post_card("alerts_status", sec, cards.CardView(cards.container(cards.title(head, body), accent=accent)))
         db.kv_set("alerts:shown", shown)
         await cards.pin_quietly(msg)
-
-    # ---------- messages ----------
-    @commands.Cog.listener()
-    async def on_message(self, m: discord.Message):
-        if not m.guild or m.author.bot or m.webhook_id or not known_guild(m.guild):
-            return
-        if exempt(m.author):
-            self.staff_seen[(m.channel.id, m.author.id)] = time.time()
-            return
-        await self.check(m)
-
-    @commands.Cog.listener()
-    async def on_message_edit(self, before: discord.Message, after: discord.Message):
-        if after.guild and known_guild(after.guild) and not exempt(after.author) and before.content != after.content:
-            await self.check(after, edited=True)
-
-    async def check(self, m: discord.Message, edited: bool = False):
-        pot = channel(m.guild, "honeypot")
-        if pot is not None and m.channel.id == pot.id:
-            return                          # the trap channel has its own answer: they are out (cogs/tower.py)
-        s, now = gs()["spam"], time.time()
-        scam = scam_reason(m.content, m.channel.permissions_for(m.author).mention_everyone)
-        if scam and scam[1]:
-            return await self.hacked(m, scam[0], [m])
-        if edited:
-            if scam:
-                await self.punish(m.author, scam[0], [m])
-            return
-        h, sig = self.history[m.author.id], signature(m)
-        h.append((now, m, sig))
-        same = [x for x in h if sig and x[2] == sig and now - x[0] <= 120]
-        spread = len({x[1].channel.id for x in same})
-        if spread >= s["channels"]:   # hacked accounts blast a link or image everywhere; text alone is cross-posting
-            why, msgs = f"the same message in {spread} channels", [x[1] for x in same]
-            if URL.search(m.content) or m.attachments:
-                return await self.hacked(m, why, msgs)
-            return await self.punish(m.author, why, msgs)
-        if scam:
-            return await self.punish(m.author, scam[0], [m])
-        pinged = len({u.id for u in m.mentions if u.id != m.author.id} | {r.id for r in m.role_mentions})
-        if pinged >= s["mentions"]:
-            return await self.punish(m.author, f"mass ping ({pinged} people/roles)", [m])
-        burst =[x[1] for x in h if now - x[0] <= s["seconds"]]
-        if len(burst) >= s["messages"]:
-            return await self.punish(m.author, f"{len(burst)} messages in {s['seconds']} s", burst)
-        repeats = [x[1] for x in same if now - x[0] <= s["repeat_seconds"]]
-        if len(repeats) >= s["repeats"]:
-            return await self.punish(m.author, f"the same message {len(repeats)} times", repeats)
-        await self.check_pings(m)
-
-    async def remove(self, msgs: list[discord.Message]):
-        by_channel: dict[int, list[discord.Message]] = defaultdict(list)
-        for x in msgs:
-            by_channel[x.channel.id].append(x)
-        for batch in by_channel.values():
-            try:
-                if len(batch) == 1:
-                    await batch[0].delete()
-                else:
-                    await batch[0].channel.delete_messages(batch)
-            except discord.HTTPException:
-                pass
-
-    def busy(self, member: discord.Member, *kinds: str) -> bool:
-        """Already timed out, or one of `kinds` is being handled for them: the caller only deletes.
-        Otherwise marks kinds[0]. No await in here, so hits that land together can't each start one."""
-        now = time.time()
-        if (isinstance(member, discord.Member) and member.is_timed_out()) or \
-                any(now - self.handling.get((member.id, k), 0) < HANDLE_SECONDS for k in kinds):
-            return True
-        self.handling[(member.id, kinds[0])] = now
-        return False
-
-    async def punish(self, member: discord.Member, reason: str, msgs: list[discord.Message]):
-        if self.busy(member, "punish", "hacked"):
-            return await self.remove(msgs)
-        self.history.pop(member.id, None)   # before any await: messages arriving meanwhile start a fresh count
-        now = time.time()
-        hits = self.hits[member.id]
-        while hits and now - hits[0] > 86400:
-            hits.popleft()
-        hits.append(now)
-        n = len(hits)
-        minutes = gs()["spam"]["timeout_minutes"] if n == 1 else ESCALATE[min(n, 3) - 1]
-        await self.remove(msgs)
-        note = ""
-        try:
-            await member.timeout(dt.timedelta(minutes=minutes), reason=f"Auto: {reason}")
-        except discord.HTTPException:
-            note = " (couldn't time out: their role is above mine)"
-        try:
-            await member.send(embed=log_card(f"You've been timed out for {minutes} min",
-                                             f"In **{member.guild.name}**: {reason}. Please slow down and keep to the rules.",
-                                             tone="wait"))
-        except discord.HTTPException:
-            pass
-        where = f" in {msgs[0].channel.mention}" if msgs else ""
-        evidence = f"\n> {(msgs[0].content or '(files)')[:300]}" if msgs else ""
-        timeline.add(member.id, "auto", f"Auto-timeout {minutes} min: {reason}")
-        tw.note_noise(time.time())   # small noise: counted on the safety desk's card, no card of its own
-        await log_staff(member.guild, "", kind="Moderation", embed=log_card(
-            "The bot gave a time-out", f"{member.mention}{where}: {reason}{evidence}\n"
-                                       f"**{minutes} minutes**{note}" + (f"\nTime-out number {n} in 24 hours." if n >= 2 else ""),
-            tone="wait", user=member))
-
-    async def hacked(self, m: discord.Message, reason: str, msgs: list[discord.Message]):
-        member = m.author
-        if self.busy(member, "hacked"):   # the same scam in 8 channels = one alert, not 8
-            return await self.remove(msgs)
-        self.history.pop(member.id, None)
-        await self.remove(msgs)
-        note = ""
-        try:
-            await member.timeout(dt.timedelta(hours=24), reason=f"Auto: looks hacked ({reason})")
-        except discord.HTTPException:
-            note = "\nCouldn't time them out: their role is above mine."
-        sup = channel(member.guild, "support")
-        seat = crew.get(member.id)
-        ours = bool(seat and seat.status in ("active", "paused"))           # (one of us gets a message with "Write my side")
-        try:
-            if not ours:
-                await member.send(embed=log_card(
-                    "Your account may be hacked",
-                    f"Your account just posted {reason} in **{member.guild.name}**, so you've been timed out for 24 h "
-                    "to stop it spreading.\n\n1. Change your Discord password (this logs out every device)\n"
-                    "2. Turn on two-factor authentication\n3. Check Settings → Authorized Apps and remove anything you don't know\n\n"
-                    "Once it's safe, open a ticket in " + (sup.mention if sup else "#support") +
-                    " and staff will lift the timeout early.", tone="bad"))
-        except discord.HTTPException:
-            note += "\nCouldn't DM them."
-        text, mentions = alert_ping(member.guild)
-        v = discord.ui.View(timeout=None)
-        v.add_item(MemberAction("untime", member.id))
-        v.add_item(MemberAction("ban", member.id))
-        sample = (msgs[0].content or "(files only)")[:500]
-        timeline.add(member.id, "auto", f"Looked hacked, timed out 24 h: {reason}")
-        timed = not note.startswith("\nCouldn't time")
-        if ours and await self.staff_account(member.guild, member.id, f"posted {reason}", "no chat for 24 hours" if timed else
-                                             "nothing, it couldn't", {"timeout": timed, "evidence": sample}):
-            return
-        if await self.tower("hacked", member.guild, member.id, f"{member.mention}: {reason}",
-                            f"The bot did this: {len(msgs)} message{'' if len(msgs) == 1 else 's'} deleted"
-                            + (", no chat for 24 hours" if timed else ""),
-                            {"timeout": timed, "evidence": sample}):
-            return
-        await log_staff(member.guild, text, kind="Security", allowed_mentions=mentions, view=v, embed=log_card(
-            "Hacked account or scammer", f"{member.mention}: {reason}\n> {sample}\n"
-                                         f"Deleted **{len(msgs)}** message(s), timed out **24 h**, sent them how to secure it.{note}",
-            tone="bad", user=member))
-
-    async def check_pings(self, m: discord.Message):
-        names = set(gs()["protect_pings"])
-        if not names or not (m.mentions or m.role_mentions):
-            return
-        reply_to = m.reference.resolved.author.id if m.reference and isinstance(m.reference.resolved, discord.Message) else None
-        explicit = {int(x) for x in re.findall(r"<@!?(\d+)>", m.content)}
-        now = time.time()
-
-        def protected(mem) -> bool:
-            return isinstance(mem, discord.Member) and any(r.name in names for r in mem.roles) \
-                and mem.id != reply_to and now - self.staff_seen.get((m.channel.id, mem.id), 0) > 600
-
-        hit = any(protected(u) for u in m.mentions if u.id in explicit) or any(r.name in names for r in m.role_mentions)
-        if not hit:
-            return
-        dq = self.pings[m.author.id]
-        while dq and now - dq[0] > 1800:
-            dq.popleft()
-        dq.append(now)
-        if len(dq) >= 3:
-            dq.clear()
-            return await self.punish(m.author, "kept pinging staff", [])
-        if now - self.nudged.get(m.author.id, 0) > 600:
-            self.nudged[m.author.id] = now
-            sup = channel(m.guild, "support")
-            try:
-                await m.reply(f"Please don't ping staff. For help, open a ticket in {sup.mention if sup else '#support'}.",
-                              delete_after=20, mention_author=False)
-            except discord.HTTPException:
-                pass
-
-    @commands.Cog.listener()
-    async def on_automod_action(self, ex: discord.AutoModAction):
-        if ex.action.type != discord.AutoModRuleActionType.block_message:
-            return
-        g = self.bot.get_guild(ex.guild_id)
-        if not known_guild(g):
-            return
-        member = ex.member or (g.get_member(ex.user_id) if g else None)
-        if not member or exempt(member):
-            return
-        now, dq = time.time(), self.automod[member.id]
-        while dq and now - dq[0] > 600:
-            dq.popleft()
-        dq.append(now)
-        if len(dq) >= 3:
-            dq.clear()
-            await self.punish(member, "3 messages blocked by AutoMod in 10 min", [])
 
     # ---------- raids ----------
     @commands.Cog.listener()
@@ -567,11 +279,8 @@ class Guard(commands.Cog):
             db.kv_set("guard:last_raid", state)   # "Kick unverified joins" still works after the timer
             await self.end_lockdown(g, timer=True)
         now = time.time()
-        for d in (self.history, self.hits, self.pings, self.automod, self.actions):
-            for k in [k for k, q in d.items() if not q or now - (q[-1][0] if isinstance(q[-1], tuple) else q[-1]) > 86400]:
-                d.pop(k, None)
-        self.staff_seen = {k: t for k, t in self.staff_seen.items() if now - t < 3600}
-        self.handling = {k: t for k, t in self.handling.items() if now - t < HANDLE_SECONDS}
+        for k in [k for k, q in self.actions.items() if not q or now - q[-1][0] > 86400]:
+            self.actions.pop(k, None)
         if g:
             try:
                 await self.update_status(g)

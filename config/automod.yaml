@@ -1,0 +1,176 @@
+# What the bot removes from chat by itself (rules: asbot/automod.py, Discord side: asbot/cogs/automod.py).
+#
+# How to write a line: plain small letters. A space matches any gap, * at the end = any ending, (a|b) = one of them,
+# x? = maybe. Whole words only, so "cockpit" and "peacock" are always fine. The bot also sees through p0rn, pooorn,
+# p.o.r.n and look-alike letters by itself: write the normal word.
+#
+# Friendly swearing is allowed here on purpose (fuck, shit, stfu, damn, gooning). Only add a word that nobody
+# needs in a chat about planes.
+#
+# What happens:  small    1st time gone + a short note, then 10 min, 1 h, 1 day, 7 days (counted over 30 days)
+#                serious  1 h, then 1 day, then 7 days
+#                severe   1 day right away, and staff get a card
+# The bot never bans by itself here. Every removal has a "That was wrong" button in the log.
+
+text:                                   # words in a message
+  nsfw:
+    level: small
+    words:
+      - porn(s|o|os|hub|star|stars|ography)?
+      - hentai*
+      - xnxx
+      - xvideos
+      - xhamster
+      - onlyfans
+      - rule ?34
+      - r34
+      - ahegao
+      - futanari
+      - blow ?jobs?
+      - hand ?jobs?
+      - cum ?shots?
+      - cumming
+      - creampies?
+      - deep ?throat*
+      - gang ?bang*
+      - masturbat*
+      - dildos?
+      - jerk(ing)? off
+      - (send|show|want|trade|sell|selling) (me )?(ur |your |my |some )?(nudes?|boobs|tits)
+      - (sex|cum) with (me|her|him|you)
+      - (want|wanna) (to )?(have )?sex
+      - cum (in|on|inside|for) (me|you|her|him|my|your|ur)
+      - (my|his|her|your|ur) cum
+      - im (so )?horny
+      - سكس
+      - порно
+  slang:
+    level: small
+    words:
+      - niggas?
+  slur:
+    level: serious
+    words:
+      - nigger*
+      - faggots?
+      - kike
+      - heil hitler
+      - sieg heil
+      - gas the jews
+      - white power
+      - (kill|hate) all (jews|muslims|blacks|gays|arabs|christians)
+  abuse:
+    level: small
+    words:
+      - kys
+      - k y s
+      - (go )?kill (yourself|urself|ur self|your self)
+      - (go )?hang (yourself|urself)
+      - slit (your|ur) wrists?
+      - hope (you|u) (die|get cancer)
+  danger:                               # threats with somebody's address, internet address or the police
+    level: serious
+    words:
+      - (ill|i will|imma|im gonna) (swat|dox+) (you|u|him|her|them)
+      - (ill|i will|imma|im gonna) (leak|drop|post) (your|ur|his|her|their) (address|ip|face|phone number)
+  minors:                               # sexual things about children
+    level: severe
+    words:
+      - child porn(o|hub)?
+      - loli (hentai|porn(o|hub)?|nudes?|sex)
+      - lolicon
+      - shotacon
+      - (kid|kids|minor|minors|underage|child) (nudes?|porn(o|hub)?)
+
+gifs:                                   # words in the name of a GIF, a sticker, a picture or a video: stricter
+  nsfw:
+    level: small
+    words:
+      - cum
+      - cumming
+      - cum ?shots?
+      - sex
+      - porn(s|o|os|hub|star|stars|ography)?
+      - hentai*
+      - ecchi
+      - ahegao
+      - nsfw
+      - nudes?
+      - naked
+      - boobs?
+      - boobies
+      - tits
+      - titties
+      - horny
+      - lewd
+      - moan(ing)?
+      - orgasm
+      - squirting
+      - futa(nari)?
+      - bdsm
+      - penis
+      - dildos?
+      - jerk(ing)? off
+      - blow ?jobs?
+      - masturbat*
+      - strippers?
+      - onlyfans
+      - milf
+      - r34
+      - rule ?34
+    inside: [goon, hentai, pornhub]     # also in the middle of a word ("catgoon")
+    fine: [dragoon, lagoon, goonies]    # ...but never these
+  gore:
+    level: small
+    words:
+      - gore
+      - beheading
+      - decapitat*
+      - self ?harm
+      - liveleak
+      - kys
+      - k y s
+      - kill yourself
+  hate:
+    level: small
+    words:
+      - swastika
+      - nazi salute
+      - hitler
+      - heil
+      - kkk
+      - nigger*
+      - niggas?
+
+links:
+  nsfw: [pornhub.com, xvideos.com, xnxx.com, xhamster.com, redtube.com, youporn.com, onlyfans.com, fansly.com, rule34.xxx,
+         rule34video.com, e621.net, e-hentai.org, nhentai.net, hanime.tv, gelbooru.com, chaturbate.com, stripchat.com,
+         spankbang.com, brazzers.com, motherless.com, fapello.com, erome.com]
+  stealers: [grabify.link, grabify.org, iplogger.org, iplogger.com, iplogger.ru, iplogger.co, 2no.co, yip.su, canarytokens.com]
+  # sites a brand-new member (first day) may post. Any other link from them is held back with a friendly note.
+  known: [roblox.com, ro.blox.com, discord.com, discord.gg, discordapp.com, discordapp.net, youtube.com, youtu.be, tenor.com,
+          klipy.com, giphy.com, medal.tv, streamable.com, twitch.tv, tiktok.com, instagram.com, twitter.com, x.com, reddit.com,
+          imgur.com, gyazo.com, prnt.sc, spotify.com, wikipedia.org, google.com, github.com, flightradar24.com,
+          flightaware.com, planespotters.net, jetphotos.com, airliners.net, simbrief.com, skyvector.com, canva.com,
+          photopea.com, figma.com, fandom.com, airbus.com, boeing.com, steampowered.com, steamcommunity.com, rolimons.com]
+  files: [exe, scr, bat, cmd, msi, vbs, vbe, jar, ps1, apk, lnk, pif, hta, reg, dll]
+
+spam:
+  burst: [9, 8]                # 9 messages in 8 seconds (the fastest friendly chat so far: 6 in 6)
+  stream: [15, 20]             # or 15 messages in 20 seconds
+  repeats: [5, 60]             # the same words 5 times in a minute
+  repeats_loud: [3, 60]        # the same link, invite or file 3 times in a minute
+  channels: 3                  # the same thing in 3 channels
+  mentions: 8                  # 8 different people or roles in one message
+  staff_pings: 6               # 6 staff pings in 30 minutes (1 note first)
+  minutes: [10, 60, 1440]      # what it costs, only after the friendly note was ignored
+
+steps:
+  small: [0, 10, 60, 1440, 10080]
+  serious: [60, 1440, 10080]
+  severe: [1440, 10080]
+  days: 30                     # how long something counts
+
+invites:
+  ours: [x94F9TfFd4, AzTRXmmjFB]
+  free_channels: [rp_servers]  # layout keys where airlines may share their own server

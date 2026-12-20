@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands, tasks
 
-from .. import cards, crew, db, hqguide, mentor, records, staffprofile as sp, teamset, training
+from .. import cards, crew, db, hqguide, mentor, records, retest, staffprofile as sp, teamset, training
 from ..core import guarded
 from . import hq as hqmod
 
@@ -110,6 +110,9 @@ def screen(uid: int, key: str, r) -> list:
     title = crew.title(team, rank, hqmod.teams()) if rank else "staff"
     if key == "welcome":
         w = teamset.get(team, "welcome") if team in teamset.TEAMS else ""
+        if retest.is_temp(uid):
+            return [cards.title("Welcome, tester", "We fixed a lot of bugs in Airport Simulator. You play, and see if they are really gone."),
+                    cards.text("Two quick questions, our promises, and you can start.\nIt takes 2 minutes.")]
         if db.kv_get(f"mentor_kind:{uid}") == "back":
             return [cards.title("Welcome back", f"You are **{title}** again."),
                     cards.text("Two quick questions, our promises, and you're in.\nIt takes 2 minutes.")]
@@ -134,6 +137,11 @@ def screen(uid: int, key: str, r) -> list:
         return [cards.title("Thank you", "Saved. Nothing else to do.")]
     t = training.running(uid)
     buddy = t["buddy_id"] if t else None
+    if retest.is_temp(uid):
+        return [cards.title("You're in", "**Your job:** play the game, try what we fixed, and say if it works."),
+                cards.text(("First open **Staff HQ**, our own server.\n" if db.kv_get(f"hq_invite:{uid}") else "")
+                           + "Then press **Start**. You get up to 5 fixes, with what to try. Done? Press **Start** again for the next ones.\n"
+                           "Stuck? Press **Ask for help** on the same card.")]
     lines = [mentor.job(team, rank)]
     if rank in ("senior", "head"):
         lines += [f"- {x}" for x in mentor.powers(rank)]

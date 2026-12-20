@@ -376,8 +376,9 @@ def test_wiring():
     from asbot.core import cfg
     assert cfg()["hq"]["tower_only"] is True        # on early 2026-12-05 (staff work moved to Staff HQ)
     g = (ROOT / "asbot/cogs/guard.py").read_text(encoding="utf-8")
-    for hook in ('self.tower("hacked"', 'self.tower("raid"', '"staff_nuke" if staffish', "tw.note_noise("):
+    for hook in ('self.tower("raid"', '"staff_nuke" if staffish'):
         assert hook in g, hook
+    assert "tw.note_noise(" in (ROOT / "asbot/cogs/automod.py").read_text(encoding="utf-8")
     assert discord.ButtonStyle.danger == tmod.TowerButton.LOOK["ban"][1]
 
 

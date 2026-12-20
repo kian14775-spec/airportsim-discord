@@ -398,21 +398,40 @@ class People(commands.Cog):
                 if cur is not None:
                     signoff.drop("access", ref)
                 continue
-            if cur is None or signoff.data(cur).get("uids") != uids:
+            body = "\n".join(self.roblox_line(u) for u in uids)
+            if cur is None or signoff.data(cur).get("uids") != uids or cur["body"] != body:
                 signoff.add("access", ref, 0, one.format(name(uids[0])) if len(uids) == 1 else many.format(len(uids)),
-                            "\n".join(self.roblox_line(u) for u in uids), extra={"uids": uids})
+                            body, extra={"uids": uids})
+                if ref == "in":                              # testers wait for this: say it right away, don't wait for the daily DM
+                    cards.soon("ask_access", self.tell_access, 20)
+
+    @commands.Cog.listener()
+    async def on_roblox_linked(self, member: discord.Member, _roblox_id: int):
+        self.ask_access()                                    # now there is a Roblox name to let in
+
+    async def tell_access(self) -> None:
+        """One DM to Kian and Dalz for new testers, as soon as their Roblox name is known."""
+        cur = signoff.open_for("access", "in")
+        uids = {u for u in (signoff.data(cur).get("uids") or [] if cur is not None else [])
+                if db.one("SELECT 1 FROM links WHERE discord_id=?", u)}
+        told = set(db.kv_get("access_told") or [])
+        if uids - told:
+            for boss in signoff.bosses():
+                await self.dm(boss, view=cards.note(cur["title"], f"{cur['body']}\nThey can't test before this. Do it in the Roblox group, then press **Done** on your desk.",
+                                                    go("desk", label="Start")))
+        db.kv_set("access_told", sorted(uids))
 
     @staticmethod
     def roblox_line(uid: int) -> str:
         r = db.one("SELECT roblox_name FROM links WHERE discord_id=?", uid)
-        return f"{name(uid)}, on Roblox **{r['roblox_name']}**" if r and r["roblox_name"] else f"{name(uid)}. Ask them for their Roblox name."
+        return f"{name(uid)}, on Roblox **{r['roblox_name']}**" if r and r["roblox_name"] else f"{name(uid)}. We don't know their Roblox name yet."
 
     async def signed_access(self, row, by: int) -> str | None:
         uids, have = signoff.data(row).get("uids") or [], set(db.kv_get("test_game") or [])
         come = row["ref"] == "in"
         db.kv_set("test_game", sorted(have | set(uids) if come else have - set(uids)))
         for uid in uids if come else ():
-            await self.dm(uid, view=cards.note("The test game is open for you", "New things are there first. Never share a picture of it.",
+            await self.dm(uid, view=cards.note("The test game is open for you", "The fixes you test are in there. Never share a picture of it.",
                                                go("desk", label="Start")))
         self.ask_access()
         return "Done. They got a message." if come else "Done."

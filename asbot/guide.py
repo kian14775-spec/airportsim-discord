@@ -149,6 +149,24 @@ TRAIN = {"read": ("Read your pages", "A few short pages. Then you know how it wo
          "quiz": ("Take the quiz", "A few questions about what you read. You can try again.", 5)}
 
 
+def _test_game(uid: int) -> list[Step]:
+    """Quality Assurance: what has to happen before they can open the test game."""
+    from . import retest
+    s = crew.get(uid)
+    if not s or s.team != "qa" or retest.door(uid) != "link":
+        return []
+    return [Step("roblox", "Link your Roblox", "The fixes are in our test game. We need your Roblox name to let you in.", "roblox", minutes=1)]
+
+
+def _test_link(uid: int) -> list[Step]:
+    """Kian and Dalz: testers have no button to the test game before one of them pastes its link. Once."""
+    from . import retest
+    if uid not in signoff.bosses() or retest.game_link("test game") or not any(retest.where(i, c) == "test game" for c, i in retest.waiting()):
+        return []
+    return [Step("testlink", "Paste the link of the test game", "Then every tester has a button that opens it. You do this once.", "testlink",
+                 button="Paste it", minutes=1)]
+
+
 def _training(uid: int, now: float) -> list[Step]:
     r = training.running(uid)
     if r is None:
@@ -272,12 +290,15 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
     if active and crew.on_leave_now(uid, day(now)):
         return [Step("back", "Enjoy your time off", "Nothing waits for you. Back early? Press **I'm back**.", "back",
                      button="I'm back")]
-    out = _alarms(uid) + _cases(uid, now, True) + ([] if new else _launch(uid))
+    out = _alarms(uid) + _cases(uid, now, True)
+    start = [] if new else _launch(uid)            # started and not finished: before everything. Not started: after who waits
+    out += [x for x in start if x.button != "Launch day"]
     out += _sign(uid, now, True) + _tickets(uid) + _cases(uid, now, False)
     out += _asked(uid)
     out += _sign(uid, now, False)                  # (nothing when the first one is for a player: that card has them all)
+    out += _test_link(uid) + [x for x in start if x not in out]
     if active:
-        out += _again(uid) + _more(uid) + _held(uid) + _training(uid, now)
+        out += _again(uid) + _more(uid) + _held(uid) + _training(uid, now) + _test_game(uid)
     out += _people(uid, now)
     if active:
         out += _senior(uid, now)
@@ -337,13 +358,14 @@ def numbers(uid: int, now: float | None = None) -> Numbers | None:
     wk = crew.this_week(now)
     a, b = crew.week_bounds(wk)
     goals = teamset.targets_for(uid, wk)
+    from . import retest
     path = text = ""
     r = training.running(uid)
     if r is not None:
         have, need = training.total(r)
         left = max(0, round((r["due"] - now) / 86400))
         path, text = "Training", f"{have} of {need} done, {left} day{'' if left == 1 else 's'} left"
-    elif s.rank == "junior":
+    elif s.rank == "junior" and not retest.is_temp(uid):
         p = growth.senior_path(uid, now)
         path = "To Senior"
         text = f"{min(p.tasks, p.need_tasks)} of {p.need_tasks} tasks, {min(p.days, p.need_days)} of {p.need_days} days"

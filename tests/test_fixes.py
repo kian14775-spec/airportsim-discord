@@ -20,7 +20,7 @@ from discord.ext import tasks  # noqa: E402
 
 from asbot.core import main_guild_id  # noqa: E402
 from asbot import core, db, opencloud, transcripts  # noqa: E402
-from asbot.cogs import guard, health, modlog, radar, tickets  # noqa: E402
+from asbot.cogs import automod, guard, health, modlog, radar, tickets  # noqa: E402
 
 MB = 1024 * 1024
 
@@ -150,10 +150,10 @@ def message(author, ch, text="free nitro"):
 
 
 async def _dedupe():
-    cog = guard.Guard(FakeBot())
+    cog = automod.AutoMod(FakeBot())
     cards = Calls(pause=False)
-    with mock.patch.object(guard, "log_staff", cards), mock.patch.object(guard, "channel", lambda *a: None), \
-            mock.patch.object(guard, "alert_ping", lambda g: ("", discord.AllowedMentions.none())):
+    with mock.patch.object(automod, "log_staff", cards), mock.patch.object(automod, "channel", lambda *a: None), \
+            mock.patch.object(automod, "alert_ping", lambda g: ("", discord.AllowedMentions.none())):
         hacker = member(50)
         a, b, c = (message(hacker, ch) for ch in (10, 11, 12))
         await asyncio.gather(*(cog.hacked(m, "@everyone with a link", [m]) for m in (a, b, c)))
@@ -163,14 +163,14 @@ async def _dedupe():
         spammer = member(60)
         cog.history[60].append((0, a, "x"))
         x, y = message(spammer, 20, "spam"), message(spammer, 21, "spam")
-        await asyncio.gather(cog.punish(spammer, "6 messages in 6 s", [x]), cog.punish(spammer, "6 messages in 6 s", [y]))
-        assert len(cards.calls) == 2 and len(cog.hits[60]) == 1, cog.hits[60]   # no 10 min -> 60 min jump
-        assert spammer.timeout.calls[0][0][0] == dt.timedelta(minutes=guard.gs()["spam"]["timeout_minutes"])
+        await asyncio.gather(cog.stop(spammer, "9 messages in 8 seconds", [x]), cog.stop(spammer, "9 messages in 8 seconds", [y]))
+        assert len(cards.calls) == 2 and len(spammer.timeout.calls) == 1   # no 10 min -> 60 min jump
+        assert spammer.timeout.calls[0][0][0] == dt.timedelta(minutes=10)
         assert 60 not in cog.history and x.delete.calls and y.delete.calls
 
-        cog.handling[(60, "punish")] -= guard.HANDLE_SECONDS   # a later burst counts again
-        await cog.punish(spammer, "6 messages in 6 s", [message(spammer, 22)])
-        assert len(cards.calls) == 3 and len(cog.hits[60]) == 2
+        cog.handling[(60, "stop")] -= automod.HANDLE_SECONDS   # a later burst counts again
+        await cog.stop(spammer, "9 messages in 8 seconds", [message(spammer, 22)])
+        assert len(cards.calls) == 3 and spammer.timeout.calls[1][0][0] == dt.timedelta(minutes=60)
     cog.tick.cancel()
 
 

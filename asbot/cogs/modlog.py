@@ -232,6 +232,9 @@ class ModLog(commands.Cog):
         body = f"<@{author.id}> in {ch.mention}\nSent {when(created)}\n{quote(content)}"
         if ghost:
             body += f"\n**Pinged** {show_mentions(pinged)}"
+        auto = self.bot.get_cog("AutoMod")
+        if auto and by and content and by.id != self.bot.user.id and g.id == self.bot.guild_id:
+            await auto.learn_from(g, content, author.id, by.id)       # staff removed it: its GIF can't come back
         files = take_files(p.message_id)
         if names:
             body += f"\n-# {len(names)} file(s): {', '.join(names)[:200]}" + ("\n-# Saved copies are below." if files else "")

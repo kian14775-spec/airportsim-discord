@@ -50,7 +50,8 @@ def _member(uid: int) -> discord.Member | None:
 
 
 def clean(name: str) -> str:
-    return discord.utils.escape_markdown(UNSAFE.sub(" ", name).strip()) or "?"
+    safe = discord.utils.escape_markdown(UNSAFE.sub(" ", name).strip())
+    return re.sub(r"(?<=\w)\\_(?=\w)", "_", safe) or "?"      # Tony_stark: that _ does nothing, and the \\ would show
 
 
 def known(uid: int) -> bool:

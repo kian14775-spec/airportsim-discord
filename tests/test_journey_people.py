@@ -378,7 +378,7 @@ async def test_the_launch(w):
     await k.fill([("questions.yaml", sample().encode("utf-8"))])
     assert "The questions are in." in k.card, k.card
     assert f"<@{ed.id}> is Operations Manager. That rank is gone" in k.card and f"<@{tia.id}>" in k.card, k.card
-    await k.desk()
+    await k.desk(2)                                              # first: Tia gets in the test game
     assert "Open the new staff team" in k.card, f"it is on the desk too, not only in a message: {k.card}"
     launch = w.bot.get_cog("Launch")
     real = launch.step_archive
@@ -420,12 +420,11 @@ async def test_the_launch_card_says_what_is_special(w):
     k, crew = w.person(KIAN), w.mod("crew")
     tia, xan = await w.staff("Tia", "qa", "trainee"), await w.new("Xan", hq=True)
     crew.save(crew.Seat(KIAN, None, "ops", 78, None, 60, w.now - 5 * 86400))
-    w.mod("db").kv_set("qa_import_v3", 1)                 # the old QA server was copied long ago
     await w.give(xan.id, "Quality Assurance")
     hq = w.bot.get_guild(HQ)
     await hq.get_member(xan.id).add_roles(w.mod("core").role(hq, "director"))
     await w.round()
-    await k.desk()
+    await k.desk(2)                                              # first: Tia gets in the test game
     assert "Open the new staff team" in k.card and "promises" not in k.card, f"the boss never goes through the setup: {k.card}"
     assert w.mod("cogs.hq").seat_title(crew.get(KIAN), KIAN) == "Director" and w.mod("guide").numbers(KIAN) is None
     await k.press("More")

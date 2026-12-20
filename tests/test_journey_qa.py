@@ -1,7 +1,7 @@
 """Quality Assurance, pressed through like a real person (tests/world.py): the first day to Staff, Staff to Senior, a bug
 from new to gone, a fix that is tested and signed, the next update, a test together.
 Nothing connects to Discord: python tests/test_journey_qa.py"""
-from world import DALZ, KIAN, look, play_all, sample
+from world import DALZ, KIAN, MAIN, before_the_launch, look, play_all, sample
 
 FLIGHT = "Palanga, two flights on my phone, all fine."
 
@@ -66,6 +66,56 @@ async def test_the_first_day_to_staff(w):
     assert crew.get(tom.id).rank == "junior" and "Staff" in tom.roles() and "Trainee" not in tom.roles(), tom.roles()
     await tom.desk()
     assert "test round" in tom.card and "of your first 3" not in tom.card, tom.card
+
+
+@before_the_launch
+async def test_a_tester_for_a_while(w):
+    """Somebody new who nobody told a thing, before the launch: right click, "Make tester". They only ever press the
+    blue button, and end up in the test game with 5 fixes. No training, no buddy, no quiz."""
+    kian, db = w.person(KIAN), w.mod("db")
+    mara = await w.staff("Mara", "qa", "head")
+    dd = w.bot.get_cog("DevDesk")
+    for t in ("Cargo door stays open", "Cargo belt runs backwards", "Cargo loader sinks", "Cargo boxes float", "Cargo net missing",
+              "Cargo hatch button dead", "Cargo lights flicker"):
+        await dd.new_item("bug", t, "It happens every time.", by=KIAN, area="Cargo")
+    await w.settle()
+    await dd.mark_fixed("\n".join(f"DEV-{i} fixed. Test: try it at two airports" for i in range(1, 8)), KIAN)
+    await kian.desk(2)                                            # Mara gets in the test game
+    await kian.desk()
+    assert "link of the test game" in kian.card, kian.card       # once: where the game is
+    await kian.press("Paste it")
+    await kian.fill("https://www.roblox.com/games/123456789/Test")
+    tom = await w.new("Tom")
+    await kian.menu_on(tom.id, "Make tester")                    # they are only in the main server
+    assert "Welcome, tester" in tom.dm and "buddy" not in tom.dm, (tom.dm, [look(m) for m in tom.dms], kian.card)
+    await tom.set_up()
+    assert "try what we fixed" in tom.dm and "buddy" not in tom.dm, tom.dm
+    await tom.desk()
+    assert "Link your Roblox" in tom.card, tom.card               # we don't know who they are on Roblox
+    db.run("INSERT INTO links VALUES(?,?,?,?)", tom.id, 77, "tom_flies", w.now)
+    w.bot.dispatch("roblox_linked", tom.member(MAIN), 77)
+    await w.settle()
+    assert "tom_flies" in kian.dm and "test game" in kian.dm, kian.dm
+    await tom.desk()
+    assert "opens for you soon" in tom.card and "Link your Roblox" not in tom.card, tom.card
+    await kian.desk(2)                                            # "Let Tom in the test game", Done
+    await w.settle()
+    assert "open for you" in tom.dm, tom.dm
+    await tom.press("Start", on="dm")
+    assert "## Test" in tom.card, tom.card
+    await tom.next()
+    for word in ("How it works", "Try this", "try it at two airports", "Test these 5 fixes"):
+        assert word in tom.card, tom.card
+    assert "Open the test game" in tom.labels
+    for n in range(5):
+        await tom.press("Hand in")
+        await tom.fill("It works", "PC", "Two flights, all fine both times.")
+    assert "Test" in tom.card and w.mod("retest").tested_by(tom.id) == 5, tom.card
+    await mara.desk()
+    assert "Sign 5 things" in mara.card, mara.card
+    await tom.desk(1)                                             # the next ones, without the explanation
+    assert "How it works" not in tom.card and "Test these 2 fixes" in tom.card, tom.card
+    assert not w.mod("training").running(tom.id) and "Training" not in tom.card
 
 
 async def test_needs_more_time(w):

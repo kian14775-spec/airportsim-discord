@@ -7,7 +7,7 @@
 # "this department AND this rank" can't be done with roles, so the bot gives those people a member overwrite
 # (config/bot.yaml hq.access, cogs/hq.py sync_access). Member overwrites survive every apply.
 
-roles:  # top to bottom. Order + colours were set by tools/hq_v3_roles.py (the layout never moves roles or sets colours)
+roles:  # top to bottom. Order + colours were set once by a script (git history; the layout never moves roles or sets colours)
   - {key: founder,    name: Founder,    color: "#F2F5F8", hoist: true, permissions: [administrator]}
   - {key: director,   name: Director,   color: "#F2F5F8", hoist: true, permissions: [administrator]}
   - {key: management, name: Management, color: "#9FB3C8", hoist: true}      # every Head has it

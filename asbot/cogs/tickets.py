@@ -318,14 +318,6 @@ def private_hello(tid: int, topic: str) -> list:
             cards.row(TicketButton("uclose", tid))]
 
 
-def suggestion(t, d: dict) -> dict | None:
-    """Best instant answer a person could send in one click (not while the agent is on, not one it tried)."""
-    if t["status"] in ("bot", "closing", "closed") or d.get("suggest_sent"):
-        return None
-    tried = {faq.own_id(a) or a for a in d.get("tried") or []}
-    return faq.match(f"{d.get('problem', '')} {d.get('extra', '')}", skip=tried)
-
-
 def reader(uid: int) -> str:
     """Who reads a Trainee's answers before the player gets them, in words: their buddy, or whoever is there."""
     tr = training.running(uid)
@@ -368,7 +360,6 @@ def staff_card(t) -> discord.ui.LayoutView:
     if t["topic"] in NEXT:
         btns.append(TicketButton(NEXT[t["topic"]], tid))
     btns.append(TicketButton("close", tid))
-    sug = None if d.get("hc_tried") else suggestion(t, d)       # they read the Help Center already: no second round
     notes = [n for n in (d.get("helper"), d.get("flag")) if n]
     return cards.CardView(cards.container(
         cards.title(f"{topic_label(t['topic'])}, ticket {tid:04d}", "\n".join(lines)),
@@ -377,7 +368,6 @@ def staff_card(t) -> discord.ui.LayoutView:
         cards.divider(),
         cards.text(problem),
         cards.text("\n".join(notes)) if notes else None,
-        cards.pick(f"**The bot knows an answer**\n{short(sug['answer'], 200)}", TicketButton("suggest", tid)) if sug else None,
         cards.divider(),
         cards.row(*btns),
         cards.row(TicketMenu(t, past)),
@@ -412,12 +402,11 @@ class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"asbot:t
               "qa": ("Send to QA", discord.ButtonStyle.secondary),
               "hand": ("Hand in", discord.ButtonStyle.secondary),
               "close": ("Close", discord.ButtonStyle.secondary),
-              "suggest": ("Send it", discord.ButtonStyle.secondary),
               "unban": ("Unban in the game", discord.ButtonStyle.success),
               "uclose": ("Close my ticket", discord.ButtonStyle.secondary),
               # on cards from before this one: they still do what they say
               "force": ("Close", discord.ButtonStyle.secondary), "dev": ("Send to devs", discord.ButtonStyle.secondary),
-              "save": ("Save your answer", discord.ButtonStyle.secondary)}
+              "save": ("Save your answer", discord.ButtonStyle.secondary), "suggest": ("Send it", discord.ButtonStyle.secondary)}
 
     def __init__(self, action: str, tid: int):
         label, style = self.LABELS.get(action, ("Open", discord.ButtonStyle.secondary))
@@ -993,21 +982,9 @@ class Tickets(commands.Cog):
         await say(it, "It's yours", "Type your answer in the ticket.")
 
     async def do_suggest(self, it, t) -> None:
-        sug = suggestion(t, card_data(t["id"]))
-        if not sug:
-            return await say(it, "That answer is gone")
-        if ms.answers_read(it.user.id):
-            return await say(it, "Not yet", f"Copy it, make it yours and type it in the ticket. {reader(it.user.id)} reads it first.")
-        await cards.wait(it)
-        member = self.guild.get_member(it.user.id) or it.user
-        thread = await self.fetch_thread(t["thread_id"])
-        set_card(t["id"], suggest_sent=True)
-        ok = await self.relay_staff(t, member, sug["answer"], [])
-        if ok:
-            faq.counted(sug)
-            if thread:
-                await thread.send(f"{names.who(it.user.id)} sent this answer:\n{quote(sug['answer'], 1500)}", allowed_mentions=NONE)
-        await say(it, "Sent" if ok else "It didn't arrive", "" if ok else "Their DMs are closed.")
+        """On cards from before 2026-12-20: the bot's guess. It was wrong too often, so there is none any more."""
+        await say(it, "That guess is gone", "It was wrong too often. Type your own answer in the ticket.")
+        await self.refresh(t["id"])
 
     async def do_save(self, it, t) -> None:
         await it.response.send_modal(answer_form(t["id"]))
@@ -2283,28 +2260,6 @@ class Tickets(commands.Cog):
         await self.bot.wait_until_ready()
 
     # ---------- staff commands ----------
-    @ticket_group.command(name="reply", description="Send a ready-made answer (inside a ticket)")
-    @staff_only()
-    async def reply(self, interaction: discord.Interaction, name: str):
-        t = ticket_for_thread(interaction.channel_id)
-        text = cfg()["support"]["snippets"].get(name)
-        if not t or not text:
-            return await cards.show(interaction, cards.note("Not here", "Use this inside a ticket, with one of the names it shows."))
-        no = self.may_handle(interaction.user, t)
-        if no or t["status"] == "closed":
-            return await cards.show(interaction, cards.note("Not this time", no or "This ticket is closed."))
-        if ms.answers_read(interaction.user.id):
-            return await cards.show(interaction, cards.note("Type it yourself", f"{reader(interaction.user.id)} reads your first answers "
-                                                            "before the player gets them."))
-        await interaction.response.defer(thinking=True)   # answer first: a timed-out reply would get retried = sent twice
-        ok = await self.relay_staff(t, interaction.user, text, [])
-        await interaction.followup.send(f"{'Sent' if ok else 'It did not arrive, their messages are off'}:\n{text}")
-
-    @reply.autocomplete("name")
-    async def _reply_names(self, interaction, current: str):
-        return [app_commands.Choice(name=f"{k}: {v[:60]}", value=k)
-                for k, v in cfg()["support"]["snippets"].items() if current.lower() in k][:25]
-
     @ticket_group.command(name="close", description="Close this ticket now (inside a ticket)")
     @staff_only()
     async def close_ticket(self, interaction: discord.Interaction):
@@ -2318,12 +2273,6 @@ class Tickets(commands.Cog):
             return await self.close_pick(interaction, t["id"], "ask")
         await interaction.response.send_message("Closing it.", ephemeral=True)
         await self.close(t, by=interaction.user)
-
-    @ticket_group.command(name="stats", description="This month's support numbers")
-    @staff_only()
-    async def ticket_stats(self, interaction: discord.Interaction):
-        await interaction.response.send_message(embed=self.stats_embed(dt.datetime.now(dt.timezone.utc)),
-                                                ephemeral=True)
 
     def stats_embed(self, month: dt.datetime, title: str | None = None) -> discord.Embed:
         start = month.replace(day=1, hour=0, minute=0, second=0, microsecond=0)

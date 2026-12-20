@@ -84,7 +84,7 @@ support:
     topics: [help, livery, bug, purchase, other]   # report + appeals always go straight to a person
     max_tries: 3                           # instant answers it tries before handing over
   queue_eta_fallback_min: 15
-  snippets:   # /reply <name> inside a ticket
+  snippets:   # ?<name> inside a ticket
     hello: Hi! Thanks for reaching out, I'm looking into this now.
     rejoin: Please leave the game fully and rejoin, then let us know if it still happens.
     username: Could you send your Roblox username and a screenshot of the problem?
@@ -112,12 +112,11 @@ livery_contest:
 party:
   name_format: "{name}'s lounge"
 
-# Security (asbot/cogs/guard.py). Staff are never touched by the automatic parts.
+# Raids and nukes (asbot/cogs/guard.py). Words, GIFs, links and spam: config/automod.yaml. Staff are never touched by the automatic parts.
 guard:
   alert_roles: [Admin, Server Moderator]   # pinged in #alerts for raids, hacked accounts and nukes only
   protect_pings: [Founder, Owner, Co Owner, Admin, Airport Board, Developer]   # members get a "use support" nudge
   raid:  {joins: 10, seconds: 60, new_joins: 6, new_days: 7, new_seconds: 300, lockdown_minutes: 30}
-  spam:  {messages: 6, seconds: 6, repeats: 3, repeat_seconds: 60, channels: 3, mentions: 8, timeout_minutes: 10}
   nuke:  {deletes: 3, removals: 5, seconds: 60}   # per person, then their dangerous roles are taken away
 
 # Logs (asbot/cogs/modlog.py)
@@ -259,10 +258,9 @@ hq:                         # Staff HQ: departments, ranks, signing, the desk (a
   # The safety desk (asbot/tower.py + cogs/tower.py)
   tower: {idle_min: 30, bans_per_hour: 5, freeze_hours: 24, reports_needed: 3, reports_per_hour: 5,
           report_timeout_hours: 24}
-  # QA bug cards in #bug-reports (asbot/qa.py). The old QA server is read-only for the bot: /qa import copies its open bugs.
+  # QA bug cards in #bug-reports (asbot/qa.py).
   # repro_needed: testers who must make it happen too, before a Senior signs it. cant_limit: this many can't = needs info.
-  qa: {repro_needed: 1, cant_limit: 2, needs_info_days: 7,
-       import_guild: 1559237080322678804, import_forum: bug-reports, import_hub_forum: 1559696203019718726}
+  qa: {repro_needed: 1, cant_limit: 2, needs_info_days: 7}
   # Main server roles the bot mirrors (layout keys in layout/server.yaml); a missing one is skipped + logged
   main_roles: {qa: qa_team, support: support_team, media: media_team, management: management, director: director,
                on_duty: on_duty}   # on_duty = the bot gives it while somebody works

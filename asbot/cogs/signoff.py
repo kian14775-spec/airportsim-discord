@@ -307,11 +307,11 @@ class Signing(commands.Cog):
                       + ("" if r["kind"] == "look" else " Fix it and hand it in again."),
                       GoButton("again", r["id"], label="Do it again") if again else None)
 
-    async def remind(self, now: float | None = None) -> int:
+    async def remind(self, now: float | None = None, kinds=None) -> int:
         """One DM for everything that waits for someone, not one per thing."""
         now = now or db.now()
         n = 0
-        for uid, rows in signoff.to_tell(now).items():
+        for uid, rows in signoff.to_tell(now, kinds=kinds).items():
             rows = sorted(rows, key=lambda r: (not signoff.KINDS[r["kind"]].player, r["made_at"]))
             lines = "\n".join(f"- {signoff.KINDS[r['kind']].what}: {short(r['title'], 60)}" for r in rows[:4])
             more = f"\n- and {len(rows) - 4} more" if len(rows) > 4 else ""
@@ -324,7 +324,8 @@ class Signing(commands.Cog):
     @tasks.loop(minutes=5)
     @guarded
     async def loop(self):
-        if not switch("crew_work"):
+        if not switch("crew_work"):                 # before the launch only the testers work: their signers hear about it
+            await self.remind(kinds=("fix", "bug_real"))
             return
         people = self.bot.get_cog("People")
         if people is not None:
