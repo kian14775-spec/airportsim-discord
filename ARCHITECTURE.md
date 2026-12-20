@@ -56,7 +56,7 @@ Python 3.12 + discord.py, runs 24/7 on Railway (free plan, volume at /data).
 | `auditlog.py` | Audit log entries (staff action + who + reason) -> #actions, or #alerts when dangerous |
 | `automod.py` | Reads every message and looks after the chat by itself: words, GIFs, ads, scams, fake links, spam, hacked accounts. Small things go quietly; every step has a Wrong button and the bot learns from it. Rules in `asbot/automod.py`, words and numbers in `config/automod.yaml` |
 | `guard.py` | Raid lockdown (/lockdown), anti-nuke, setup check, live status card in #alerts |
-| `pulse.py` | "Playing now" counter channel, one verify-reminder DM, question of the day, shot of the week, poll reminder, boost thank-you |
+| `pulse.py` | "Playing now" counter channel, one verify-reminder DM, question of the day, poll reminder, boost thank-you |
 | `events.py` | Plan an event (My Desk, More): a Senior signs it, the bot does the Discord event, the post, the reminder, the recap |
 | `creators.py` | Creators: link a channel, YouTube RSS (no key), new game videos in #socials with credit |
 | `admin.py` | /layout preview / apply (admins), in the main server and Staff HQ |

@@ -163,8 +163,6 @@ pulse:                      # keeping the server alive (cogs/pulse.py)
   verify_nudge_hours: 0     # 0 = off (step 8 front door: linking Roblox is optional, so no 'you're almost in' DM)
   verify_nudge_per_run: 4   # at most this many every 10 min (older unverified members are reached slowly)
   topic_hour: 18            # UTC hour for the daily question in #general (skipped if chat was busy in the last 30 min)
-  shot_of_week: true        # most-liked image in #media each Sunday, credited in #socials
-  shot_channel: socials
   poll_reminder: true       # reminds staff on Wednesday if no poll went out that week
   topics:
     - Which airport should come to Airport Simulator next?

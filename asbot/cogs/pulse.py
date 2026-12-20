@@ -4,7 +4,6 @@
 - Verify reminder: one DM to members who still haven't verified after a day. Never twice. Older members
   get it too, a few at a time, so it never looks like spam.
 - Question of the day in #general at `topic_hour` UTC, skipped when chat is already busy.
-- Shot of the week: the most-reacted screenshot in #media each Sunday, re-posted with credit.
 - Poll reminder: Wednesday, a note in #staff-chat if #dev-logs had no poll that week.
 - Boost thank-you card in #general (unless Discord's own boost message already goes there).
 """
@@ -79,10 +78,6 @@ class Pulse(commands.Cog):
         if now.hour >= int(settings().get("topic_hour", 18)) and db.kv_get("pulse:topic_day") != f"{now:%Y-%m-%d}":
             db.kv_set("pulse:topic_day", f"{now:%Y-%m-%d}")
             await self.daily_topic(g, now)
-        if settings().get("shot_of_week", True) and now.weekday() == 6 and now.hour >= 17 \
-                and db.kv_get("pulse:shot_week") != week_key(now):
-            db.kv_set("pulse:shot_week", week_key(now))
-            await self.shot_of_week(g, now)
         if settings().get("poll_reminder", True) and now.weekday() == 2 and now.hour >= 12 \
                 and db.kv_get("pulse:poll_week") != week_key(now):
             db.kv_set("pulse:poll_week", week_key(now))
@@ -130,37 +125,6 @@ class Pulse(commands.Cog):
                 cards.small("Question of the day"), cards.text(f"### {topics[i]}"), accent=ui.BRAND)))
         except discord.HTTPException as e:
             log.warning("daily topic: %s", e)
-
-    async def shot_of_week(self, g: discord.Guild, now: dt.datetime):
-        media = channel(g, "media")
-        out = channel(g, settings().get("shot_channel", "socials"))
-        if not isinstance(media, discord.TextChannel) or out is None:
-            return
-        shots, replies = [], {}
-        async for m in media.history(limit=400, after=now - dt.timedelta(days=7)):
-            if m.reference and m.reference.message_id:         # members can't react in #media: replies count too
-                replies[m.reference.message_id] = replies.get(m.reference.message_id, 0) + 1
-            if not m.author.bot and any((a.content_type or "").startswith("image/") for a in m.attachments):
-                shots.append(m)
-        best, score = None, 0
-        for m in shots:
-            s = sum(r.count for r in m.reactions) + replies.get(m.id, 0)
-            if s > score:
-                best, score = m, s
-        if best is None or score < 3:
-            return
-        att = next(a for a in best.attachments if (a.content_type or "").startswith("image/"))
-        if att.size > 8 * 1024 * 1024:
-            return
-        try:
-            f = await att.to_file()
-            await out.send(view=cards.CardView(cards.container(
-                cards.title("Shot of the week", f"By {best.author.mention} · {score} reactions and replies in {media.mention}"),
-                discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{f.filename}")),
-                cards.row(discord.ui.Button(label="See the post", url=best.jump_url)), accent=ui.BRAND)),
-                files=[f], allowed_mentions=discord.AllowedMentions.none())
-        except discord.HTTPException as e:
-            log.warning("shot of the week: %s", e)
 
     async def poll_reminder(self, g: discord.Guild, now: dt.datetime):
         dev, staff = channel(g, "devlogs"), channel(g, "staff_chat")
