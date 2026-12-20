@@ -133,8 +133,8 @@ that still load, nobody gets them any more.
   they read them again. Every card shows all of what goes out. `signoff.looks()` says in words who looks first ("Your buddy"), and
   names only people who exist.
 - **A tester for a while** (`retest.is_temp`): right-click somebody in the main server, Apps, **Make tester**. A Quality Assurance
-  seat without training, buddy or quiz: the setup, then fixes with steps. A fix is in the "live game" (everybody) or the "test game"
-  (Kian or Dalz let them in first, the bot asks them by DM). The link of the test game is in the database, never in the code.
+  seat without training, buddy or quiz: the setup, then fixes with steps. Every fix is tested in one game
+  (`hq.test_game`). It is private: Kian or Dalz let each tester in first, the bot asks them by DM. Public one day = nobody is asked.
 - **Tickets** never close while we owe the answer (`tickets.waits_for_us`). A Trainee's first 3 answers are read first
   (`missions.answers_read`), other tasks don't count for that. Blocking a player for spam takes 3 closes by 2 people. Someone took one
   and forgot it: free again after half a day. A report about somebody on staff is a private ticket from the first second, also

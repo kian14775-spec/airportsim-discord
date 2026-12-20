@@ -574,6 +574,8 @@ def agreed(user_id: int) -> bool:
 def test_game(seats: dict[int, Seat] | None = None) -> tuple[list[int], list[int]]:
     """(testers who have to get in the test game, people who have to get out of it). Only Kian and Dalz can do that, in
     the Roblox group: the bot puts it on their list (signoff kind "access")."""
+    if db.kv_get("test_game_public"):
+        return [], []
     have = set(db.kv_get("test_game") or [])
     want = {u for u, s in (all_seats() if seats is None else seats).items()
             if s.team == "qa" and s.status == "active" and agreed(u)}

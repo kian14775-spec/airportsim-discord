@@ -155,16 +155,7 @@ def _test_game(uid: int) -> list[Step]:
     s = crew.get(uid)
     if not s or s.team != "qa" or retest.door(uid) != "link":
         return []
-    return [Step("roblox", "Link your Roblox", "The fixes are in our test game. We need your Roblox name to let you in.", "roblox", minutes=1)]
-
-
-def _test_link(uid: int) -> list[Step]:
-    """Kian and Dalz: testers have no button to the test game before one of them pastes its link. Once."""
-    from . import retest
-    if uid not in signoff.bosses() or retest.game_link("test game") or not any(retest.where(i, c) == "test game" for c, i in retest.waiting()):
-        return []
-    return [Step("testlink", "Paste the link of the test game", "Then every tester has a button that opens it. You do this once.", "testlink",
-                 button="Paste it", minutes=1)]
+    return [Step("roblox", "Link your Roblox", "The fixes are in our private test game. We need your Roblox name to let you in.", "roblox", minutes=1)]
 
 
 def _training(uid: int, now: float) -> list[Step]:
@@ -296,7 +287,7 @@ def steps(uid: int, now: float | None = None) -> list[Step]:
     out += _sign(uid, now, True) + _tickets(uid) + _cases(uid, now, False)
     out += _asked(uid)
     out += _sign(uid, now, False)                  # (nothing when the first one is for a player: that card has them all)
-    out += _test_link(uid) + [x for x in start if x not in out]
+    out += [x for x in start if x not in out]
     if active:
         out += _again(uid) + _more(uid) + _held(uid) + _training(uid, now) + _test_game(uid)
     out += _people(uid, now)

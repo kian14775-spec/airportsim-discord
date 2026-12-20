@@ -81,10 +81,6 @@ async def test_a_tester_for_a_while(w):
     await w.settle()
     await dd.mark_fixed("\n".join(f"DEV-{i} fixed. Test: try it at two airports" for i in range(1, 8)), KIAN)
     await kian.desk(2)                                            # Mara gets in the test game
-    await kian.desk()
-    assert "link of the test game" in kian.card, kian.card       # once: where the game is
-    await kian.press("Paste it")
-    await kian.fill("https://www.roblox.com/games/123456789/Test")
     tom = await w.new("Tom")
     await kian.menu_on(tom.id, "Make tester")                    # they are only in the main server
     assert "Welcome, tester" in tom.dm and "buddy" not in tom.dm, (tom.dm, [look(m) for m in tom.dms], kian.card)
@@ -106,7 +102,7 @@ async def test_a_tester_for_a_while(w):
     await tom.next()
     for word in ("How it works", "Try this", "try it at two airports", "Test these 5 fixes"):
         assert word in tom.card, tom.card
-    assert "Open the test game" in tom.labels
+    assert "Open airportsim 2" in tom.labels
     for n in range(5):
         await tom.press("Hand in")
         await tom.fill("It works", "PC", "Two flights, all fine both times.")
@@ -116,6 +112,27 @@ async def test_a_tester_for_a_while(w):
     await tom.desk(1)                                             # the next ones, without the explanation
     assert "How it works" not in tom.card and "Test these 2 fixes" in tom.card, tom.card
     assert not w.mod("training").running(tom.id) and "Training" not in tom.card
+
+
+async def test_taken_and_forgotten(w):
+    """Somebody takes fixes and does nothing: they go back by themselves. Who hands something in keeps the rest."""
+    rt, crew = w.mod("retest"), w.mod("crew")
+    await w.staff("Mara", "qa", "head")
+    tess = await w.staff("Tess", "qa", "junior")
+    await fixes(w)
+    now = lambda: {c["held_by"] for c, _ in rt.board()["now"]}      # noqa: E731
+    rt.take_pack(DALZ, 99)
+    assert now() == {DALZ}
+    await w.wait(minutes=20)
+    assert not now(), "a look by Dalz is over after 15 minutes"
+    mine = rt.take_pack(tess.id, 2)
+    assert len(mine) > 1, mine
+    await w.wait(minutes=100)
+    rt.record(mine[0][1]["id"], tess.id, True, "Two flights, fine")
+    await w.wait(minutes=100)
+    assert len(rt.held(tess.id)) == len(mine) - 1, "handed one in: the clock started again"
+    await w.wait(minutes=30)
+    assert not now() and not rt.held(tess.id)
 
 
 async def test_needs_more_time(w):

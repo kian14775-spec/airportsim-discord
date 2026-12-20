@@ -10,7 +10,7 @@ import logging
 import discord
 from discord.ext import commands
 
-from .. import cards, crew, db, growth, names, records, signoff, training
+from .. import cards, crew, db, growth, names, records, retest, signoff, training
 from . import hq as hqmod
 
 log = logging.getLogger(__name__)
@@ -431,7 +431,7 @@ class People(commands.Cog):
         come = row["ref"] == "in"
         db.kv_set("test_game", sorted(have | set(uids) if come else have - set(uids)))
         for uid in uids if come else ():
-            await self.dm(uid, view=cards.note("The test game is open for you", "The fixes you test are in there. Never share a picture of it.",
+            await self.dm(uid, view=cards.note(f"{retest.game()['name']} is open for you", "It is our private test game. Never share a picture of it.",
                                                go("desk", label="Start")))
         self.ask_access()
         return "Done. They got a message." if come else "Done."

@@ -12,12 +12,13 @@ Testers can't open the dev board: a card carries its own text (devboard.tester_t
 """
 from __future__ import annotations
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import cards, crew, db, devboard as dv, names, opsart, qa, retest, signoff, staffprofile
-from ..core import channel, guarded, log
+from ..core import channel, guarded, http, log
 from .qa import hq_id, level
 
 NONE = discord.AllowedMentions.none()
@@ -100,14 +101,13 @@ def pack_view(uid: int, rows: list, notice: str = "", sid: int = 0) -> cards.Car
         return cards.note("Nothing to test", retest.why_nothing(uid, level(uid)))
     c0, i0 = rows[0]
     left = sum(1 for c, _ in rows if c["state"] == "wait")
-    where = retest.where(i0, c0)
+    game = retest.game()
     intro = ["This was broken. Does it work now?" if len(rows) == 1 else "These were broken. Do they work now?",
-             f"Play the **{where}** and try {'it' if len(rows) == 1 else 'each one'} twice."]
-    link = retest.game_link(where)
+             f"Play **{game['name']}** and try {'it' if len(rows) == 1 else 'each one'} twice."]
     parts = [cards.small(notice) if notice else None,
              cards.title(f"Test {'this fix' if len(rows) == 1 else f'these {len(rows)} fixes'}", "\n".join(intro)),
-             cards.text(HOW if link else HOW.replace("the button below", "Roblox")) if retest.tested_by(uid) < NEW_TESTER else None,
-             cards.row(discord.ui.Button(label=f"Open the {where}", url=link)) if link else None]
+             cards.text(HOW) if retest.tested_by(uid) < NEW_TESTER else None,
+             cards.row(discord.ui.Button(label=f"Open {game['name']}", url=game["link"]))]
     for room in (320, 160, 0):                                  # Discord takes 4000 characters a card: the steps always stay
         texts = [task_text(c, item, n if len(rows) > 1 else 0, room) for n, (c, item) in enumerate(rows, 1)]
         if sum(map(len, texts)) <= 3200:
@@ -117,7 +117,7 @@ def pack_view(uid: int, rows: list, notice: str = "", sid: int = 0) -> cards.Car
         parts.append(discord.ui.Section(text, accessory=TaskButton("do", item["id"], sid)) if c["state"] == "wait"
                      else cards.text(text))
     parts += [cards.divider(), cards.row(TaskButton("stop", 0, sid)),
-              cards.small(f"{left} left. A Senior signs what you hand in.")]
+              cards.small(f"{left} left. A Senior signs what you hand in.\nNothing handed in for {retest.HOLD_HOURS} hours? Then they go back to the others.")]
     return cards.CardView(cards.container(*parts))
 
 
@@ -182,22 +182,6 @@ class TaskButton(discord.ui.DynamicItem[discord.ui.Button],
         await interaction.response.send_modal(ResultModal(cog, item, None, self.sid, uid=uid))
 
 
-class LinkModal(discord.ui.Modal, title="The test game"):
-    """Kian or Dalz, once: where the test game is. Testers get it as a button."""
-
-    def __init__(self):
-        super().__init__(timeout=1800)
-        self.link = discord.ui.TextInput(max_length=200, placeholder="https://www.roblox.com/games/123456789")
-        self.add_item(discord.ui.Label(text="The link of the test game", component=self.link,
-                                       description="From its page on Roblox. Only people you let in can open it."))
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await cards.wait(interaction)
-        ok = retest.set_test_link(str(self.link))
-        await interaction.client.get_cog("Desk").open(interaction, "Saved. Testers have a button to the game now." if ok else
-                                                      "That is no game link. Copy it from the page of the game on Roblox.")
-
-
 class ResultModal(discord.ui.Modal):
     """One result. `passed` is already known on a QA bug card (card=False); else the tester picks it here."""
 
@@ -247,12 +231,14 @@ class Retest(commands.Cog):
         bot.add_dynamic_items(TestButton, PickSelect, TaskButton)
         self.dirty = True
         self.loop.start()
+        self.public.start()
         self.menu = app_commands.ContextMenu(name="Make tester", callback=self.make_tester)
         self.menu.default_permissions = discord.Permissions(administrator=True)
         bot.tree.add_command(self.menu)
 
     def cog_unload(self):
         self.loop.cancel()
+        self.public.cancel()
         self.bot.tree.remove_command(self.menu.name, type=self.menu.type)
 
     async def make_tester(self, it: discord.Interaction, member: discord.Member) -> None:
@@ -281,9 +267,6 @@ class Retest(commands.Cog):
         """#test-board; until the layout has that channel, the card lives in #test-sessions."""
         g = self.hq()
         return (channel(g, "test_board") or channel(g, "test_sessions")) if g else None
-
-    async def go_testlink(self, it: discord.Interaction, arg: str) -> None:
-        await it.response.send_modal(LinkModal())
 
     async def go_roblox(self, it: discord.Interaction, arg: str) -> None:
         """A tester whose Roblox name we don't know: the same linking as in the main server."""
@@ -470,11 +453,27 @@ class Retest(commands.Cog):
     @tasks.loop(minutes=5)
     @guarded
     async def loop(self):
-        if retest.sweep():
+        if retest.let_late() + len(retest.sweep()):
             self.dirty = True
         if self.dirty:
             await self.post_board()
 
+    @tasks.loop(hours=1)
+    @guarded
+    async def public(self):
+        """Is the test game open for everybody? Then nobody has to be let in. (Roblox tells anyone who asks.)"""
+        try:
+            async with http().get(f"https://develop.roblox.com/v1/universes/{retest.game()['universe_id']}") as r:
+                kind = (await r.json()).get("privacyType") if r.status == 200 else None
+        except (aiohttp.ClientError, TimeoutError):
+            return                                          # Roblox is away: what we knew stays
+        if kind:
+            db.kv_set("test_game_public", kind == "Public")
+            people = self.bot.get_cog("People")
+            if people is not None:
+                people.ask_access()
+
+    @public.before_loop
     @loop.before_loop
     async def _ready(self):
         await self.bot.wait_until_ready()

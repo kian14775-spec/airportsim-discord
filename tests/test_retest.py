@@ -51,7 +51,7 @@ def bug(title="Cargo door won't close", body="", kind="bug", owner=KIAN, ready=T
 
 def ids(view) -> list:
     return [getattr(c, "custom_id", None) for c in view.walk_children()
-            if isinstance(c, (discord.ui.Button, discord.ui.Select, discord.ui.DynamicItem))]
+            if isinstance(c, (discord.ui.Button, discord.ui.Select, discord.ui.DynamicItem)) and not getattr(c, "url", None)]
 
 
 def words(view) -> str:
@@ -81,8 +81,7 @@ def test_ready_makes_one_check_and_back_drops_it():
     dv.set_status(i, "ready", KIAN)
     retest.on_status(i)
     dv.set_status(i, "shipped", None)
-    assert retest.on_status(i) is None and retest.waiting_for(i), "shipped: it is tested in the live game"
-    assert retest.where(dv.get(i)) == "live game"
+    assert retest.on_status(i) is None and retest.waiting_for(i), "shipped: it is still tested"
 
 
 def test_only_bugs_and_ideas_are_tested():
@@ -212,7 +211,7 @@ def test_sweep_and_old_reports():
     db.run("UPDATE fix_checks SET place='the test build' WHERE item_id=?", b)
     db.run("UPDATE dev_items SET status='new' WHERE id=?", c)            # moved without telling the test board
     assert sorted(retest.sweep()) == [a, c], "live for 14 days and never tested; no longer fixed"
-    assert retest.waiting_for(b) and retest.where(dv.get(b), retest.waiting_for(b)) == "test game"
+    assert retest.waiting_for(b)
     assert retest.sweep() == []
     old, _ = dv.add("bug", "Seat clips into the floor", merge=False)     # an old report that looks fixed
     dv.set_status(old["id"], "shipped", None)

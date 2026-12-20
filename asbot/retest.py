@@ -3,13 +3,13 @@ cogs/retest.py. Kian, 2026-12-11: "when I mark a bug fixed it is forwarded to th
 through the ranks, so whoever hosts a test session sees exactly what has to be tested".
 
     A developer marks DEV-12 "Ready for update"  -> one check waits on the QA test board (To test).
-    A tester presses Test fixes                   -> they hold up to 5 that belong together (same part of the game,
-                                                     same place to test), for 48 hours.
+    A tester presses Test fixes                   -> they hold up to 5 of the same part of the game. Nothing handed in
+                                                     for 2 hours = they go back to the others.
     They hand in what they saw                    -> Tested: it waits for a Senior's signature (asbot/signoff.py).
     A Senior signs                                -> Works: the dev card says who tested and who signed, its QA bugs go
                                                      Verified. Still broken: the item goes back to the developers.
     A Senior sends it back                        -> the tester has it again, with one line what to do better.
-    The game updates                              -> the check stays ("live game") until someone tests it.
+    The game updates                              -> the check stays until someone tests it.
                                                      Nobody did within 14 days: it leaves the board as Not tested.
     An item can come round again (round 2 = it failed the first time).
 
@@ -28,7 +28,9 @@ from . import db, devboard as dv
 STATES = {"wait": "To test", "tested": "Waits for a signature", "pass": "Works", "fail": "Still broken",
           "dropped": "Not tested"}
 PACK = 5                         # fixes in one go
-HOLD_HOURS = 48                  # a pack nobody finishes goes back on the board
+HOLD_HOURS = 2                   # nothing handed in for so long = what is left goes back on the board
+LOOK_HOURS = 0.25                # the same for somebody who is no tester (Kian or Dalz having a look)
+AGAIN_HOURS = 48                 # sent back by a Senior: the tester may be asleep
 KINDS = ("bug", "idea")
 SHOW_DAYS = 7                    # Passed / Still broken stay on the board this long
 STALE_DAYS = 14                  # live in the game and never tested: off the board
@@ -92,29 +94,26 @@ def tested_by(uid: int) -> int:
     return db.one("SELECT COUNT(*) n FROM fix_checks WHERE by_id=?", uid)["n"]
 
 
-GAME_LINK = re.compile(r"https://(?:www\.)?roblox\.com/(?:[a-z]{2}(?:-[a-z]+)?/)?games/(\d{5,20})(?:[/?#]\S*)?$", re.I)
-
-
-def set_test_link(text: str) -> bool:
-    """The link of the test game. It is kept in the database only (this code is public)."""
-    m = GAME_LINK.match((text or "").strip())
-    if m:
-        db.kv_set("test_game_link", f"https://www.roblox.com/games/{m[1]}")
-    return bool(m)
-
-
-def game_link(place: str) -> str:
-    """Where to play: the link for "live game" or "test game" ("" = nobody gave it to the bot yet)."""
+def game() -> dict:
+    """The one game where fixes are tested: {name, link, universe_id} (config/bot.yaml, hq.test_game)."""
     from .core import cfg
-    return cfg()["game"]["link"] if place == "live game" else db.kv_get("test_game_link") or ""
+    return cfg()["hq"]["test_game"]
+
+
+def inside(uid: int) -> bool:
+    """Can this person open that game? Yes when it is public, for Kian, the Founders and the developers, and for whoever
+    was let in."""
+    from . import crew
+    from .core import cfg
+    hq = cfg().get("hq") or {}
+    return bool(db.kv_get("test_game_public")) or crew.in_test_game(uid) or \
+        uid in [int(x) for k in ("director", "founders", "devs") for x in hq.get(k) or []]
 
 
 def door(uid: int) -> str:
-    """What stands between this tester and the test game: "link" (the bot doesn't know their Roblox name), "wait" (Kian or
-    Dalz let them in), or "" = nothing."""
-    from . import crew
-    places = {where(i, c) for c, i in waiting() if c["held_by"] in (None, uid) and uid not in dv.jl(c["skipped"])}
-    if crew.in_test_game(uid) or places != {"test game"}:         # something is in the live game: they start with that
+    """What stands between this tester and the game: "link" (the bot doesn't know their Roblox name), "wait" (Kian or Dalz
+    let them in), or "" = nothing."""
+    if inside(uid) or not waiting():
         return ""
     return "wait" if db.one("SELECT 1 FROM links WHERE discord_id=?", uid) else "link"
 
@@ -173,8 +172,8 @@ def open_check(item_id: int, place: str = ""):
 
 def on_status(item_id: int) -> str | None:
     """Something on the dev item changed. Ready (and not tested since it became Ready) = a check starts waiting.
-    Back with the developers, or Won't fix = the waiting check is dropped. Shipped changes nothing: it is tested
-    in the live game. Safe to call on every change. Returns "new", "dropped" or None."""
+    Back with the developers, or Won't fix = the waiting check is dropped. Shipped changes nothing: it is still
+    tested. Safe to call on every change. Returns "new", "dropped" or None."""
     tables()
     item = dv.get(item_id)
     if item is None:
@@ -216,6 +215,7 @@ def record(item_id: int, uid: int, passed: bool, note: str = "", device: str = "
            "pack=COALESCE(pack, ?), session_id=COALESCE(?, session_id) WHERE id=?", "pass" if passed else "fail", uid,
            " ".join((note or "").split())[:300], device if device in DEVICES else "", db.now(), f"one:{cur['id']}",
            session_id, cur["id"])
+    db.run("UPDATE fix_checks SET held_at=MAX(held_at, ?) WHERE held_by=? AND state='wait'", db.now(), uid)   # still busy: the clock starts again
     return get(cur["id"])
 
 
@@ -232,7 +232,7 @@ def again(cid: int, to: int | None) -> None:
         return
     skipped = dv.jl(c["skipped"]) + ([c["by_id"]] if to is None else [])
     db.run("UPDATE fix_checks SET state='wait', result=NULL, by_id=NULL, held_by=?, held_at=?, pack=?, skipped=? "
-           "WHERE id=?", to, db.now(), c["pack"] if to else None, json.dumps(sorted(set(skipped))), cid)
+           "WHERE id=?", to, db.now() + (AGAIN_HOURS - HOLD_HOURS) * 3600, c["pack"] if to else None, json.dumps(sorted(set(skipped))), cid)
 
 
 # ---------- a pack: up to 5 fixes that belong together ----------
@@ -251,23 +251,22 @@ def pack_of(uid: int, pack: str) -> list:
 def free_for(uid: int, level: int) -> list:
     """The fixes this person can take now: nobody else holds them, they didn't say they can't test it, and they can open
     the game it is in."""
-    from . import crew
-    inside = crew.in_test_game(uid)
+    if not inside(uid):
+        return []
     return [p for p in waiting() if p[0]["held_by"] in (None, uid) and uid not in dv.jl(p[0]["skipped"])
-            and (inside or where(p[1], p[0]) == "live game") and block(p[1], uid, level) is None]
+            and block(p[1], uid, level) is None]
 
 
 def why_nothing(uid: int, level: int) -> str:
     """Why this person gets no fix to test right now."""
-    from . import crew
-    if not crew.in_test_game(uid) and any(where(i, c) == "test game" and block(i, uid, level) is None for c, i in waiting()):
-        return "These fixes are in the test game. Kian or Dalz let you in first. The bot asked them, and sends you a DM when it's open."
+    if not inside(uid) and any(block(i, uid, level) is None for _c, i in waiting()):
+        return f"The fixes are in **{game()['name']}**, our private test game. Kian or Dalz let you in first. The bot asked them, and sends you a DM when it's open."
     return "No fix waits for you right now. New ones show up by themselves."
 
 
 def take_pack(uid: int, level: int, only: int | None = None, session_id: int | None = None) -> list:
     """Hold the next pack (what they already hold comes first). The worst fix decides, the others are about the same
-    part of the game and in the same place. `only` = just this one dev item. In a test session: its own list first."""
+    part of the game. `only` = just this one dev item. In a test session: its own list first."""
     mine = held(uid)
     if mine and only is None:
         return mine
@@ -279,8 +278,8 @@ def take_pack(uid: int, level: int, only: int | None = None, session_id: int | N
     if not free:
         return mine
     c0, i0 = free[0]
-    key = (dv.area_of(i0), where(i0, c0))
-    got = [p for p in free if (dv.area_of(p[1]), where(p[1], p[0])) == key][:PACK]
+    key = dv.area_of(i0)
+    got = [p for p in free if dv.area_of(p[1]) == key][:PACK]
     name = f"{uid}:{int(db.now())}:{c0['id']}"
     for c, _i in got:
         db.run("UPDATE fix_checks SET held_by=?, held_at=?, pack=? WHERE id=? AND state='wait'", uid, db.now(), name, c["id"])
@@ -388,11 +387,22 @@ def _pairs(rows) -> list:
     return out
 
 
+def let_late(now: float | None = None) -> int:
+    """Taken and not handed in in time: back on the board for the others. Returns how many."""
+    from . import crew
+    tables()
+    now, n = now or db.now(), 0
+    for r in db.q("SELECT id, held_by, held_at FROM fix_checks WHERE state='wait' AND held_by IS NOT NULL"):
+        s = crew.get(r["held_by"])
+        hours = HOLD_HOURS if s and s.status == "active" and s.team == "qa" else LOOK_HOURS
+        if (r["held_at"] or 0) < now - hours * 3600:
+            n += db.changes("UPDATE fix_checks SET held_by=NULL, held_at=NULL, pack=NULL WHERE id=? AND state='wait'", r["id"])
+    return n
+
+
 def waiting(free_only: bool = False) -> list:
     """(check, item) for everything that waits for a tester: the most urgent first, the oldest first."""
-    tables()
-    db.run("UPDATE fix_checks SET held_by=NULL, held_at=NULL, pack=NULL WHERE state='wait' AND held_by IS NOT NULL AND "
-           "held_at<?", db.now() - HOLD_HOURS * 3600)          # a pack nobody finished: back on the board
+    let_late()
     rows = db.q("SELECT * FROM fix_checks WHERE state='wait'" + (" AND session_id IS NULL" if free_only else "")
                 + " ORDER BY id")
     return sorted(_pairs(rows), key=lambda p: (p[1]["priority"], p[0]["created"]))
@@ -435,14 +445,6 @@ def sweep(now: float | None = None) -> list[int]:
                    f"Not tested in {STALE_DAYS} days" if stale else "No longer waiting", now, c["id"])
             out.append(c["item_id"])
     return out
-
-
-def where(item, check=None) -> str:
-    """Where a tester finds the fix: "live game" or "test game". (A check can name its own place in free words, like
-    "the live game (updated 10 Dec)": everybody can open that one.)"""
-    if check is not None and check["place"]:
-        return "live game" if "live" in check["place"].lower() else "test game"
-    return "live game" if item["status"] == "shipped" else "test game"
 
 
 def line(item_id: int) -> str:

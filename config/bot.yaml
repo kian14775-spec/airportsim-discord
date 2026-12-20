@@ -225,6 +225,8 @@ hq:                         # Staff HQ: departments, ranks, signing, the desk (a
   devs: [1324764902451314698, 1085493941853503539]       # Kian + Dalz: the only people who work on the game
   signers: [1085493941853503539]         # Dalz. Kian and Dalz sign together as one step: the first one signs (asbot/signoff.py)
   teams: {qa: QA, support: Support, media: Media}      # short names; the full ones are in asbot/crew.py
+  # Where testers test every fix. Private: Kian or Dalz let each tester in (the bot asks). Public one day = the bot sees it.
+  test_game: {name: airportsim 2, link: "https://www.roblox.com/games/84868482154810", universe_id: 10769016711}
   day_dm_utc: "14:00"                    # the daily message with what waits for you (16:00 for Kian, UTC+2); /day time changes it
   # Launch-day switches. They also turn on for good when Kian presses Launch (core.LAUNCH_SWITCHES).
   mirror_enforce: false                  # true = main team roles follow HQ only (hand-given ones are removed)
